@@ -94,13 +94,16 @@ Copy `.env.example` and fill what you need. Full defaults and comments live ther
 | `SITE_URL` | `https://rss.namooca.com` | Public site URL / analytics hostname |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` | empty / empty / `大月 Namoo` | First-boot admin bootstrap |
 | `COOKIE_SECURE` | example `1` | Session cookies HTTPS-only when `1` |
-| `DEEPSEEK_*` or `AI_*` | see `.env.example` | Server-funded AI (DeepSeek or OpenAI/Anthropic-compatible) |
+| `DEEPSEEK_*` or `AI_*` | see `.env.example` | Bootstrap server-funded AI; used while no default model is set in the admin UI |
+| `AI_SECRETS_KEY` | empty | Random value of at least 16 characters that encrypts site AI API keys saved in the admin UI; when empty, keys cannot be saved |
 | `RSSHUB_INSTANCES` | three public hubs | Comma-separated fallback list; no local RSSHub container |
 | `PRODUCTHUNT_API_TOKEN` | empty | Server-only developer token for detailed Product Hunt briefs and summary-only history backfill |
 | `VERSIONED_TRANSLATION_MODE` | `off` | `off` \| `shadow` \| `all` |
 | `ONEPAGE_MODE` | `off` | `off` \| `admin` \| `all` |
 | `NAMOO_READER_DATA_DIR` | `./data` | Data root (tests must use an isolated dir) |
 | `UMAMI_SRC` / `UMAMI_WEBSITE_ID` | empty | Optional analytics; both must be valid or nothing is injected |
+
+Administrators manage server-funded AI under My Space → 站点 AI: add providers, pick a default model, and optionally route title translation, translation, drafts, Onepage, chat, and periodical summaries to different models. API keys are stored in SQLite encrypted with AES-256-GCM under `AI_SECRETS_KEY`; rotating or losing that value requires re-entering each provider key. While no default model is set, the environment variables above apply.
 
 Without AI keys, feeds and reading still work; AI features prompt for configuration.
 

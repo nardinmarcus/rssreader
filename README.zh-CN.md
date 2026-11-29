@@ -94,14 +94,15 @@ docker compose logs -f namoo-reader
 | `SITE_URL` | `https://rss.namooca.com` | 公开站点与统计域名 |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` | 空 / 空 / `大月 Namoo` | 首次启动管理员引导 |
 | `COOKIE_SECURE` | 示例为 `1` | 为 `1` 时 session cookie 仅 HTTPS |
-| `DEEPSEEK_*` 或 `AI_*` | 见 `.env.example` | 站点 AI（DeepSeek 或 OpenAI/Anthropic 兼容） |
+| `DEEPSEEK_*` 或 `AI_*` | 见 `.env.example` | 站点 AI 的引导配置；后台未设置默认模型时生效 |
+| `AI_SECRETS_KEY` | 空 | 至少 16 位随机值，用于加密后台保存的站点 AI API Key；留空则后台无法保存 Key |
 | `RSSHUB_INSTANCES` | 三个公共实例 | 逗号分隔回退列表；不需要本地 RSSHub 容器 |
 | `VERSIONED_TRANSLATION_MODE` | `off` | `off` \| `shadow` \| `all` |
 | `ONEPAGE_MODE` | `off` | `off` \| `admin` \| `all` |
 | `NAMOO_READER_DATA_DIR` | `./data` | 数据根目录（测试必须用隔离目录） |
 | `UMAMI_SRC` / `UMAMI_WEBSITE_ID` | 空 | 可选统计；两者均合法才注入脚本 |
 
-站点 AI 的供应商 / 模型 / 密钥始终读服务端环境。浏览器侧的路由与调参只在显式 BYOK 请求中生效。
+站点 AI 由管理员在“我的空间 → 站点 AI”管理：可添加多个供应商，设置默认模型，并为标题翻译、全文翻译、改写草稿、Onepage、文章对话、期刊摘要分别指定模型。API Key 以 AES-256-GCM 加密存入 SQLite，主密钥是 `AI_SECRETS_KEY`；更换或丢失主密钥后需重新填写各供应商的 Key。后台没有设置默认模型时，回落到上表的环境变量。浏览器侧的路由与调参只在显式 BYOK 请求中生效。
 
 ## 信息源管理
 
