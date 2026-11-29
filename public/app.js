@@ -37,7 +37,8 @@ const DEFAULT_READER_OPEN_TAB = 'original';
 const READER_OPEN_TABS = ['original', 'rewrite'];
 const ASSET_FILTER_TYPES = ['translation', 'rewrite', 'onepage', 'annotations', 'comments', 'chat'];
 const PROFILE_TAB_TYPES = [...ASSET_FILTER_TYPES, 'likes'];
-const DASHBOARD_TABS = ['profile', 'reading', 'contributions', 'security', 'users', 'moderation', 'sources'];
+const DASHBOARD_TABS = ['profile', 'reading', 'contributions', 'security', 'users', 'moderation', 'sources', 'site-ai'];
+const ADMIN_DASHBOARD_TABS = ['users', 'sources', 'moderation', 'site-ai'];
 const ASSET_FOCUS_LABELS = { translation: '中文翻译', rewrite: '创作草稿', onepage: 'Onepage', annotations: '划线点评', comments: '人工点评', chat: '文章对话' };
 const ANNOTATION_SURFACE_LABELS = { original: '原文', rewrite: '创作草稿', translation: '中文翻译' };
 const ANNOTATION_SURFACES = Object.keys(ANNOTATION_SURFACE_LABELS);
@@ -877,6 +878,9 @@ const state = {
   moderationRequests: [],
   moderationLoaded: false,
   moderationLoading: false,
+  siteAiAdmin: null,
+  siteAiAdminLoading: false,
+  siteAiEditingProviderId: '',
   moderationActionErrors: {},
   userManagement: {
     users: [],
@@ -4149,6 +4153,7 @@ function resetRoleDiscoveryAndModerationState() {
   state.moderationRequests = [];
   state.moderationLoaded = false;
   state.moderationActionErrors = {};
+  state.siteAiAdmin = null;
 }
 
 function isCurrentDiscoveryResponse(seq) {
@@ -8771,9 +8776,246 @@ async function submitUserManagementAction() {
   if (projectionRefreshPending) toast('操作已生效，缓存投影正在后台刷新', 5000);
 }
 
+function siteAiAdminProviders() {
+  return (state.siteAiAdmin && state.siteAiAdmin.providers) || [];
+}
+
+function applySiteAiAdminState(data) {
+  state.siteAiAdmin = data;
+  if (data && data.siteAi) {
+    setSiteAi(data.siteAi);
+    loadAiProfilesForScope();
+    renderAiSettings();
+  }
+  renderSiteAiAdmin();
+}
+
+function siteAiRouteRowHtml(key, label, route, { optional = true } = {}) {
+  const providers = siteAiAdminProviders().filter(provider => provider.enabled);
+  const providerId = route ? route.providerId : '';
+  const options = [
+    `<option value="">${optional ? '跟随默认' : '未设置（使用环境变量）'}</option>`,
+    ...providers.map(provider => (
+      `<option value="${escapeHtml(provider.id)}"${provider.id === providerId ? ' selected' : ''}>${escapeHtml(provider.name)}</option>`
+    )),
+  ].join('');
+  return `
+    <div class="site-ai-route" data-site-ai-route="${escapeHtml(key)}">
+      <span class="site-ai-route-label">${escapeHtml(label)}</span>
+      <select data-site-ai-route-provider aria-label="${escapeHtml(label)}供应商">${options}</select>
+      <input data-site-ai-route-model type="text" maxlength="160" list="site-ai-models-${escapeHtml(providerId)}"
+        value="${escapeHtml(route ? route.model : '')}" placeholder="模型 ID" aria-label="${escapeHtml(label)}模型" />
+    </div>`;
+}
+
+function siteAiProviderItemHtml(provider) {
+  const keyState = !provider.hasKey ? '未配置 Key' : provider.keyUsable ? `Key ····${escapeHtml(provider.keyHint)}` : 'Key 无法解密，请重新填写';
+  const protocol = provider.providerType === 'anthropic_compatible' ? 'Anthropic 兼容' : 'OpenAI 兼容';
+  const testModels = provider.models.map(model => `<option value="${escapeHtml(model)}">${escapeHtml(model)}</option>`).join('');
+  return `
+    <article class="moderation-item site-ai-provider${provider.enabled ? '' : ' is-disabled'}" data-site-ai-provider="${escapeHtml(provider.id)}">
+      <div class="moderation-item-main">
+        <strong>${escapeHtml(provider.name)}</strong>
+        <p>${escapeHtml(provider.id)} · ${protocol} · ${escapeHtml(provider.baseUrl)}</p>
+        <p class="${provider.hasKey && provider.keyUsable ? '' : 'moderation-error'}">${keyState} · ${provider.models.length} 个模型${provider.enabled ? '' : ' · 已停用'}</p>
+      </div>
+      <div class="moderation-actions">
+        ${provider.models.length ? `<select class="site-ai-test-model" data-site-ai-test-model aria-label="测试模型">${testModels}</select>
+        <button class="ghost-btn" type="button" data-site-ai-action="test">测试连接</button>` : ''}
+        <button class="ghost-btn" type="button" data-site-ai-action="edit">编辑</button>
+        <button class="ghost-btn" type="button" data-site-ai-action="toggle">${provider.enabled ? '停用' : '启用'}</button>
+        <button class="ghost-btn moderation-danger" type="button" data-site-ai-action="delete">删除</button>
+      </div>
+    </article>`;
+}
+
+function renderSiteAiAdmin() {
+  const status = $('#site-ai-status');
+  if (!status) return;
+  const data = state.siteAiAdmin;
+  if (!data) {
+    status.textContent = state.siteAiAdminLoading ? '正在读取站点 AI 配置…' : '';
+    return;
+  }
+  const site = data.siteAi || {};
+  const lines = [];
+  if (!site.configured) lines.push('当前站点 AI 未配置，读者只能使用自带密钥。');
+  else if (site.managed) lines.push(`当前生效：${site.providerTitle} · ${site.model}（后台管理）`);
+  else lines.push(`当前生效：${site.providerTitle} · ${site.model}（来自服务端环境变量）。设置默认模型后改由后台接管。`);
+  if (!data.secretsKeyConfigured) {
+    lines.push(`服务端尚未设置 ${data.secretsKeyEnv}，无法保存 API Key。请在 .env 中加入至少 16 位的随机值后重启。`);
+  }
+  status.innerHTML = lines.map((line, index) => (
+    `<p class="${index > 0 || !site.configured ? 'site-ai-warning' : ''}">${escapeHtml(line)}</p>`
+  )).join('');
+
+  const routing = data.routing || { default: null, tasks: {} };
+  const datalists = siteAiAdminProviders().map(provider => (
+    `<datalist id="site-ai-models-${escapeHtml(provider.id)}">${provider.models.map(model => `<option value="${escapeHtml(model)}"></option>`).join('')}</datalist>`
+  )).join('');
+  $('#site-ai-routing').innerHTML = [
+    siteAiRouteRowHtml('default', '默认模型', routing.default, { optional: false }),
+    ...(data.tasks || []).map(task => siteAiRouteRowHtml(task.key, task.label, routing.tasks[task.key])),
+    datalists,
+  ].join('');
+  $('#site-ai-providers').innerHTML = siteAiAdminProviders().length
+    ? siteAiAdminProviders().map(siteAiProviderItemHtml).join('')
+    : '<div class="moderation-empty">还没有供应商。添加一个后即可在上方设置默认模型。</div>';
+}
+
+async function loadSiteAiAdmin({ force = false } = {}) {
+  if (!isAdmin() || state.siteAiAdminLoading || (state.siteAiAdmin && !force)) return;
+  state.siteAiAdminLoading = true;
+  renderSiteAiAdmin();
+  try {
+    applySiteAiAdminState(await api('/api/admin/ai'));
+  } catch (err) {
+    toast('站点 AI 配置读取失败: ' + err.message, 5000);
+  } finally {
+    state.siteAiAdminLoading = false;
+    renderSiteAiAdmin();
+  }
+}
+
+function openSiteAiProviderForm(provider = null) {
+  const form = $('#site-ai-provider-form');
+  state.siteAiEditingProviderId = provider ? provider.id : '';
+  $('#site-ai-provider-form-title').textContent = provider ? `编辑 ${provider.name}` : '添加供应商';
+  $('#site-ai-provider-preset').innerHTML = [
+    '<option value="">自定义</option>',
+    ...AI_PROVIDER_PRESETS.map(preset => `<option value="${escapeHtml(preset.id)}">${escapeHtml(preset.name)}</option>`),
+  ].join('');
+  $('#site-ai-provider-preset').closest('label').classList.toggle('hidden', Boolean(provider));
+  $('#site-ai-provider-id').value = provider ? provider.id : '';
+  $('#site-ai-provider-id').disabled = Boolean(provider);
+  $('#site-ai-provider-name').value = provider ? provider.name : '';
+  $('#site-ai-provider-type').value = provider ? provider.providerType : 'openai_compatible';
+  $('#site-ai-provider-base-url').value = provider ? provider.baseUrl : '';
+  $('#site-ai-provider-key').value = '';
+  $('#site-ai-provider-key').required = !provider;
+  $('#site-ai-provider-key').placeholder = provider && provider.hasKey ? '留空则保留现有 Key' : 'sk-...';
+  $('#site-ai-provider-models').value = provider ? provider.models.join('\n') : '';
+  $('#site-ai-provider-fetch-models').classList.toggle('hidden', !provider);
+  form.classList.remove('hidden');
+  (provider ? $('#site-ai-provider-name') : $('#site-ai-provider-id')).focus();
+}
+
+function closeSiteAiProviderForm() {
+  state.siteAiEditingProviderId = '';
+  $('#site-ai-provider-form').classList.add('hidden');
+  $('#site-ai-provider-key').value = '';
+}
+
+function applySiteAiProviderPreset(presetId) {
+  const preset = AI_PROVIDER_MAP[presetId];
+  if (!preset) return;
+  $('#site-ai-provider-id').value = preset.id;
+  $('#site-ai-provider-name').value = preset.name;
+  $('#site-ai-provider-type').value = preset.providerType || 'openai_compatible';
+  $('#site-ai-provider-base-url').value = preset.baseUrl || '';
+  $('#site-ai-provider-models').value = (preset.quickModels || []).join('\n');
+}
+
+async function saveSiteAiProvider() {
+  const editingId = state.siteAiEditingProviderId;
+  const body = {
+    name: $('#site-ai-provider-name').value.trim(),
+    providerType: $('#site-ai-provider-type').value,
+    baseUrl: $('#site-ai-provider-base-url').value.trim(),
+    models: $('#site-ai-provider-models').value.split('\n').map(model => model.trim()).filter(Boolean),
+  };
+  const apiKey = $('#site-ai-provider-key').value.trim();
+  if (apiKey) body.apiKey = apiKey;
+  if (!editingId) body.id = $('#site-ai-provider-id').value.trim().toLowerCase();
+  try {
+    const data = await api(editingId ? `/api/admin/ai/providers/${encodeURIComponent(editingId)}` : '/api/admin/ai/providers', {
+      method: editingId ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    closeSiteAiProviderForm();
+    applySiteAiAdminState(data);
+    toast('供应商已保存');
+  } catch (err) {
+    toast('保存失败: ' + err.message, 5000);
+  }
+}
+
+async function fetchSiteAiProviderModels() {
+  const id = state.siteAiEditingProviderId;
+  if (!id) return;
+  const button = $('#site-ai-provider-fetch-models');
+  button.disabled = true;
+  try {
+    const data = await api(`/api/admin/ai/providers/${encodeURIComponent(id)}/models`, { method: 'POST' });
+    if (!data.models || !data.models.length) return toast('供应商没有返回模型列表');
+    $('#site-ai-provider-models').value = data.models.join('\n');
+    toast(`已拉取 ${data.models.length} 个模型，保存后生效`);
+  } catch (err) {
+    toast('拉取模型失败: ' + err.message, 5000);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function handleSiteAiProviderAction(button) {
+  const item = button.closest('[data-site-ai-provider]');
+  const provider = siteAiAdminProviders().find(candidate => candidate.id === item.dataset.siteAiProvider);
+  if (!provider) return;
+  const action = button.dataset.siteAiAction;
+  if (action === 'edit') return openSiteAiProviderForm(provider);
+  if (action === 'delete' && !window.confirm(`删除供应商“${provider.name}”？其 API Key 会一并删除。`)) return;
+  const path = `/api/admin/ai/providers/${encodeURIComponent(provider.id)}`;
+  button.disabled = true;
+  try {
+    if (action === 'test') {
+      const model = item.querySelector('[data-site-ai-test-model]').value;
+      const result = await api(`${path}/test`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model }),
+      });
+      toast(`连接成功：${result.model} · ${result.latencyMs} ms`, 4000);
+    } else if (action === 'toggle') {
+      applySiteAiAdminState(await api(path, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: !provider.enabled }),
+      }));
+    } else if (action === 'delete') {
+      applySiteAiAdminState(await api(path, { method: 'DELETE' }));
+      toast('供应商已删除');
+    }
+  } catch (err) {
+    toast('操作失败: ' + err.message, 5000);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function saveSiteAiRouting() {
+  const routes = {};
+  $$('#site-ai-routing [data-site-ai-route]').forEach(row => {
+    const providerId = row.querySelector('[data-site-ai-route-provider]').value;
+    const model = row.querySelector('[data-site-ai-route-model]').value.trim();
+    routes[row.dataset.siteAiRoute] = providerId ? { providerId, model } : null;
+  });
+  const { default: fallback, ...tasks } = routes;
+  try {
+    applySiteAiAdminState(await api('/api/admin/ai/routing', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ default: fallback, tasks }),
+    }));
+    toast('模型路由已保存');
+  } catch (err) {
+    toast('保存失败: ' + err.message, 5000);
+  }
+}
+
 function renderDashboardTabs() {
   const requestedTab = normalizeDashboardTab(state.dashboardTab);
-  const tab = !isAdmin() && ['users', 'sources', 'moderation'].includes(requestedTab)
+  const tab = !isAdmin() && ADMIN_DASHBOARD_TABS.includes(requestedTab)
     ? 'profile'
     : requestedTab;
   state.dashboardTab = tab;
@@ -8790,12 +9032,14 @@ function renderDashboardTabs() {
   $('#dashboard-users-panel')?.classList.toggle('hidden', tab !== 'users' || !isAdmin());
   $('#dashboard-moderation-panel')?.classList.toggle('hidden', tab !== 'moderation' || !isAdmin());
   $('#dashboard-sources-panel')?.classList.toggle('hidden', tab !== 'sources' || !isAdmin());
+  $('#dashboard-site-ai-panel')?.classList.toggle('hidden', tab !== 'site-ai' || !isAdmin());
   if (tab === 'reading') {
     mountAiConfigPanel('dashboard');
     renderAiSettings();
   }
   if (tab === 'users' && isAdmin()) loadUserManagement();
   if (tab === 'moderation' && isAdmin()) loadModeration();
+  if (tab === 'site-ai' && isAdmin()) loadSiteAiAdmin();
   if (tab === 'sources' && isAdmin()) {
     renderManage('#workspace-manage-list', '#workspace-source-status');
     loadSources()
@@ -8811,7 +9055,7 @@ function renderDashboardTabs() {
 
 function setDashboardTab(tab = 'profile', { push = false, persist = true } = {}) {
   const requested = normalizeDashboardTab(tab);
-  state.dashboardTab = !isAdmin() && ['users', 'sources', 'moderation'].includes(requested) ? 'profile' : requested;
+  state.dashboardTab = !isAdmin() && ADMIN_DASHBOARD_TABS.includes(requested) ? 'profile' : requested;
   if (persist) storage.setItem('qm_dashboard_tab', state.dashboardTab);
   renderDashboardTabs();
   if (push && state.workspacePage === 'dashboard') {
@@ -12577,6 +12821,32 @@ $$('#my-dashboard-page [data-dashboard-tab]').forEach(btn => {
   btn.onclick = () => setDashboardTab(btn.dataset.dashboardTab, { push: true });
 });
 $('#moderation-refresh').onclick = () => loadModeration({ force: true });
+$('#site-ai-refresh').onclick = () => loadSiteAiAdmin({ force: true });
+$('#site-ai-provider-new').onclick = () => openSiteAiProviderForm();
+$('#site-ai-provider-cancel').onclick = closeSiteAiProviderForm;
+$('#site-ai-provider-fetch-models').onclick = fetchSiteAiProviderModels;
+$('#site-ai-provider-preset').onchange = (e) => applySiteAiProviderPreset(e.target.value);
+$('#site-ai-provider-form').onsubmit = (e) => {
+  e.preventDefault();
+  saveSiteAiProvider();
+};
+$('#site-ai-routing-form').onsubmit = (e) => {
+  e.preventDefault();
+  saveSiteAiRouting();
+};
+$('#site-ai-routing').onchange = (e) => {
+  const select = e.target.closest('[data-site-ai-route-provider]');
+  if (!select) return;
+  const input = select.closest('[data-site-ai-route]').querySelector('[data-site-ai-route-model]');
+  input.setAttribute('list', `site-ai-models-${select.value}`);
+  const provider = siteAiAdminProviders().find(candidate => candidate.id === select.value);
+  if (!select.value) input.value = '';
+  else if (provider && !provider.models.includes(input.value)) input.value = provider.models[0] || '';
+};
+$('#site-ai-providers').onclick = (e) => {
+  const button = e.target.closest('[data-site-ai-action]');
+  if (button) handleSiteAiProviderAction(button);
+};
 $('#dashboard-moderation-panel').onclick = (e) => {
   const user = e.target.closest('[data-moderation-open-user]');
   if (user) {

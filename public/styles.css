@@ -11513,3 +11513,55 @@ body[data-periodicals-mode="off"] .periodicals-open {
     display: none;
   }
 }
+
+.site-ai-status { margin-top: 12px; display: grid; gap: 4px; }
+.site-ai-status p { color: var(--text-1); font-size: 12.5px; line-height: 1.55; }
+.site-ai-status .site-ai-warning { color: var(--semantic-red); }
+.site-ai-routing { display: grid; gap: 8px; }
+.site-ai-route {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: center;
+  gap: 10px;
+}
+.site-ai-route-label { color: var(--text-1); font-size: 12.5px; font-weight: 650; }
+.site-ai-routing-form select,
+.site-ai-provider-form select,
+.site-ai-provider-form textarea,
+.site-ai-test-model {
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-2);
+  color: var(--text-0);
+  font: inherit;
+  font-size: 13px;
+}
+.site-ai-provider-form textarea { resize: vertical; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; }
+.site-ai-test-model { width: auto; max-width: 180px; min-height: 30px; padding: 4px 8px; font-size: 12px; }
+.site-ai-provider-form {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 14px 0 0;
+  overflow: visible;
+  border-top: 1px solid var(--border-subtle);
+}
+.site-ai-provider-form h4 { color: var(--text-0); font-size: 13px; }
+.site-ai-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.site-ai-form-spacer { flex: 1; }
+.site-ai-form-actions .ghost-btn,
+#dashboard-site-ai-panel .moderation-section-head .ghost-btn,
+.site-ai-provider .ghost-btn {
+  flex: none;
+  white-space: nowrap;
+}
+.site-ai-routing-form { padding: 0; overflow: visible; }
+.site-ai-provider { display: flex; align-items: center; }
+@media (max-width: 720px) {
+  .site-ai-route { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .site-ai-provider { flex-direction: column; align-items: stretch; }
+  .site-ai-provider .moderation-actions { justify-content: flex-start; }
+}

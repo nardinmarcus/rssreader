@@ -18,6 +18,7 @@ const {
   decodeSourceHistoryCursor,
 } = require('./lib/source-history');
 const { requestAiConfig } = require('./lib/request-ai-config');
+const { SITE_AI_TASKS, SECRET_ENV: SITE_AI_SECRET_ENV } = require('./lib/site-ai-store');
 const store = require('./lib/store');
 const translationJobs = require('./lib/translation-jobs');
 const translationRollout = require('./lib/translation-rollout');
@@ -2256,6 +2257,7 @@ function siteAiMetadata(user = null) {
     model: config.model,
     temperature: config.temperature,
     maxTokens: config.maxTokens,
+    managed: Boolean(config.managed),
     onepageMode: onepageMode(),
     onepageEnabled: onepageEnabledFor(user),
   };
@@ -3363,6 +3365,101 @@ function disableAdminUser(req, res) {
     sendError(res, e, 'disable user failed');
   }
 }
+
+function siteAiAdminState(user) {
+  return {
+    secretsKeyConfigured: store.siteAi.secretsKeyConfigured(),
+    secretsKeyEnv: SITE_AI_SECRET_ENV,
+    providers: store.siteAi.listProviders(),
+    routing: store.siteAi.getRouting(),
+    tasks: SITE_AI_TASKS,
+    siteAi: siteAiMetadata(user),
+  };
+}
+
+function siteAiProviderInput(req, id) {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const input = { id };
+  for (const key of ['name', 'providerType', 'apiKey', 'models', 'enabled']) {
+    if (body[key] !== undefined) input[key] = body[key];
+  }
+  if (body.baseUrl !== undefined) input.baseUrl = deepseek.assertPublicHttpsBaseUrl(String(body.baseUrl || '').trim());
+  return input;
+}
+
+function logSiteAiChange(req, action, detail = {}) {
+  console.log(JSON.stringify({ event: 'site_ai_admin_change', action, actorUserId: req.user.id, ...detail }));
+}
+
+app.get('/api/admin/ai', requireLogin, requireAdmin, (req, res) => {
+  try {
+    res.json(siteAiAdminState(req.user));
+  } catch (e) {
+    sendError(res, e, 'site AI settings failed');
+  }
+});
+
+app.post('/api/admin/ai/providers', requireLogin, requireAdmin, (req, res) => {
+  try {
+    const provider = store.siteAi.saveProvider(
+      siteAiProviderInput(req, req.body && req.body.id),
+      { actorId: req.user.id, create: true },
+    );
+    logSiteAiChange(req, 'provider.create', { providerId: provider.id });
+    res.status(201).json({ provider, ...siteAiAdminState(req.user) });
+  } catch (e) {
+    sendError(res, e, 'site AI provider create failed');
+  }
+});
+
+app.put('/api/admin/ai/providers/:id', requireLogin, requireAdmin, (req, res) => {
+  try {
+    const provider = store.siteAi.saveProvider(siteAiProviderInput(req, req.params.id), { actorId: req.user.id });
+    logSiteAiChange(req, 'provider.update', { providerId: provider.id });
+    res.json({ provider, ...siteAiAdminState(req.user) });
+  } catch (e) {
+    sendError(res, e, 'site AI provider update failed');
+  }
+});
+
+app.delete('/api/admin/ai/providers/:id', requireLogin, requireAdmin, (req, res) => {
+  try {
+    store.siteAi.deleteProvider(req.params.id);
+    logSiteAiChange(req, 'provider.delete', { providerId: req.params.id });
+    res.json(siteAiAdminState(req.user));
+  } catch (e) {
+    sendError(res, e, 'site AI provider delete failed');
+  }
+});
+
+app.post('/api/admin/ai/providers/:id/models', requireLogin, requireAdmin, async (req, res) => {
+  try {
+    res.json(await deepseek.listModels({ siteProviderId: req.params.id }));
+  } catch (e) {
+    sendError(res, e, 'site AI models request failed');
+  }
+});
+
+app.post('/api/admin/ai/providers/:id/test', requireLogin, requireAdmin, async (req, res) => {
+  try {
+    const model = String(req.body && req.body.model || '').trim();
+    if (!model) return res.status(400).json({ error: '请选择要测试的模型' });
+    return res.json(await deepseek.testConnection({ siteProviderId: req.params.id, model }));
+  } catch (e) {
+    return sendError(res, e, 'site AI connection test failed');
+  }
+});
+
+app.put('/api/admin/ai/routing', requireLogin, requireAdmin, (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const routing = store.siteAi.setRouting({ default: body.default, tasks: body.tasks }, { actorId: req.user.id });
+    logSiteAiChange(req, 'routing.update', { routing });
+    res.json(siteAiAdminState(req.user));
+  } catch (e) {
+    sendError(res, e, 'site AI routing update failed');
+  }
+});
 
 app.get('/api/admin/users', requireLogin, requireAdmin, (req, res) => {
   try {

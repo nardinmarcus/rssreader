@@ -31,7 +31,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=98b2247a80f9" />
+  <link rel="stylesheet" href="/styles.css?v=1e3260eaff49" />
   <!-- social-meta:start -->
   <meta name="description" content="围绕 RSS 文章沉淀中文翻译、Namoo 创作草稿、人工点评和文章对话的公开阅读站。" />
   <link rel="canonical" href="https://rss.namooca.com/" />
@@ -406,6 +406,7 @@
             <button class="dashboard-tab" type="button" data-dashboard-tab="users">用户管理</button>
             <button class="dashboard-tab" type="button" data-dashboard-tab="moderation">内容审核</button>
             <button class="dashboard-tab" type="button" data-dashboard-tab="sources">订阅源</button>
+            <button class="dashboard-tab" type="button" data-dashboard-tab="site-ai">站点 AI</button>
           </div>
         </div>
         <section id="dashboard-profile-panel" class="dashboard-panel">
@@ -578,6 +579,86 @@
           <section id="workspace-source-status" class="manage-status"></section>
           <section id="workspace-source-filters" class="source-manage-filters"></section>
           <section id="workspace-manage-list" class="manage-list workspace-manage-list"></section>
+        </section>
+        <section id="dashboard-site-ai-panel" class="dashboard-panel hidden">
+          <section class="workspace-admin-card">
+            <div class="workspace-section-head">
+              <div>
+                <h2>站点 AI</h2>
+                <p>管理由站点付费的供应商、密钥和模型。读者在“AI 配置”里自带的密钥不受这里影响。</p>
+              </div>
+              <button id="site-ai-refresh" class="ghost-btn" type="button">刷新</button>
+            </div>
+            <div id="site-ai-status" class="site-ai-status" aria-live="polite"></div>
+          </section>
+          <section class="workspace-admin-card">
+            <div class="moderation-section-head">
+              <div>
+                <h3>模型路由</h3>
+                <p>先选默认模型；单个任务留空则跟随默认。</p>
+              </div>
+            </div>
+            <form id="site-ai-routing-form" class="ai-profile-form site-ai-routing-form">
+              <div id="site-ai-routing" class="site-ai-routing"></div>
+              <div class="site-ai-form-actions">
+                <button class="ghost-btn primary" type="submit">保存路由</button>
+              </div>
+            </form>
+          </section>
+          <section class="workspace-admin-card">
+            <div class="moderation-section-head">
+              <div>
+                <h3>供应商</h3>
+                <p>API Key 加密保存在服务端，保存后不再显示。</p>
+              </div>
+              <button id="site-ai-provider-new" class="ghost-btn" type="button">添加供应商</button>
+            </div>
+            <div id="site-ai-providers" class="moderation-list"></div>
+            <form id="site-ai-provider-form" class="ai-profile-form site-ai-provider-form hidden">
+              <h4 id="site-ai-provider-form-title">添加供应商</h4>
+              <div class="ai-form-grid cols-3">
+                <label>
+                  <span>从预设填充</span>
+                  <select id="site-ai-provider-preset"></select>
+                </label>
+                <label>
+                  <span>供应商 ID</span>
+                  <input id="site-ai-provider-id" type="text" maxlength="48" pattern="[a-z0-9][a-z0-9-]*" placeholder="openrouter" required />
+                </label>
+                <label>
+                  <span>名称</span>
+                  <input id="site-ai-provider-name" type="text" maxlength="48" placeholder="OpenRouter" required />
+                </label>
+              </div>
+              <div class="ai-form-grid two">
+                <label>
+                  <span>接口协议</span>
+                  <select id="site-ai-provider-type">
+                    <option value="openai_compatible">OpenAI 兼容</option>
+                    <option value="anthropic_compatible">Anthropic 兼容</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Base URL</span>
+                  <input id="site-ai-provider-base-url" type="url" placeholder="https://api.example.com/v1" required />
+                </label>
+              </div>
+              <label>
+                <span>API Key</span>
+                <input id="site-ai-provider-key" type="password" autocomplete="off" placeholder="sk-..." />
+              </label>
+              <label>
+                <span>可用模型（每行一个）</span>
+                <textarea id="site-ai-provider-models" rows="4" spellcheck="false"></textarea>
+              </label>
+              <div class="site-ai-form-actions">
+                <button id="site-ai-provider-fetch-models" class="ghost-btn" type="button">从供应商拉取模型</button>
+                <span class="site-ai-form-spacer"></span>
+                <button id="site-ai-provider-cancel" class="ghost-btn" type="button">取消</button>
+                <button class="ghost-btn primary" type="submit">保存供应商</button>
+              </div>
+            </form>
+          </section>
         </section>
         <section id="dashboard-moderation-panel" class="dashboard-panel hidden">
           <section class="workspace-admin-card">
@@ -925,7 +1006,7 @@
   <script src="/purify.min.js"></script>
   <script src="/lucide-icons.js?v=a9a83d7ad66b"></script>
   <script src="/workspace-navigation.js?v=155a40f466a1"></script>
-  <script src="/app.js?v=265a24d492f9"></script>
+  <script src="/app.js?v=fb5f3b63b44f"></script>
   <script src="/periodicals.js?v=fc9fb02c7629"></script>
 </body>
 </html>
