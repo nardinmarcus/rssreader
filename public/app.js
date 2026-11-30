@@ -485,6 +485,23 @@ function offlineListEmptyHtml() {
   return '<div class="list-empty" role="status">需要连接网络</div>';
 }
 
+function listLoadingHtml() {
+  const row = '<div class="list-skeleton-row"><span class="list-skeleton-line is-meta"></span><span class="list-skeleton-line is-title"></span><span class="list-skeleton-line is-summary"></span></div>';
+  return `<p class="list-loading-label" role="status">正在加载订阅内容…</p><div class="list-skeleton" aria-hidden="true">${row.repeat(5)}</div>`;
+}
+
+function listLoadErrorHtml() {
+  if (typeof navigator.onLine === 'boolean' && !navigator.onLine) return '需要连接网络';
+  return `数据加载失败：${escapeHtml(state.contentLoadError)}<br/><button class="ghost-btn list-reload-btn" type="button" onclick="location.reload()">重新加载</button>`;
+}
+
+function markInitialLoadFailed(error) {
+  if (state.entriesLoadState === 'loading') state.entriesLoadState = 'error';
+  if (state.sourcesLoadState === 'loading') state.sourcesLoadState = 'error';
+  state.contentLoadError = error && error.message || '';
+  renderSidebar();
+}
+
 function setNetworkBannerVisible(offline) {
   const banner = $('#network-banner');
   if (!banner) return;
@@ -822,6 +839,9 @@ function historyEntriesForStorage(map) {
 const state = {
   sources: [],
   entries: [],
+  sourcesLoadState: 'loading',
+  entriesLoadState: 'loading',
+  contentLoadError: '',
   contributors: [],
   entryLimit: ENTRY_PAGE_SIZE,
   sourceHistory: {
@@ -2082,6 +2102,8 @@ async function api(path, opts) {
 async function loadSources() {
   const data = await api('/api/sources');
   state.sources = Array.isArray(data.sources) ? data.sources : [];
+  const recovered = state.sourcesLoadState === 'error';
+  state.sourcesLoadState = 'ready';
   if (state.filterSource && !state.sources.some(source => source.id === state.filterSource)) {
     state.filterSource = null;
   }
@@ -2092,6 +2114,7 @@ async function loadSources() {
     renderManageStatus('#workspace-source-status');
   }
   renderSourceRefreshButton();
+  if (recovered) renderSidebar();
   return data;
 }
 
@@ -2200,12 +2223,14 @@ async function loadEntries() {
       error: '',
     };
     state.entries = entries;
+    state.entriesLoadState = 'ready';
     return true;
   }
   if (entryListParams().toString() !== requestKey) return false;
   resetSourceHistoryState('');
   if (categoryCacheKey) categoryEntryCache.set(categoryCacheKey, entries);
   state.entries = entries;
+  state.entriesLoadState = 'ready';
   return true;
 }
 
@@ -2562,7 +2587,16 @@ function clearSidebarDragIndicators(wrap = $('#feed-groups')) {
   });
 }
 
+function sidebarSourceEmptyText(loadState, activeCategory) {
+  if (loadState === 'loading') return '正在加载订阅源…';
+  if (loadState === 'error') return '订阅源加载失败，请重新加载';
+  return activeCategory === 'all'
+    ? '暂无已启用订阅源'
+    : `${CATEGORY_LABELS[activeCategory]}分类暂无已启用订阅源`;
+}
+
 function renderSidebar() {
+  const sourcesReady = state.sourcesLoadState === 'ready';
   const groups = { article: [], news: [], podcast: [] };
   for (const s of state.sources) if (s.enabled) groups[s.category]?.push(s);
 
@@ -2579,7 +2613,7 @@ function renderSidebar() {
   const sourceHeading = document.createElement('div');
   sourceHeading.className = 'sidebar-source-heading';
   const sourceHeadingLabel = activeCategory === 'all' ? '订阅源' : `${CATEGORY_LABELS[activeCategory]}订阅`;
-  sourceHeading.innerHTML = `<strong>${escapeHtml(sourceHeadingLabel)}</strong><span>${list.length}</span>`;
+  sourceHeading.innerHTML = `<strong>${escapeHtml(sourceHeadingLabel)}</strong><span>${sourcesReady ? list.length : ''}</span>`;
   sourceTools.appendChild(sourceHeading);
   const discoveryOpen = document.createElement('button');
   discoveryOpen.id = 'source-discovery-open';
@@ -2594,9 +2628,8 @@ function renderSidebar() {
   if (!list.length) {
     const empty = document.createElement('div');
     empty.className = 'sidebar-category-empty';
-    empty.textContent = activeCategory === 'all'
-      ? '暂无已启用订阅源'
-      : `${CATEGORY_LABELS[activeCategory]}分类暂无已启用订阅源`;
+    empty.setAttribute('role', 'status');
+    empty.textContent = sidebarSourceEmptyText(state.sourcesLoadState, activeCategory);
     wrap.appendChild(empty);
   }
 
@@ -2676,10 +2709,10 @@ function renderSidebar() {
     const label = category === 'all' ? '全部' : CATEGORY_LABELS[category];
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', active ? 'true' : 'false');
-    btn.setAttribute('aria-label', `${label}，${count} 个订阅源`);
-    btn.title = `${label} · ${count} 个订阅源`;
+    btn.setAttribute('aria-label', sourcesReady ? `${label}，${count} 个订阅源` : label);
+    btn.title = sourcesReady ? `${label} · ${count} 个订阅源` : label;
     const countEl = $(`#count-type-${category}`);
-    if (countEl) countEl.textContent = `${count}源`;
+    if (countEl) countEl.textContent = sourcesReady ? `${count}源` : '';
   });
   $('#count-starred').textContent = state.starred.size || '';
   $('#count-history').textContent = state.history.size || '';
@@ -3440,12 +3473,7 @@ function renderListControls() {
     markRead.setAttribute('aria-label', markRead.title);
   }
 
-  const count = $('#list-count');
-  if (count) {
-    const amount = state.view === 'contributors' ? visibleContributors().length : visibleEntries().length;
-    count.textContent = `${amount}`;
-    count.setAttribute('aria-label', state.view === 'contributors' ? `${amount} 位贡献者` : `${amount} 篇文章`);
-  }
+  syncListCount();
   renderSourceRefreshButton();
 }
 
@@ -4073,7 +4101,7 @@ function setAuthMode(mode) {
   $$('.auth-tab').forEach(btn => btn.classList.toggle('active', btn.dataset.mode === state.authMode));
   $('#auth-title').textContent = state.authMode === 'register' ? '注册账号' : '登录';
   $('#auth-submit').textContent = state.authMode === 'register' ? '注册并登录' : '登录';
-  $('#auth-name').classList.toggle('hidden', state.authMode !== 'register');
+  $('#auth-name-field').classList.toggle('hidden', state.authMode !== 'register');
   $('#auth-password').autocomplete = state.authMode === 'register' ? 'new-password' : 'current-password';
 }
 
@@ -4924,8 +4952,13 @@ function renderList({ preserveScroll = false } = {}) {
     el.appendChild(notice);
   };
   if (!list.length) {
+    const loadState = state.entriesLoadState;
     const assetScope = state.assetFilter ? `${assetDirectoryLabel(state.assetFilter)}资产` : '公开资产';
-    const text = state.view === 'assets' && state.q
+    const text = loadState === 'loading'
+      ? listLoadingHtml()
+      : loadState === 'error'
+      ? listLoadErrorHtml()
+      : state.view === 'assets' && state.q
       ? `没有匹配“${escapeHtml(state.q)}”的${assetScope}<br/>换个关键词试试`
       : state.view === 'assets' && state.assetFilter
       ? `还没有${assetScope}<br/>换个类型或先沉淀一篇文章`
@@ -4938,10 +4971,10 @@ function renderList({ preserveScroll = false } = {}) {
       : '这里空空如也<br/>试试刷新或切换视图';
     appendSourceNotice();
     const emptyEl = document.createElement('div');
-    emptyEl.className = 'list-empty';
+    emptyEl.className = loadState === 'loading' ? 'list-loading' : 'list-empty';
     emptyEl.innerHTML = text;
     el.appendChild(emptyEl);
-    renderEntryListFooter(el);
+    if (loadState !== 'loading' && loadState !== 'error') renderEntryListFooter(el);
     if (preserveScroll) el.scrollTop = previousScrollTop;
     return;
   }
@@ -5034,6 +5067,20 @@ function renderList({ preserveScroll = false } = {}) {
   if (preserveScroll) el.scrollTop = previousScrollTop;
 }
 
+function syncListCount() {
+  const count = $('#list-count');
+  if (!count) return;
+  const contributors = state.view === 'contributors';
+  if (!contributors && (state.entriesLoadState === 'loading' || state.entriesLoadState === 'error')) {
+    count.textContent = '';
+    count.setAttribute('aria-label', state.entriesLoadState === 'loading' ? '正在加载' : '加载失败');
+    return;
+  }
+  const amount = contributors ? visibleContributors().length : visibleEntries().length;
+  count.textContent = `${amount}`;
+  count.setAttribute('aria-label', contributors ? `${amount} 位贡献者` : `${amount} 篇文章`);
+}
+
 function updateListTitle() {
   let title = currentEntryScopeLabel();
   if (state.view === 'assets') {
@@ -5042,12 +5089,7 @@ function updateListTitle() {
   }
   if (state.q) title += ` · “${state.q}”`;
   $('#list-title').textContent = title;
-  const count = $('#list-count');
-  if (count) {
-    const amount = state.view === 'contributors' ? visibleContributors().length : visibleEntries().length;
-    count.textContent = `${amount}`;
-    count.setAttribute('aria-label', state.view === 'contributors' ? `${amount} 位贡献者` : `${amount} 篇文章`);
-  }
+  syncListCount();
   updateSearchPlaceholder();
   renderSourceRefreshButton();
 }
@@ -10624,6 +10666,17 @@ function closeReaderFromRoute({ navigation = null } = {}) {
   renderAgent();
 }
 
+function backToEntryList() {
+  const entryId = state.activeEntry?.id;
+  if (!entryId) return;
+  closeReaderFromRoute();
+  syncListUrl();
+  const card = $$('#entry-list .entry-card').find(item => item.dataset.id === entryId);
+  if (!card) return;
+  card.scrollIntoView({ block: 'center' });
+  card.focus({ preventScroll: true });
+}
+
 function openEntryById(entryId, options = {}) {
   if (!String(entryId || '').trim()) return false;
   return getWorkspaceNavigation().go({ ...options, view: 'reading', entryId });
@@ -13082,6 +13135,7 @@ $('#agent-prompt-list').onclick = async (e) => {
   if (del) await deleteAgentPrompt(del.dataset.agentPromptDelete);
 };
 $('#reader-immersive').onclick = () => setReaderImmersive(!state.readerImmersive);
+$('#reader-back').onclick = backToEntryList;
 $('#reader-font-size-down').onclick = () => setReaderPref('fontSize', state.readerPrefs.fontSize - 1);
 $('#reader-font-size-up').onclick = () => setReaderPref('fontSize', state.readerPrefs.fontSize + 1);
 $('#reader-line-height').oninput = (e) => setReaderPref('lineHeight', e.target.value);
@@ -13250,6 +13304,10 @@ function moveVisibleEntry(delta, { notifyEdge = false } = {}) {
 
 document.addEventListener('keydown', (e) => {
   if ($('#confirm-modal')?.open) return;
+  if (e.key === 'Tab') {
+    trapModalTab(e);
+    return;
+  }
   const editable = isShortcutEditableTarget(e.target);
   if (e.key === 'Escape') {
     if ($('#user-management-dialog')?.open) {
@@ -13334,6 +13392,60 @@ window.addEventListener('resize', () => {
 });
 $('#reader-pane').addEventListener('scroll', hideArticleLinkMenu, { passive: true });
 
+/* ---------- Modal focus ---------- */
+const MODAL_FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function modalFocusables(modal) {
+  return $$(MODAL_FOCUSABLE, modal).filter(node => node.getClientRects().length > 0);
+}
+
+function activeModal() {
+  const open = $$('.modal:not(.hidden)');
+  return open.find(modal => modal.contains(document.activeElement))
+    || open.sort((a, b) => Number(getComputedStyle(b).zIndex) - Number(getComputedStyle(a).zIndex))[0]
+    || null;
+}
+
+function modalTabTarget(items, active, backwards) {
+  if (!items.length) return null;
+  const edge = backwards ? items[0] : items[items.length - 1];
+  if (items.includes(active) && active !== edge) return null;
+  return backwards ? items[items.length - 1] : items[0];
+}
+
+function watchModalFocus(modal) {
+  let opener = null;
+  let wasOpen = !modal.classList.contains('hidden');
+  new MutationObserver(() => {
+    const open = !modal.classList.contains('hidden');
+    if (open === wasOpen) return;
+    wasOpen = open;
+    if (open) {
+      opener = document.activeElement;
+      setTimeout(() => {
+        if (modal.classList.contains('hidden') || modal.contains(document.activeElement)) return;
+        (modalFocusables(modal)[0] || $('.modal-box', modal))?.focus();
+      }, 60);
+      return;
+    }
+    const focusLeftBehind = modal.contains(document.activeElement) || document.activeElement === document.body;
+    if (focusLeftBehind && opener && opener.isConnected) opener.focus();
+    opener = null;
+  }).observe(modal, { attributes: true, attributeFilter: ['class'] });
+}
+
+function trapModalTab(event) {
+  if (document.querySelector('dialog[open]')) return;
+  const modal = activeModal();
+  if (!modal) return;
+  const target = modalTabTarget(modalFocusables(modal), document.activeElement, event.shiftKey);
+  if (!target) return;
+  event.preventDefault();
+  target.focus();
+}
+
+$$('.modal').forEach(watchModalFocus);
+
 /* ---------- Init ---------- */
 (async function init() {
   const initialOwner = getWorkspaceNavigation().current();
@@ -13360,18 +13472,24 @@ $('#reader-pane').addEventListener('scroll', hideArticleLinkMenu, { passive: tru
   if (typeof navigator.onLine === 'boolean' && !navigator.onLine) {
     $('#entry-list').innerHTML = offlineListEmptyHtml();
   } else {
-    $('#entry-list').innerHTML = '<div class="list-empty">正在加载订阅内容…</div>';
+    $('#entry-list').innerHTML = `<div class="list-loading">${listLoadingHtml()}</div>`;
+    renderSidebar();
   }
   try {
     if (typeof navigator.onLine === 'boolean' && !navigator.onLine) {
-      throw new Error('需要连接网络');
+      const offlineError = new Error('需要连接网络');
+      markInitialLoadFailed(offlineError);
+      throw offlineError;
     }
     const [, data, entriesLoaded] = await Promise.all([
       loadMe(),
       loadSources(),
       loadEntries(),
       loadContributors(),
-    ]);
+    ]).catch(error => {
+      markInitialLoadFailed(error);
+      throw error;
+    });
     if (!initialOwner.isCurrent()) {
       if (initialUrl === window.location.href && isPeriodicalWorkspacePath()) renderSidebar();
       return;
@@ -13402,6 +13520,6 @@ $('#reader-pane').addEventListener('scroll', hideArticleLinkMenu, { passive: tru
     toast(offline ? '需要连接网络' : ('加载失败: ' + e.message), 5000);
     $('#entry-list').innerHTML = offline
       ? offlineListEmptyHtml()
-      : `<div class="list-empty">数据加载失败：${escapeHtml(e.message)}<br/><button class="ghost-btn" onclick="location.reload()" style="margin-top:10px">重新加载</button></div>`;
+      : `<div class="list-empty">${listLoadErrorHtml()}</div>`;
   }
 })();

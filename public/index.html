@@ -31,7 +31,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=1e3260eaff49" />
+  <link rel="stylesheet" href="/styles.css?v=62d66b23e2b9" />
   <!-- social-meta:start -->
   <meta name="description" content="围绕 RSS 文章沉淀中文翻译、Namoo 创作草稿、人工点评和文章对话的公开阅读站。" />
   <link rel="canonical" href="https://rss.namooca.com/" />
@@ -188,6 +188,7 @@
       <article id="reader" class="reader hidden">
         <header class="reader-head">
           <div class="reader-kicker-row">
+            <button id="reader-back" class="ghost-btn reader-back" type="button" aria-label="返回文章列表"><span data-qm-icon="arrow-left"></span><span class="reader-back-label">返回</span></button>
             <div class="reader-source" id="reader-source"></div>
             <div class="reader-meta-row">
               <div class="reader-meta" id="reader-meta"></div>
@@ -775,26 +776,35 @@
   </div>
 
   <div id="auth-modal" class="modal hidden">
-    <div class="modal-box auth-box">
+    <div class="modal-box auth-box" role="dialog" aria-modal="true" aria-labelledby="auth-title" tabindex="-1">
       <header><h2 id="auth-title">登录</h2><button class="icon-btn" id="auth-close" aria-label="关闭登录弹窗"><span data-qm-icon="x"></span></button></header>
       <form id="auth-form" class="auth-form">
         <div class="auth-tabs">
           <button type="button" class="auth-tab active" data-mode="login">登录</button>
           <button type="button" class="auth-tab" data-mode="register">注册</button>
         </div>
-        <input id="auth-email" type="email" autocomplete="email" placeholder="邮箱" required />
-        <input id="auth-password" type="password" autocomplete="current-password" placeholder="密码（至少 8 位）" required />
-        <input id="auth-name" class="hidden" type="text" maxlength="40" autocomplete="nickname" placeholder="显示名" />
-        <button id="auth-submit" class="ghost-btn" type="submit">登录</button>
+        <label>
+          <span>邮箱</span>
+          <input id="auth-email" type="email" autocomplete="email" required />
+        </label>
+        <label>
+          <span>密码</span>
+          <input id="auth-password" type="password" autocomplete="current-password" placeholder="至少 8 位" required />
+        </label>
+        <label id="auth-name-field" class="hidden">
+          <span>显示名</span>
+          <input id="auth-name" type="text" maxlength="40" autocomplete="nickname" />
+        </label>
+        <button id="auth-submit" class="ghost-btn primary" type="submit">登录</button>
       </form>
     </div>
   </div>
 
   <div id="submit-link-modal" class="modal hidden">
-    <div class="modal-box submit-link-box">
+    <div class="modal-box submit-link-box" role="dialog" aria-modal="true" aria-labelledby="submit-link-title" tabindex="-1">
       <header>
         <div>
-          <h2>提交链接</h2>
+          <h2 id="submit-link-title">提交链接</h2>
           <p>先进入审核队列；通过后才会抓取、公开并参与 AI 处理。</p>
         </div>
         <button id="submit-link-close" class="icon-btn" aria-label="关闭提交链接"><span data-qm-icon="x"></span></button>
@@ -816,10 +826,10 @@
   </div>
 
   <div id="source-discovery-modal" class="modal hidden">
-    <div class="modal-box source-discovery-box">
+    <div class="modal-box source-discovery-box" role="dialog" aria-modal="true" aria-labelledby="source-discovery-title" tabindex="-1">
       <header>
         <div>
-          <h2>发现来源</h2>
+          <h2 id="source-discovery-title">发现来源</h2>
           <p>浏览公众号目录与精选播客；读者可申请接入公众号，管理员审核通过后加入共享阅读。</p>
         </div>
         <button id="source-discovery-close" class="icon-btn" type="button" aria-label="关闭发现来源"><span data-qm-icon="x"></span></button>
@@ -849,10 +859,10 @@
   </div>
 
   <div id="agent-prompt-modal" class="modal hidden">
-    <div class="modal-box agent-prompt-box">
+    <div class="modal-box agent-prompt-box" role="dialog" aria-modal="true" aria-labelledby="agent-prompt-title" tabindex="-1">
       <header>
         <div>
-          <h2>常用提示词</h2>
+          <h2 id="agent-prompt-title">常用提示词</h2>
           <p>保存在当前浏览器。</p>
         </div>
         <button id="agent-prompt-close" class="icon-btn" type="button" title="关闭常用提示词" aria-label="关闭常用提示词"><span data-qm-icon="x"></span></button>
@@ -880,10 +890,10 @@
   </div>
 
   <div id="ai-config-modal" class="modal hidden">
-    <div class="modal-box ai-config-box">
+    <div class="modal-box ai-config-box" role="dialog" aria-modal="true" aria-labelledby="ai-config-title" tabindex="-1">
       <header>
         <div>
-          <h2>AI 模型配置</h2>
+          <h2 id="ai-config-title">AI 模型配置</h2>
           <p>站点默认 AI 由服务器统一管理并供自动草稿复用；个人 API Key 仅作为可选覆盖。</p>
         </div>
         <button class="icon-btn" id="ai-config-close" aria-label="关闭 AI 模型配置"><span data-qm-icon="x"></span></button>
@@ -1007,7 +1017,7 @@
   <script src="/purify.min.js"></script>
   <script src="/lucide-icons.js?v=a9a83d7ad66b"></script>
   <script src="/workspace-navigation.js?v=155a40f466a1"></script>
-  <script src="/app.js?v=d8422e8264f5"></script>
+  <script src="/app.js?v=13014319a550"></script>
   <script src="/periodicals.js?v=fc9fb02c7629"></script>
 </body>
 </html>
