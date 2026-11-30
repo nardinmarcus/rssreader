@@ -970,6 +970,7 @@ const state = {
   activeAiProfileId: '',
   rewriteAiProfileId: '',
   agentAiProfileId: '',
+  onepageAiProfileId: '',
   editingAiProfileId: '',
   aiConfigReason: '',
   pendingAiAction: '',
@@ -1910,6 +1911,7 @@ function loadAiProfilesForScope() {
   state.translationAiProfileId = defaultAiProfileId('translation', state.activeAiProfileId);
   state.rewriteAiProfileId = defaultAiProfileId('rewrite', state.activeAiProfileId);
   state.agentAiProfileId = defaultAiProfileId('agent', state.activeAiProfileId);
+  state.onepageAiProfileId = storedOnepageAiProfileId();
   state.editingAiProfileId = state.activeAiProfileId;
   state.loadedAiScope = scope;
   persistAiProfiles();
@@ -1935,7 +1937,17 @@ function currentAiProfile() {
   return profileByIdOrDefault(state.activeAiProfileId);
 }
 
+function storedOnepageAiProfileId() {
+  const storedId = storage.getItem(aiPurposeOverrideKey('onepage'));
+  return storedId && profileExists(storedId) ? storedId : '';
+}
+
 function aiProfileForPurpose(purpose = '') {
+  if (purpose === 'onepage') {
+    return state.onepageAiProfileId && profileExists(state.onepageAiProfileId)
+      ? profileByIdOrDefault(state.onepageAiProfileId)
+      : aiProfileForPurpose('rewrite');
+  }
   if (purpose === 'translation') return profileByIdOrDefault(state.translationAiProfileId || state.activeAiProfileId);
   if (purpose === 'rewrite') return profileByIdOrDefault(state.rewriteAiProfileId || state.activeAiProfileId);
   if (purpose === 'agent') return profileByIdOrDefault(state.agentAiProfileId || state.activeAiProfileId);
@@ -2029,7 +2041,7 @@ function rewriteAiConfig() {
 }
 
 function onepageAiConfig() {
-  const config = aiConfigForPurpose('rewrite');
+  const config = aiConfigForPurpose('onepage');
   if (hasUsableAiConfig(config)) {
     return { ...config, temperature: Math.min(config.temperature || 0.2, 0.2), maxTokens: Math.max(config.maxTokens || 0, 4500) };
   }
@@ -6703,6 +6715,7 @@ function renderOnepage(onepage) {
   copy.classList.toggle('hidden', !hasContent);
   copy.disabled = !hasContent;
   action.classList.toggle('hidden', !canGenerate);
+  renderAiProfileSelect('#onepage-profile-select', 'onepage');
   action.disabled = state.onepageGenerating;
   action.textContent = hasContent ? (onepage.stale ? '更新' : '重新生成') : '生成';
   const canPublish = Boolean(hasContent && onepage.visibility === 'private' && canGenerate);
@@ -6776,7 +6789,7 @@ async function generateOnepage({ force = false } = {}) {
   }
   const config = onepageAiConfig();
   if (!hasUsableAiConfig(config)) {
-    openAiConfigModal('rewrite', 'onepage');
+    openAiConfigModal('onepage', 'onepage');
     return;
   }
   state.readerAssetId = '';
@@ -6801,7 +6814,7 @@ async function generateOnepage({ force = false } = {}) {
   } catch (error) {
     if (!owner.isCurrent()) return;
     if (/API Key|未配置|Authentication|authentication|invalid_request_error|401/i.test(error.message)) {
-      openAiConfigModal('rewrite', 'onepage');
+      openAiConfigModal('onepage', 'onepage');
     }
     toast('Onepage 生成失败: ' + error.message, 5000);
   } finally {
@@ -11533,25 +11546,37 @@ function renderAiProfileSelect(selector, purpose) {
   if (!select) return;
   const profile = aiProfileForPurpose(purpose);
   const profiles = selectableAiProfiles();
-  select.innerHTML = profiles.map(item => (
+  const options = profiles.map(item => (
     `<option value="${escapeHtml(item.id)}">${escapeHtml(aiProfileSelectLabel(item))}</option>`
-  )).join('');
-  select.value = profile.id;
+  ));
+  if (purpose === 'onepage') {
+    options.unshift(`<option value="">跟随创作草稿（${escapeHtml(aiProfileSelectLabel(aiProfileForPurpose('rewrite')))}）</option>`);
+  }
+  select.innerHTML = options.join('');
+  select.value = purpose === 'onepage' && !(state.onepageAiProfileId && profileExists(state.onepageAiProfileId)) ? '' : profile.id;
   select.disabled = !state.me || profiles.length === 0;
-  select.classList.toggle('hidden', !state.me && purpose !== 'agent');
+  select.classList.toggle('hidden', purpose === 'onepage' ? !onepageCanGenerate() : !state.me && purpose !== 'agent');
 }
 
 function renderAiProfileControls() {
   renderAiProfileSelect('#translation-profile-select', 'translation');
   renderAiProfileSelect('#rewrite-profile-select', 'rewrite');
   renderAiProfileSelect('#agent-profile-select', 'agent');
+  renderAiProfileSelect('#onepage-profile-select', 'onepage');
 }
 
 function setAiProfileForPurpose(purpose, profileId) {
+  if (purpose === 'onepage' && !profileId) {
+    storage.removeItem(aiPurposeOverrideKey('onepage'));
+    state.onepageAiProfileId = '';
+    renderAiProfileControls();
+    return;
+  }
   const profile = selectableAiProfiles().find(item => item.id === profileId);
   if (!profile) return;
-  if (profile.useSiteAi) storage.removeItem(aiPurposeOverrideKey(purpose));
+  if (profile.useSiteAi && purpose !== 'onepage') storage.removeItem(aiPurposeOverrideKey(purpose));
   else storage.setItem(aiPurposeOverrideKey(purpose), profile.id);
+  if (purpose === 'onepage') state.onepageAiProfileId = profile.id;
   if (purpose === 'translation') state.translationAiProfileId = profile.id;
   if (purpose === 'rewrite') state.rewriteAiProfileId = profile.id;
   if (purpose === 'agent') state.agentAiProfileId = profile.id;
@@ -11563,6 +11588,7 @@ function setAiProfileForPurpose(purpose, profileId) {
 function aiAlertText() {
   if (state.pendingAiAction === 'onepage') return '生成 Onepage 需要先保存一个可用的 AI 配置，保存后会继续当前文章。';
   if (state.aiConfigReason === 'translation') return '生成双语对照翻译需要先保存一个可用的 AI 配置。';
+  if (state.aiConfigReason === 'onepage') return '生成 Onepage 需要先保存一个可用的 AI 配置。';
   if (state.aiConfigReason === 'rewrite') return '生成 Namoo 创作草稿需要先保存一个可用的 AI 配置，保存后会继续当前文章。';
   if (state.aiConfigReason === 'agent') return '文章对话需要先保存一个可用的 AI 配置，当前问题会保留。';
   return '';
@@ -11795,7 +11821,7 @@ async function deleteAiProfile() {
   if (!profile || state.aiProfiles.length <= 1) return;
   const ok = await showConfirmDialog({
     title: '删除 AI 配置',
-    message: `确定删除「${profile.name}」吗？使用这个配置的翻译、创作草稿和对话会切回默认配置。`,
+    message: `确定删除「${profile.name}」吗？使用这个配置的翻译、创作草稿、Onepage 和对话会切回默认配置。`,
     confirmText: '删除',
     danger: true,
   });
@@ -11805,6 +11831,7 @@ async function deleteAiProfile() {
   if (!state.aiProfiles.some(item => item.id === state.translationAiProfileId)) state.translationAiProfileId = defaultAiProfileId('translation', state.activeAiProfileId);
   if (!state.aiProfiles.some(item => item.id === state.rewriteAiProfileId)) state.rewriteAiProfileId = defaultAiProfileId('rewrite', state.activeAiProfileId);
   if (!state.aiProfiles.some(item => item.id === state.agentAiProfileId)) state.agentAiProfileId = defaultAiProfileId('agent', state.activeAiProfileId);
+  state.onepageAiProfileId = storedOnepageAiProfileId();
   state.editingAiProfileId = state.activeAiProfileId;
   persistAiProfiles();
   renderAiSettings();
@@ -12762,6 +12789,8 @@ const translationProfileSelect = $('#translation-profile-select');
 if (translationProfileSelect) translationProfileSelect.onchange = (e) => setAiProfileForPurpose('translation', e.target.value);
 const rewriteProfileSelect = $('#rewrite-profile-select');
 if (rewriteProfileSelect) rewriteProfileSelect.onchange = (e) => setAiProfileForPurpose('rewrite', e.target.value);
+const onepageProfileSelect = $('#onepage-profile-select');
+if (onepageProfileSelect) onepageProfileSelect.onchange = (e) => setAiProfileForPurpose('onepage', e.target.value);
 $('#account-info').onclick = () => openMyCommentsModal({ tab: 'profile' });
 $('#my-comments-close').onclick = closeMyCommentsModal;
 $('#profile-save').onclick = saveProfile;
