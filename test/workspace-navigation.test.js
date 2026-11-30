@@ -365,7 +365,7 @@ function retainedReaderFixture() {
   });
   for (const name of ['updateRewriteUiLabels', 'renderReaderStatsUi', 'renderAssetHelpfulButton',
     'setTranslationJobStatus', 'updateEntryAssets', 'renderList', 'renderReaderAssetSummary',
-    'renderAnnotations', 'renderComments', 'renderAgent', 'annotationAssetPatch']) c[name] = () => {};
+    'renderAnnotations', 'renderComments', 'renderAgent', 'annotationAssetPatch', 'renderAiProfileSelect']) c[name] = () => {};
   appFunctions(c, ['getWorkspaceNavigation', 'prepareWorkspaceRestore', 'setWorkspacePage',
     'resumeRetainedReader', 'loadOriginalContent', 'loadReaderRelatedData', 'observeOriginalFetch', 'openMyCommentsModal', 'loadMyComments', 'closeMyCommentsModal', 'openContributor', 'loadContributor', 'closeContributorModal',
     'generateRewrite', 'generateOnepage', 'generateTranslation', 'loadRewrite', 'loadOnepage', 'loadTranslation',
