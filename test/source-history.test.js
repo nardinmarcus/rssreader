@@ -169,6 +169,7 @@ test('GET /api/sources/:id/history paginates >5000 entries cleanly with concurre
   const translationCapturePath = path.join(dataDir, 'translation-capture.json');
   fs.writeFileSync(preloadPath, [
     "const fs = require('fs');",
+    `require(${JSON.stringify(path.join(__dirname, 'helpers', 'provider-dns-preload.js'))});`,
     'const realFetch = globalThis.fetch;',
     'globalThis.fetch = async (input, init) => {',
     "  const url = String(input && input.url ? input.url : input);",
