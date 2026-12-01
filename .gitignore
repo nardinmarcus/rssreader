@@ -13,3 +13,4 @@ data/state.json
 data/qmreader.sqlite*
 data/*.png
 data/*.log
+design-packs/*/references/
