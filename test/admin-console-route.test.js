@@ -126,3 +126,10 @@ test('a healthy site says so instead of inventing work', () => {
   assert.match(elements['#admin-overview-kpis'].innerHTML, /后台管理/);
   assert.match(elements['#admin-overview-system'].innerHTML, /Onepage · 仅管理员[\s\S]*Key 加密主密钥 · 已设置/);
 });
+
+test('My Space lets the AI form grow with the page instead of trapping it in a fixed inner scroll', () => {
+  const styles = fs.readFileSync(path.join(projectDir, 'public', 'styles.css'), 'utf8');
+  assert.match(styles, /\.dashboard-ai-mount \{[^}]*overflow: clip;/);
+  assert.match(styles, /\.dashboard-ai-mount \.ai-config-content \{[^}]*overflow: visible;/);
+  assert.match(styles, /\.dashboard-ai-mount \.ai-profile-form \{\s*overflow: visible;/);
+});

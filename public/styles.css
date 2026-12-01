@@ -2120,11 +2120,17 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
 .dashboard-ai-mount {
   border: 1px solid var(--border);
   border-radius: 12px;
-  overflow: hidden;
+  /* clip, not hidden: hidden would make the mount a scroll container and trap the sticky actions */
+  overflow: clip;
   background: var(--bg-1);
 }
+/* In My Space the form grows with its content and the page scrolls; only the modal keeps an inner scroll area. */
 .dashboard-ai-mount .ai-config-content {
   min-height: min(62vh, 680px);
+  overflow: visible;
+}
+.dashboard-ai-mount .ai-profile-form {
+  overflow: visible;
 }
 .workspace-page .my-asset-tabs,
 .workspace-page .my-asset-sort,
@@ -3991,6 +3997,7 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
   gap: 6px;
   flex: none;
 }
+.my-assets-header-actions .ghost-btn { white-space: nowrap; }
 .my-public-profile-link,
 .my-public-rss-link {
   white-space: nowrap;
