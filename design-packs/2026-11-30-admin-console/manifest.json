@@ -1,0 +1,190 @@
+{
+  "schema_version": 4,
+  "status": "approved",
+  "target": "route:/admin",
+  "related_targets": [
+    "route:/me"
+  ],
+  "mode": "extend",
+  "incumbent_exists": true,
+  "foundation_state": "documented",
+  "reference_mode": "discovery",
+  "references": [
+    {
+      "id": "linear.app",
+      "kind": "bundled",
+      "role": "primary",
+      "selection_source": "user",
+      "source": "library:linear.app",
+      "artifact": "references/linear.app/DESIGN.reference.md",
+      "sha256": "30bd30e72c48a16e4bdbd010f2d1c85fab657c6fae3cc85389399aab10f9cb5f"
+    }
+  ],
+  "visitor_mode": "operate",
+  "dials": {
+    "variance": 7,
+    "motion": 5,
+    "density": 6
+  },
+  "directions": [
+    {
+      "id": "A",
+      "name": "精修现状",
+      "thesis": "保留大标题、横向标签、上下面板的结构，按现代产品工艺重做细节：胶囊图标标签、大数字卡、头像叠放、模型芯片、悬停抬起。",
+      "hard_constraint": "结构与现状一致，只升级工艺，浅色。",
+      "baseline": true,
+      "structure": {
+        "archetype": "incumbent-shell",
+        "source": "incumbent",
+        "fingerprint": {
+          "opening": "小眉题加 30px 大标题，右上角搜索与返回阅读器",
+          "body": "上下排列的面板：概览为四张大数字卡、需要处理、系统状态；AI 为供应商在上、任务模型在下",
+          "navigation": "标题下方胶囊式图标标签，审核与订阅源带数字徽章",
+          "ending": "每个面板底部显示未保存数与保存按钮",
+          "responsive": "标签横向滑动，数字卡两列，表单上下排，按钮不小于 44px"
+        }
+      },
+      "axes": {
+        "typography": "30px 标题收紧字距",
+        "color": "浅色中性加 Namoo 深绿",
+        "layout": "横向标签加纵向面板"
+      },
+      "foundation": {
+        "typography": "系统字体，标题与数字 30px 收紧字距，模型 ID 等宽",
+        "color": "浅色中性底，Namoo 深绿唯一强调，琥珀表示待处理",
+        "spacing": "面板内边距 16px，卡片间距 12px",
+        "shape": "12px 圆角卡片，8px 按钮",
+        "depth": "细线边框加淡投影，悬停抬起 2px",
+        "layout": "大标题、胶囊标签、上下面板",
+        "components": "大数字卡、待办行、供应商行内展开、模型芯片、带标识的任务下拉",
+        "imagery": "线性图标，头像与站点图标叠放",
+        "motion": "依次渐入、悬停抬起、芯片过渡，减少动效时关闭",
+        "accessibility": "焦点环沿用现状，手机触控不小于 44px"
+      }
+    },
+    {
+      "id": "B",
+      "name": "Namoo 工作台",
+      "thesis": "左侧分组图标侧栏带计数与头像，概览是收件箱加右侧预览面板，AI 是供应商列表加属性面板，深色分层表面与键盘操作。",
+      "hard_constraint": "深色四级表面阶梯，收件箱加预览面板为首页。",
+      "baseline": false,
+      "structure": {
+        "archetype": "workbench",
+        "source": "curated",
+        "fingerprint": {
+          "opening": "无页面大标题，侧栏顶部为工作区名与 ⌘K 搜索，进入即收件箱",
+          "body": "概览为收件箱列表加右侧预览面板并可直接批准拒绝；AI 为供应商列表加属性面板，任务模型用分段切换",
+          "navigation": "左侧图标侧栏分处理与站点两组，带计数，底部为头像",
+          "ending": "面板底部浮出未保存数、撤销与保存 ⌘S",
+          "responsive": "侧栏变底部图标标签栏，预览面板落到列表下方，供应商列表横向滑动"
+        }
+      },
+      "axes": {
+        "typography": "12.5px 系统字体加等宽 ID",
+        "color": "近黑表面阶梯加提亮绿",
+        "layout": "侧栏、列表、预览三栏"
+      },
+      "foundation": {
+        "typography": "系统字体 12.5px，标题收紧字距，ID、时间、快捷键等宽",
+        "color": "近黑四级表面，提亮 Namoo 绿唯一强调，琥珀与红只表示状态",
+        "spacing": "紧凑，列表行 11px 内边距",
+        "shape": "8px 圆角，胶囊状态标签",
+        "depth": "细线边框加面板顶部极淡高光，无投影",
+        "layout": "图标侧栏、收件箱列表、右侧预览面板",
+        "components": "收件箱行、预览卡、属性面板、模型开关、浮出保存栏",
+        "imagery": "线性图标侧栏，头像、站点图标、供应商彩色标识",
+        "motion": "预览面板滑入、开关滑动、保存栏延迟浮出，减少动效时关闭",
+        "accessibility": "深色对比度需实测，手机标签栏触控不小于 44px"
+      }
+    },
+    {
+      "id": "C",
+      "name": "米色便当盒",
+      "thesis": "悬浮圆角图标坞，问候式大标题，概览为大小不一的便当盒卡片且最紧急一块用品牌绿填满，AI 为供应商卡片墙加右侧磨砂抽屉。",
+      "hard_constraint": "米色纸面与 18px 大圆角，编辑一律在抽屉里完成。",
+      "baseline": false,
+      "structure": {
+        "archetype": "bento-canvas",
+        "source": "custom",
+        "fingerprint": {
+          "opening": "日期小字加两行问候大标题，直接说出待办数量",
+          "body": "概览为大小不一的便当盒卡片且最紧急一块最大并用品牌绿填满；AI 为供应商卡片墙，编辑在右侧抽屉完成",
+          "navigation": "左侧悬浮圆角图标坞，有待办的分区带小圆点",
+          "ending": "抽屉底部固定取消与保存",
+          "responsive": "图标坞移到底部居中悬浮，卡片两列，抽屉变为底部升起面板"
+        }
+      },
+      "axes": {
+        "typography": "32px 问候标题与 44px 数字",
+        "color": "Namoo 米色底与深绿主卡",
+        "layout": "悬浮图标坞加便当盒网格"
+      },
+      "foundation": {
+        "typography": "问候标题 32px、数字 44px 收紧字距，正文系统字体 13px",
+        "color": "Namoo 米色底，品牌深绿做强调与主卡底色，赭色表示待办",
+        "spacing": "宽松，卡片内边距 16px，间距 12px",
+        "shape": "18px 大圆角卡片，胶囊按钮与芯片",
+        "depth": "柔和暖色投影，抽屉半透明磨砂",
+        "layout": "悬浮图标坞、便当盒网格、右侧抽屉",
+        "components": "便当盒卡、供应商卡、密封 Key 字段、模型胶囊、任务使用列表",
+        "imagery": "悬浮图标坞，头像与站点图标叠放",
+        "motion": "卡片渐入、悬停抬起 3px、图标坞放大、抽屉滑入，减少动效时关闭",
+        "accessibility": "米色上文字对比度需实测，图标坞按钮不小于 44px"
+      }
+    },
+    {
+      "id": "D",
+      "name": "路由图谱",
+      "thesis": "顶部居中胶囊导航，概览用一句大字说出今日待办并接状态时间线，AI 把任务到模型画成连线图并在节点上弹出选择。",
+      "hard_constraint": "AI 路由必须以连线图呈现，石墨深色。",
+      "baseline": false,
+      "structure": {
+        "archetype": "map-diagram",
+        "source": "curated",
+        "fingerprint": {
+          "opening": "顶部一行：左品牌、中胶囊导航、右 ⌘K 与头像；概览首句大字说出今日待办且关键词为链接",
+          "body": "概览为带彩色状态节点的时间线且每条可直接处理；AI 为任务到模型的连线图，实线单独指定、虚线跟随默认",
+          "navigation": "顶部居中胶囊导航带待办数，加 ⌘K 命令面板",
+          "ending": "底部居中悬浮未保存数、撤销与保存胶囊",
+          "responsive": "导航换到第二行横向滑动，连线图变成任务列表且每行一个合并下拉"
+        }
+      },
+      "axes": {
+        "typography": "30px 句式标题",
+        "color": "石墨深色加绿色连线",
+        "layout": "胶囊导航加时间线与连线画布"
+      },
+      "foundation": {
+        "typography": "概览句式大字 30px、AI 标题 26px 收紧字距，模型 ID 等宽",
+        "color": "石墨深色顶部淡光晕，Namoo 绿用于连线、选中与主按钮",
+        "spacing": "节点高 34px、间距 10px，正文区 22px 边距",
+        "shape": "10 到 12px 圆角节点，胶囊导航与保存栏",
+        "depth": "节点细线加高光，选中绿色光圈，弹层与胶囊磨砂玻璃",
+        "layout": "胶囊导航、时间线、任务与模型两列连线画布",
+        "components": "时间线事件、任务节点、模型节点、弹出选择器、悬浮保存胶囊",
+        "imagery": "每任务一个图标，供应商彩色标识，时间线节点按状态着色",
+        "motion": "连线依次画出、弹层与胶囊延迟浮出、时间线悬停右移，减少动效时关闭",
+        "accessibility": "连线图需提供列表等价视图与键盘选择，手机回到列表"
+      }
+    }
+  ],
+  "design_contract": {
+    "action": "preserve",
+    "artifact": null
+  },
+  "artifacts": {
+    "design_read": "design-read.md",
+    "design_foundation": "design-foundation.md",
+    "preview": "index.html",
+    "reference_brief": "reference-brief.md",
+    "selection": "selection.json",
+    "surface_brief": "surface-brief.md"
+  },
+  "revision_history": [
+    {
+      "round": 2,
+      "note": "用户否决 A–D 全部四个方向：设计不够现代、UI 不够时尚。下一轮先确定参考品牌与「现代感」的具体信号，再重做四个方向。",
+      "at": "2026-11-30T16:33:01.000Z"
+    }
+  ]
+}

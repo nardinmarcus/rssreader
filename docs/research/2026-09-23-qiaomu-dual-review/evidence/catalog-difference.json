@@ -1,0 +1,15 @@
+{
+  "opml": 375,
+  "qiaomu": 377,
+  "intersection": 375,
+  "qiaomuOnly": [
+    {
+      "name": "elsewhere别处发生",
+      "feedUrl": "https://wechat2rss.bestblogs.dev/feed/6ef6642246e0614f6db52b06b5443f2c782d4ab2.xml"
+    },
+    {
+      "name": "葬AI",
+      "feedUrl": "https://wechat2rss.bestblogs.dev/feed/1246d10fc107e600ae8897ec3dcb9be31cda79d7.xml"
+    }
+  ]
+}

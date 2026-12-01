@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Namoo Reader 管理后台重构 · 四个方向</title>
+<style>
+  :root {
+    --page-bg: #e9e9e6;
+    --page-text: #171717;
+    --page-muted: #5d5d57;
+    --f-sys: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --f-serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
+    --f-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page-bg); color: var(--page-text); font-family: var(--f-sys); font-size: 13px; }
+  .intro { max-width: 1600px; margin: 0 auto; padding: 28px 24px 8px; }
+  .intro h1 { margin: 0 0 6px; font-size: 22px; font-weight: 800; }
+  .intro p { margin: 0; color: var(--page-muted); line-height: 1.6; }
+  .grid { max-width: 1600px; margin: 0 auto; padding: 16px 24px 48px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+  @media (max-width: 1180px) { .grid { grid-template-columns: 1fr; } }
+  .option { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .opt-title { display: flex; gap: 10px; align-items: baseline; }
+  .opt-title b { font-size: 20px; }
+  .opt-title span { font-weight: 700; font-size: 15px; }
+  .opt-thesis { margin: 0; color: var(--page-muted); line-height: 1.55; }
+  article[data-design-option] { display: flex; flex-direction: column; gap: 12px; }
+  .screen { container-type: inline-size; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 0 0 1px rgba(0,0,0,.06); }
+  .screen-label { font-size: 11px; color: var(--page-muted); margin: 4px 0 -6px; letter-spacing: .02em; }
+  .summary { background: rgba(255,255,255,.55); border-radius: 8px; padding: 10px 12px; line-height: 1.6; color: #34342f; }
+  .summary h5 { margin: 0 0 4px; font-size: 12px; }
+  .summary ul { margin: 0; padding-left: 18px; }
+  .summary li { margin: 1px 0; }
+  .eg { font-size: 10.5px; opacity: .7; }
+
+  /* ---------- A · 现状理顺（DESIGN.md 浅色） ---------- */
+  .opt-a {
+    --a-bg: #f7f7f6; --a-surface: #ffffff; --a-muted: #f2f2f1; --a-pressed: #e8e8e6;
+    --a-text: #171717; --a-text2: #4f4f4a; --a-text3: #696963;
+    --a-border: #e3e3e0; --a-accent: #111111; --a-on: #ffffff;
+    --a-ok: #2f6f4e; --a-warn: #7b642f; --a-err: #d14b4b;
+  }
+  .a { background: var(--a-bg); color: var(--a-text); font-family: var(--f-sys); padding: 18px 20px 20px; }
+  .a-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--a-border); }
+  .a-head h3 { margin: 0; font-size: 20px; font-weight: 800; }
+  .a-head p { margin: 4px 0 0; color: var(--a-text3); font-size: 12px; }
+  .a-btn { border: 1px solid var(--a-border); background: var(--a-surface); color: var(--a-text2); border-radius: 8px; padding: 6px 11px; font: 700 12px var(--f-sys); white-space: nowrap; }
+  .a-btn.pri { background: var(--a-accent); color: var(--a-on); border-color: var(--a-accent); }
+  .a-tabs { display: flex; gap: 2px; margin: 12px 0 14px; overflow-x: auto; }
+  .a-tabs span { padding: 7px 12px; border-radius: 8px; color: var(--a-text2); font-weight: 650; white-space: nowrap; }
+  .a-tabs span.on { background: var(--a-surface); color: var(--a-text); box-shadow: 0 0 0 1px var(--a-border); }
+  .a-tabs i { font-style: normal; background: var(--a-accent); color: var(--a-on); border-radius: 999px; padding: 0 6px; font-size: 10.5px; margin-left: 4px; }
+  .a-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+  .a-stat { background: var(--a-surface); border: 1px solid var(--a-border); border-radius: 8px; padding: 10px 12px; }
+  .a-stat small { display: block; color: var(--a-text3); font-size: 11.5px; }
+  .a-stat b { display: block; font-size: 18px; margin-top: 2px; }
+  .a-stat b.sm { font-size: 13px; padding-top: 4px; }
+  .a-panel { background: var(--a-surface); border: 1px solid var(--a-border); border-radius: 8px; margin-bottom: 12px; }
+  .a-ph { display: flex; justify-content: space-between; align-items: center; padding: 11px 14px; border-bottom: 1px solid var(--a-border); }
+  .a-ph h4 { margin: 0; font-size: 13.5px; }
+  .a-ph p { margin: 2px 0 0; font-size: 11.5px; color: var(--a-text3); }
+  .a-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--a-border); }
+  .a-row:first-of-type { border-top: 0; }
+  .a-row .meta { color: var(--a-text3); font-size: 11.5px; margin-top: 2px; }
+  .a-row a { color: var(--a-text); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .a .ok { background: var(--a-ok); } .a .warn { background: var(--a-warn); }
+  .a-edit { padding: 12px 14px; background: var(--a-muted); border-top: 1px solid var(--a-border); }
+  .a-field { display: grid; grid-template-columns: 92px 1fr; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .a-field label { color: var(--a-text3); font-size: 12px; }
+  .a-input { background: var(--a-surface); border: 1px solid var(--a-border); border-radius: 8px; padding: 6px 10px; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .a-input .mono { font-family: var(--f-mono); font-size: 12px; }
+  .a-models { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin-top: 4px; }
+  .a-models span { font-family: var(--f-mono); font-size: 11.5px; }
+  .a-route { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: center; padding: 7px 14px; border-top: 1px solid var(--a-border); }
+  .a-route:first-of-type { border-top: 0; }
+  .a-select { background: var(--a-muted); border: 1px solid var(--a-border); border-radius: 8px; padding: 6px 10px; display: flex; justify-content: space-between; }
+  .a-select.follow { color: var(--a-text3); }
+  .a-foot { display: flex; justify-content: flex-end; padding: 10px 14px; border-top: 1px solid var(--a-border); }
+  @container (max-width: 520px) {
+    .a-stats { grid-template-columns: 1fr 1fr; }
+    .a-field, .a-route { grid-template-columns: 1fr; gap: 4px; }
+    .a-models { grid-template-columns: 1fr; }
+    .a-head p { display: none; }
+  }
+
+  /* ---------- B · 暗色工作台 ---------- */
+  .opt-b {
+    --b-bg: #0a0a0a; --b-rail: #111111; --b-surface: #141414; --b-muted: #1b1b1b; --b-pressed: #242424;
+    --b-text: #f4f4f5; --b-text2: #c7c7c7; --b-text3: #858585; --b-border: #262626;
+    --b-accent: #f5f5f5; --b-on: #0a0a0a; --b-ok: #5fb38a; --b-warn: #d6b46a; --b-err: #ef7a7a;
+  }
+  .b { background: var(--b-bg); color: var(--b-text); font-family: var(--f-sys); display: grid; grid-template-columns: 148px 1fr; min-height: 360px; font-size: 12.5px; }
+  .b-rail { background: var(--b-rail); border-right: 1px solid var(--b-border); padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .b-brand { font-weight: 800; font-size: 13px; padding: 2px 8px 12px; }
+  .b-nav { display: flex; justify-content: space-between; padding: 7px 8px; border-radius: 6px; color: var(--b-text2); }
+  .b-nav.on { background: var(--b-pressed); color: var(--b-text); }
+  .b-nav em { font-style: normal; font-family: var(--f-mono); font-size: 11px; color: var(--b-warn); }
+  .b-back { margin-top: auto; padding: 7px 8px; color: var(--b-text3); }
+  .b-main { padding: 14px 16px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .b-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .b-top h3 { margin: 0; font-size: 15px; }
+  .b-strip { display: flex; flex-wrap: wrap; gap: 14px; font-family: var(--f-mono); font-size: 11px; color: var(--b-text3); border: 1px solid var(--b-border); border-radius: 6px; padding: 7px 10px; }
+  .b-strip b { color: var(--b-text); font-weight: 600; }
+  .b-item { display: grid; grid-template-columns: 8px 1fr auto; gap: 10px; align-items: center; padding: 10px 2px; border-bottom: 1px solid var(--b-border); }
+  .b-item .meta { color: var(--b-text3); font-size: 11.5px; margin-top: 2px; }
+  .b-sev { width: 8px; height: 8px; border-radius: 2px; }
+  .b-sev.warn { background: var(--b-warn); } .b-sev.err { background: var(--b-err); } .b-sev.ok { background: var(--b-ok); }
+  .b-btn { border: 1px solid var(--b-border); background: var(--b-muted); color: var(--b-text); border-radius: 6px; padding: 5px 10px; font: 650 12px var(--f-sys); white-space: nowrap; }
+  .b-btn.pri { background: var(--b-accent); color: var(--b-on); border-color: var(--b-accent); }
+  .b-seg { display: inline-flex; border: 1px solid var(--b-border); border-radius: 6px; overflow: hidden; }
+  .b-seg span { padding: 5px 12px; color: var(--b-text3); }
+  .b-seg span.on { background: var(--b-pressed); color: var(--b-text); }
+  .b-split { display: grid; grid-template-columns: 150px 1fr; border: 1px solid var(--b-border); border-radius: 8px; overflow: hidden; }
+  .b-list { border-right: 1px solid var(--b-border); background: var(--b-surface); }
+  .b-prov { padding: 9px 10px; border-bottom: 1px solid var(--b-border); }
+  .b-prov.on { background: var(--b-pressed); box-shadow: inset 2px 0 0 var(--b-accent); }
+  .b-prov small { display: block; color: var(--b-text3); font-size: 11px; margin-top: 2px; }
+  .b-prov.add { color: var(--b-text3); }
+  .b-detail { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .b-kv { display: grid; grid-template-columns: 70px 1fr; gap: 8px; align-items: center; }
+  .b-kv span:first-child { color: var(--b-text3); }
+  .mono { font-family: var(--f-mono); font-size: 11.5px; }
+  .b-key { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--b-muted); border: 1px solid var(--b-border); border-radius: 6px; padding: 6px 8px; }
+  .b-key .ok { color: var(--b-ok); }
+  .b-search { border: 1px solid var(--b-border); border-radius: 6px; padding: 5px 8px; color: var(--b-text3); }
+  .b-model { display: flex; justify-content: space-between; gap: 8px; padding: 4px 2px; }
+  .b-model .use { color: var(--b-warn); font-size: 11px; }
+  .b-foot { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--b-border); padding-top: 8px; color: var(--b-text3); }
+  @container (max-width: 560px) {
+    .b { grid-template-columns: 1fr; }
+    .b-rail { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--b-border); }
+    .b-brand { width: 100%; padding-bottom: 6px; }
+    .b-back { margin-top: 0; }
+    .b-split { grid-template-columns: 1fr; }
+    .b-list { border-right: 0; display: flex; overflow-x: auto; }
+    .b-prov { border-bottom: 0; border-right: 1px solid var(--b-border); white-space: nowrap; }
+    .b-nav, .b-btn { min-height: 44px; display: flex; align-items: center; }
+  }
+
+  /* ---------- C · 纸面清单 ---------- */
+  .opt-c {
+    --c-bg: #f5f0e6; --c-surface: #fbf8f2; --c-line: #d9cfbd; --c-text: #2a2620; --c-text2: #5b5346; --c-text3: #8a7f6c;
+    --c-ink: #2f6f4e; --c-ink-soft: rgba(47,111,78,.10); --c-warn: #9a6a1f; --c-on: #fbf8f2;
+  }
+  .c { background: var(--c-bg); color: var(--c-text); font-family: var(--f-sys); padding: 22px 26px 22px; font-size: 13.5px; }
+  .c-kicker { color: var(--c-text3); font-size: 12px; letter-spacing: .04em; }
+  .c h3 { font-family: var(--f-serif); font-weight: 700; font-size: 26px; margin: 4px 0 14px; }
+  .c-row { display: grid; grid-template-columns: 34px 1fr auto; gap: 12px; align-items: baseline; padding: 12px 0; border-top: 1px solid var(--c-line); }
+  .c-row:last-of-type { border-bottom: 1px solid var(--c-line); }
+  .c-num { font-family: var(--f-serif); color: var(--c-text3); font-size: 15px; }
+  .c-row h4 { margin: 0; font-family: var(--f-serif); font-size: 16px; }
+  .c-row p { margin: 3px 0 0; color: var(--c-text2); line-height: 1.6; }
+  .c-state { font-size: 12px; white-space: nowrap; }
+  .c-state.ok { color: var(--c-ink); } .c-state.todo { color: var(--c-warn); font-weight: 700; }
+  .c-end { margin-top: 12px; color: var(--c-text3); font-size: 12px; }
+  .c-crumb { color: var(--c-text3); font-size: 12px; }
+  .c-crumb b { color: var(--c-text); font-weight: 600; }
+  .c-steps { display: flex; gap: 0; margin: 4px 0 16px; border-top: 1px solid var(--c-line); border-bottom: 1px solid var(--c-line); }
+  .c-step { flex: 1; padding: 9px 0; color: var(--c-text3); font-size: 12.5px; }
+  .c-step.done { color: var(--c-ink); }
+  .c-step.on { color: var(--c-text); font-weight: 700; box-shadow: inset 0 -2px 0 var(--c-text); }
+  .c-step-short { display: none; margin: 4px 0 14px; color: var(--c-text2); }
+  .c-lead { font-family: var(--f-serif); font-size: 16px; line-height: 1.7; margin: 0 0 10px; }
+  .c-check { display: flex; gap: 10px; align-items: baseline; padding: 8px 0; border-bottom: 1px dashed var(--c-line); }
+  .c-box { width: 14px; height: 14px; border: 1.5px solid var(--c-text2); border-radius: 3px; flex: none; position: relative; top: 2px; }
+  .c-box.on { background: var(--c-ink); border-color: var(--c-ink); }
+  .c-check .mono { font-size: 12.5px; }
+  .c-check small { color: var(--c-text3); margin-left: auto; white-space: nowrap; }
+  .c-keyline { margin: 0 0 12px; padding: 8px 12px; background: var(--c-ink-soft); border-radius: 6px; color: var(--c-text2); }
+  .c-foot { display: flex; justify-content: space-between; margin-top: 16px; gap: 10px; }
+  .c-btn { border: 1px solid var(--c-text); background: transparent; color: var(--c-text); border-radius: 6px; padding: 8px 14px; font: 600 13px var(--f-sys); }
+  .c-btn.pri { background: var(--c-text); color: var(--c-on); }
+  @container (max-width: 520px) {
+    .c { padding: 18px 16px; }
+    .c-row { grid-template-columns: 26px 1fr; }
+    .c-state { grid-column: 2; }
+    .c-steps { display: none; }
+    .c-step-short { display: block; }
+    .c-btn { min-height: 44px; flex: 1; }
+  }
+
+  /* ---------- D · 矩阵控制台 ---------- */
+  .opt-d {
+    --d-bg: #ffffff; --d-band: #f4f6f8; --d-line: #dfe3e8; --d-text: #14171a; --d-text2: #4a5560; --d-text3: #7a8590;
+    --d-accent: #3e6383; --d-accent-soft: rgba(62,99,131,.10); --d-on: #ffffff; --d-warn: #8a6a1f; --d-err: #b8433f;
+  }
+  .d { background: var(--d-bg); color: var(--d-text); font-family: var(--f-sys); font-size: 12px; }
+  .d-bar { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding: 9px 14px; border-bottom: 1px solid var(--d-line); }
+  .d-bar b { font-size: 12.5px; }
+  .d-cmd { border: 1px solid var(--d-line); border-radius: 4px; padding: 5px 9px; color: var(--d-text3); display: flex; justify-content: space-between; }
+  .d-cmd kbd { font-family: var(--f-mono); font-size: 10.5px; border: 1px solid var(--d-line); border-radius: 3px; padding: 0 4px; }
+  .d-nav { display: flex; gap: 12px; color: var(--d-text2); }
+  .d-nav span.on { color: var(--d-accent); font-weight: 700; box-shadow: inset 0 -2px 0 var(--d-accent); padding-bottom: 2px; }
+  .d-nav sup { color: var(--d-err); font-weight: 700; }
+  .d-strip { display: grid; grid-template-columns: repeat(5, 1fr); border-bottom: 1px solid var(--d-line); }
+  .d-strip div { padding: 9px 14px; border-right: 1px solid var(--d-line); }
+  .d-strip div:last-child { border-right: 0; }
+  .d-strip small { display: block; color: var(--d-text3); font-size: 10.5px; text-transform: none; }
+  .d-strip b { font-family: var(--f-mono); font-size: 14px; font-weight: 600; }
+  .d-sec { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px 6px; }
+  .d-sec h4 { margin: 0; font-size: 12.5px; }
+  .d-chips { display: flex; gap: 4px; }
+  .d-chips span { border: 1px solid var(--d-line); border-radius: 4px; padding: 2px 7px; color: var(--d-text2); }
+  .d-chips span.on { background: var(--d-accent-soft); border-color: var(--d-accent); color: var(--d-accent); }
+  table.d-t { width: 100%; border-collapse: collapse; }
+  .d-t th, .d-t td { text-align: left; padding: 7px 14px; border-top: 1px solid var(--d-line); vertical-align: middle; }
+  .d-t th { font-weight: 600; color: var(--d-text3); font-size: 11px; background: var(--d-band); }
+  .d-t td.time { font-family: var(--f-mono); color: var(--d-text3); white-space: nowrap; width: 1%; }
+  .d-tag { font-size: 10.5px; border-radius: 3px; padding: 1px 5px; background: var(--d-band); color: var(--d-text2); white-space: nowrap; }
+  .d-tag.err { background: rgba(184,67,63,.10); color: var(--d-err); }
+  .d-ph small { display: block; font-weight: 400; color: var(--d-text3); font-family: var(--f-mono); font-size: 10.5px; }
+  .d-ph a { color: var(--d-accent); font-weight: 600; font-size: 10.5px; }
+  .d-cell { display: flex; gap: 6px; align-items: center; }
+  .d-radio { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--d-text3); flex: none; }
+  .d-radio.on { border: 4px solid var(--d-accent); }
+  .d-sel { border: 1px solid var(--d-line); border-radius: 4px; padding: 3px 7px; font-family: var(--f-mono); font-size: 11px; flex: 1; display: flex; justify-content: space-between; }
+  .d-sel.off { color: var(--d-text3); border-style: dashed; }
+  .d-follow { color: var(--d-text3); }
+  tr.d-changed td:first-child { box-shadow: inset 2px 0 0 var(--d-accent); }
+  .d-status { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; background: var(--d-band); border-top: 1px solid var(--d-line); color: var(--d-text2); }
+  .d-btn { border: 1px solid var(--d-accent); background: var(--d-accent); color: var(--d-on); border-radius: 4px; padding: 5px 11px; font: 600 12px var(--f-sys); }
+  .d-btn.ghost { background: transparent; color: var(--d-accent); }
+  .d-mobile { display: none; }
+  @container (max-width: 560px) {
+    .d-bar { grid-template-columns: 1fr; }
+    .d-nav { overflow-x: auto; }
+    .d-strip { grid-template-columns: 1fr 1fr; }
+    .d-strip div { border-bottom: 1px solid var(--d-line); }
+    .d-matrix { display: none; }
+    .d-mobile { display: block; }
+    .d-btn { min-height: 44px; }
+  }
+  .d-mrow { padding: 9px 14px; border-top: 1px solid var(--d-line); }
+  .d-mrow small { display: block; color: var(--d-text3); margin-bottom: 4px; }
+</style>
+</head>
+<body data-namoo-design-preview data-variance="6" data-motion="2" data-density="7">
+<header class="intro">
+  <h1>Namoo Reader 管理后台重构 · 四个方向</h1>
+  <p>每个方向画两屏：<b>概览</b>（进入后台的第一屏）和 <b>AI</b>（供应商 → 拉取模型 → 任务模型）。所有方向都遵守已定的规则：后台独立为 /admin，模型只能拉取后选择、不能手填，站点 Key 只写不读。缩窄浏览器可以看到每个方向在手机宽度下的变化。图中数字、时间和 Key 后 4 位都是示例数据形状，不是真实运行数据。</p>
+</header>
+<main class="grid">
+
+<!-- ================= A ================= -->
+<div class="option opt-a">
+  <div class="opt-title"><b>A</b><span>现状理顺</span></div>
+  <p class="opt-thesis">保留现在「标题 + 横向标签 + 分区面板」的骨架和 DESIGN.md 的浅色中性风格，只把后台拆到 /admin、把 AI 页的顺序和控件理顺。改动最小、最熟悉。</p>
+  <article data-design-option="A" data-design-name="现状理顺" data-baseline="true" data-structure-archetype="incumbent-shell">
+    <div class="screen-label">概览</div>
+    <div class="screen"><div class="a">
+      <div class="a-head"><div><h3>管理后台</h3><p>站点运行状态、审核、订阅源、用户与站点 AI。</p></div><span class="a-btn">返回阅读器</span></div>
+      <nav class="a-tabs"><span class="on">概览</span><span>审核<i>2</i></span><span>订阅源</span><span>用户</span><span>AI</span></nav>
+      <div class="a-stats">
+        <div class="a-stat"><small>待审投稿</small><b>2</b></div>
+        <div class="a-stat"><small>抓取异常</small><b>3 <span class="eg">/ 56 个源</span></b></div>
+        <div class="a-stat"><small>站点 AI</small><b class="sm"><span class="dot ok"></span>后台管理</b></div>
+        <div class="a-stat"><small>注册用户</small><b>1</b></div>
+      </div>
+      <div class="a-panel">
+        <div class="a-ph"><div><h4>需要处理</h4><p>按紧急程度排列，处理完自动消失。</p></div></div>
+        <div class="a-row"><div><span class="dot warn"></span>2 条投稿等待审核<div class="meta">最早一条提交于 11/30 07:12</div></div><a>去审核</a></div>
+        <div class="a-row"><div><span class="dot warn"></span>3 个订阅源连续抓取失败<div class="meta">Every、Gwern Branwen、ChinAI Newsletter</div></div><a>查看</a></div>
+      </div>
+      <div class="a-panel">
+        <div class="a-ph"><h4>系统状态</h4></div>
+        <div class="a-row"><div>版本化翻译<div class="meta">VERSIONED_TRANSLATION_MODE · 队列 0</div></div><span>canary</span></div>
+        <div class="a-row"><div>Onepage 生成<div class="meta">ONEPAGE_MODE</div></div><span>仅管理员</span></div>
+        <div class="a-row"><div>Key 加密主密钥<div class="meta">AI_SECRETS_KEY</div></div><span><span class="dot ok"></span>已设置</span></div>
+      </div>
+    </div></div>
+
+    <div class="screen-label">AI</div>
+    <div class="screen"><div class="a">
+      <div class="a-head"><div><h3>管理后台</h3><p>站点付费的 AI，对所有读者生效。读者自带的 Key 在各自的「我的 AI」里。</p></div><span class="a-btn">返回阅读器</span></div>
+      <nav class="a-tabs"><span>概览</span><span>审核<i>2</i></span><span>订阅源</span><span>用户</span><span class="on">AI</span></nav>
+      <div class="a-panel">
+        <div class="a-ph"><div><h4>供应商</h4><p>先添加供应商并拉取模型，下方的任务才能选用。</p></div><span class="a-btn">添加供应商</span></div>
+        <div class="a-row"><div><b>DeepSeek</b><div class="meta">OpenAI 兼容 · Key ····a1b2 · 11/30 08:00 验证通过 · 启用 1/1 个模型</div></div><span class="a-btn">编辑</span></div>
+        <div class="a-row"><div><b>OpenRouter</b><div class="meta">OpenAI 兼容 · Key ····9f3c · 启用 3/4 个模型</div></div><span class="a-btn">收起</span></div>
+        <div class="a-edit">
+          <div class="a-field"><label>Base URL</label><div class="a-input"><span class="mono">https://openrouter.ai/api/v1</span></div></div>
+          <div class="a-field"><label>API Key</label><div class="a-input"><span>已保存 ····9f3c · 11/30 08:30 验证通过</span><b>更换 Key</b></div></div>
+          <div class="a-field"><label>模型</label><div class="a-input"><span>已拉取 4 个 · 2 分钟前</span><b>重新拉取</b></div></div>
+          <div class="a-field"><label></label><div class="a-models">
+            <span>☑ anthropic/claude-sonnet-4</span><span>☑ google/gemini-2.5-flash</span>
+            <span>☑ openai/gpt-4o-mini</span><span>☐ deepseek/deepseek-chat</span>
+          </div></div>
+        </div>
+      </div>
+      <div class="a-panel">
+        <div class="a-ph"><div><h4>任务模型</h4><p>只能从已启用的模型里选；留「跟随默认」就用默认模型。</p></div></div>
+        <div class="a-route"><span><b>默认</b></span><div class="a-select"><span>DeepSeek · deepseek-v4-flash</span><span>▾</span></div></div>
+        <div class="a-route"><span>标题翻译</span><div class="a-select follow"><span>跟随默认</span><span>▾</span></div></div>
+        <div class="a-route"><span>全文翻译</span><div class="a-select"><span>OpenRouter · google/gemini-2.5-flash</span><span>▾</span></div></div>
+        <div class="a-route"><span>改写草稿</span><div class="a-select"><span>OpenRouter · anthropic/claude-sonnet-4</span><span>▾</span></div></div>
+        <div class="a-route"><span>Onepage · 文章对话 · 期刊摘要</span><div class="a-select follow"><span>跟随默认</span><span>▾</span></div></div>
+        <div class="a-foot"><span class="a-btn pri">保存任务模型</span></div>
+      </div>
+    </div></div>
+  </article>
+  <section class="summary" data-design-structure="A">
+    <h5>结构</h5>
+    <ul>
+      <li>开头：页面大标题 + 一句说明，右上角「返回阅读器」。</li>
+      <li>主体：上下排列的分区面板；概览是「数字块 + 需要处理 + 系统状态」，AI 是「供应商在上、任务模型在下」。</li>
+      <li>导航：标题下方一排横向标签，审核标签带待办数。</li>
+      <li>结尾：每个面板底部各自的保存按钮。</li>
+      <li>手机端：标签横向滚动，数字块变两列，表单标签和输入上下排。</li>
+    </ul>
+  </section>
+  <section class="summary" data-design-foundation="A">
+    <h5>系统</h5>
+    <ul>
+      <li>字体与颜色：完全沿用 DESIGN.md，系统字体 13px，浅色中性画布，黑色主按钮，绿色和琥珀色只用于状态点。</li>
+      <li>形状与层次：8px 圆角，白底面板加 1px 边线，面板内部只用分隔线，不再套卡片。</li>
+      <li>密度：中等，一屏大约放下 6 到 7 个任务行。</li>
+      <li>动效：只有悬停和展开收起。</li>
+      <li>无障碍：沿用现有焦点环；手机端触控目标不小于 44px。</li>
+    </ul>
+  </section>
+</div>
+
+<!-- ================= B ================= -->
+<div class="option opt-b">
+  <div class="opt-title"><b>B</b><span>暗色工作台</span></div>
+  <p class="opt-thesis">像运维控制台：左侧常驻导航带待办数，概览就是一个「待办收件箱」，AI 页是左边供应商列表、右边详情的分栏编辑。暗色、高密度，适合一次处理很多项。</p>
+  <article data-design-option="B" data-design-name="暗色工作台" data-structure-archetype="workbench">
+    <div class="screen-label">概览</div>
+    <div class="screen"><div class="b">
+      <aside class="b-rail">
+        <div class="b-brand">Namoo 管理</div>
+        <div class="b-nav on"><span>待办</span><em>3</em></div>
+        <div class="b-nav"><span>审核</span><em>2</em></div>
+        <div class="b-nav"><span>订阅源</span><em>3</em></div>
+        <div class="b-nav"><span>用户</span></div>
+        <div class="b-nav"><span>AI</span></div>
+        <div class="b-back">← 返回阅读器</div>
+      </aside>
+      <div class="b-main">
+        <div class="b-top"><h3>待办</h3><span class="b-btn">全部标为已读</span></div>
+        <div class="b-strip"><span>站点 AI <b>正常</b></span><span>翻译队列 <b>0</b></span><span>抓取 <b>53/56</b></span><span>模式 <b>canary</b></span></div>
+        <div class="b-item"><span class="b-sev warn"></span><div>2 条投稿等待审核<div class="meta">最早 11/30 07:12 · example.com 等</div></div><span class="b-btn pri">审核</span></div>
+        <div class="b-item"><span class="b-sev err"></span><div>3 个订阅源连续抓取失败<div class="meta">Every 已失败 3 次 · 最近 08:41</div></div><span class="b-btn">查看</span></div>
+        <div class="b-item"><span class="b-sev warn"></span><div>OpenRouter 有 1 个已启用模型不在最新列表里<div class="meta">影响任务：改写草稿</div></div><span class="b-btn">处理</span></div>
+        <div class="b-item"><span class="b-sev ok"></span><div>今天没有新的用户异常<div class="meta">注册用户 1 · 停用 0</div></div><span class="b-btn">用户</span></div>
+      </div>
+    </div></div>
+
+    <div class="screen-label">AI</div>
+    <div class="screen"><div class="b">
+      <aside class="b-rail">
+        <div class="b-brand">Namoo 管理</div>
+        <div class="b-nav"><span>待办</span><em>3</em></div>
+        <div class="b-nav"><span>审核</span><em>2</em></div>
+        <div class="b-nav"><span>订阅源</span><em>3</em></div>
+        <div class="b-nav"><span>用户</span></div>
+        <div class="b-nav on"><span>AI</span></div>
+        <div class="b-back">← 返回阅读器</div>
+      </aside>
+      <div class="b-main">
+        <div class="b-top"><h3>站点 AI</h3><div class="b-seg"><span class="on">供应商</span><span>任务模型</span></div></div>
+        <div class="b-split">
+          <div class="b-list">
+            <div class="b-prov">DeepSeek<small>····a1b2 · 1 个模型</small></div>
+            <div class="b-prov on">OpenRouter<small>····9f3c · 3 个模型</small></div>
+            <div class="b-prov add">+ 添加供应商</div>
+          </div>
+          <div class="b-detail">
+            <div class="b-kv"><span>协议</span><span>OpenAI 兼容</span></div>
+            <div class="b-kv"><span>Base URL</span><span class="mono">https://openrouter.ai/api/v1</span></div>
+            <div class="b-kv"><span>API Key</span><div class="b-key"><span>····9f3c <span class="ok">✓ 08:30 验证通过</span></span><span class="b-btn">更换 Key</span></div></div>
+            <div class="b-kv"><span>模型</span><div class="b-search">筛选模型…　已拉取 4 · 刚刚 · 重新拉取</div></div>
+            <div class="b-model"><span class="mono">☑ anthropic/claude-sonnet-4</span><span class="use">改写草稿在用</span></div>
+            <div class="b-model"><span class="mono">☑ google/gemini-2.5-flash</span><span class="use">全文翻译在用</span></div>
+            <div class="b-model"><span class="mono">☑ openai/gpt-4o-mini</span><span></span></div>
+            <div class="b-model"><span class="mono">☐ deepseek/deepseek-chat</span><span></span></div>
+            <div class="b-foot"><span>2 项未保存</span><span><span class="b-btn">撤销</span> <span class="b-btn pri">保存</span></span></div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+  </article>
+  <section class="summary" data-design-structure="B">
+    <h5>结构</h5>
+    <ul>
+      <li>开头：没有大标题，左侧导航第一项就是「待办」，进来直接看要处理的事。</li>
+      <li>主体：概览是一行一件事的收件箱，每行自带处理按钮；AI 是左边供应商列表、右边详情分栏，「任务模型」用分段切换。</li>
+      <li>导航：左侧常驻导航，每一项带待办数。</li>
+      <li>结尾：详情栏底部固定显示「N 项未保存 · 撤销 · 保存」。</li>
+      <li>手机端：左侧导航变成顶部横排，供应商列表变成横向滑动的标签，详情在下方。</li>
+    </ul>
+  </section>
+  <section class="summary" data-design-foundation="B">
+    <h5>系统</h5>
+    <ul>
+      <li>颜色：用 DESIGN.md 的深色主题值做底，后台固定深色；红、黄、绿方块表示严重程度。</li>
+      <li>字体：系统字体 12.5px，模型 ID、数字和 Key 用等宽字体。</li>
+      <li>形状与层次：6px 小圆角，靠 1px 发丝线分隔，没有阴影。</li>
+      <li>密度：高，一屏能看到供应商、Key 状态和整份模型清单。</li>
+      <li>动效：几乎没有，只有选中态切换。</li>
+      <li>无障碍：深色下对比度需要实测；手机端导航项不小于 44px。</li>
+    </ul>
+  </section>
+</div>
+
+<!-- ================= C ================= -->
+<div class="option opt-c">
+  <div class="opt-title"><b>C</b><span>纸面清单</span></div>
+  <p class="opt-thesis">概览本身就是导航：一张编号清单，每个分区一行，写明现在的状况，点进去就是那个分区。AI 配置拆成「连接 → 选模型 → 分配任务」三步。暖色纸面、衬线标题，低密度、读起来像一份站点周报。</p>
+  <article data-design-option="C" data-design-name="纸面清单" data-structure-archetype="index-first">
+    <div class="screen-label">概览</div>
+    <div class="screen"><div class="c">
+      <div class="c-kicker">管理后台 · 2026-11-30</div>
+      <h3>站点状况</h3>
+      <div class="c-row"><span class="c-num">01</span><div><h4>审核</h4><p>2 条投稿等待处理，最早一条提交于 07:12。</p></div><span class="c-state todo">需要处理 →</span></div>
+      <div class="c-row"><span class="c-num">02</span><div><h4>订阅源</h4><p>56 个启用中，3 个连续抓取失败：Every、Gwern Branwen、ChinAI Newsletter。</p></div><span class="c-state todo">需要处理 →</span></div>
+      <div class="c-row"><span class="c-num">03</span><div><h4>站点 AI</h4><p>由后台管理。默认 DeepSeek · deepseek-v4-flash，2 个任务单独指定了模型。</p></div><span class="c-state ok">正常 →</span></div>
+      <div class="c-row"><span class="c-num">04</span><div><h4>用户</h4><p>1 个注册账号，没有停用或异常登录。</p></div><span class="c-state ok">正常 →</span></div>
+      <div class="c-row"><span class="c-num">05</span><div><h4>系统</h4><p>版本化翻译 canary，队列为空；Onepage 仅管理员可用；Key 加密主密钥已设置。</p></div><span class="c-state ok">正常 →</span></div>
+      <div class="c-end">需要处理的分区排在最前面。</div>
+    </div></div>
+
+    <div class="screen-label">AI</div>
+    <div class="screen"><div class="c">
+      <div class="c-crumb">站点状况 / <b>站点 AI</b> / 添加供应商</div>
+      <h3>添加 OpenRouter</h3>
+      <div class="c-steps"><span class="c-step done">① 连接 ✓</span><span class="c-step on">② 选择模型</span><span class="c-step">③ 分配任务</span></div>
+      <div class="c-step-short">第 2 / 3 步 · 选择模型</div>
+      <p class="c-keyline">Key 已验证并加密保存（····9f3c），之后不能再查看，只能更换。</p>
+      <p class="c-lead">OpenRouter 返回了 4 个模型。勾选要在本站使用的模型，下一步再分给各个任务。</p>
+      <div class="c-check"><span class="c-box on"></span><span class="mono">anthropic/claude-sonnet-4</span><small></small></div>
+      <div class="c-check"><span class="c-box on"></span><span class="mono">google/gemini-2.5-flash</span><small></small></div>
+      <div class="c-check"><span class="c-box on"></span><span class="mono">openai/gpt-4o-mini</span><small></small></div>
+      <div class="c-check"><span class="c-box"></span><span class="mono">deepseek/deepseek-chat</span><small></small></div>
+      <div class="c-foot"><span class="c-btn">上一步</span><span class="c-btn pri">下一步：分配任务</span></div>
+    </div></div>
+  </article>
+  <section class="summary" data-design-structure="C">
+    <h5>结构</h5>
+    <ul>
+      <li>开头：日期小字 + 衬线大标题「站点状况」。</li>
+      <li>主体：概览是一张编号清单，需要处理的分区排在前面；AI 配置是三步流程，每次只做一件事。</li>
+      <li>导航：没有标签栏，清单行就是入口，进入分区后用面包屑返回。</li>
+      <li>结尾：清单末尾一句说明；流程页底部是「上一步 / 下一步」。</li>
+      <li>手机端：清单天然单列，三步条收成「第 2 / 3 步」一行字，按钮撑满宽度。</li>
+    </ul>
+  </section>
+  <section class="summary" data-design-foundation="C">
+    <h5>系统</h5>
+    <ul>
+      <li>颜色：偏离 DESIGN.md，换成暖米色纸面和深墨色文字，墨绿表示正常，赭色表示需要处理。</li>
+      <li>字体：标题用宋体等衬线字，正文用系统字体 13.5px，模型 ID 用等宽。</li>
+      <li>形状与层次：几乎没有卡片，只用横线和虚线分隔，6px 圆角按钮。</li>
+      <li>密度：低，留白多。</li>
+      <li>动效：步骤之间轻微滑入，减少动态效果时直接切换。</li>
+      <li>无障碍：衬线只用于标题，保证中文正文可读。</li>
+    </ul>
+  </section>
+</div>
+
+<!-- ================= D ================= -->
+<div class="option opt-d">
+  <div class="opt-title"><b>D</b><span>矩阵控制台</span></div>
+  <p class="opt-thesis">顶部是带 ⌘K 跳转的命令栏，概览是一行关键数字加按时间排列的运行日志，AI 页是一张「任务 × 供应商」矩阵，所有任务一屏配完。白底、发丝线网格、蓝色强调，像一张工程表格。</p>
+  <article data-design-option="D" data-design-name="矩阵控制台" data-structure-archetype="matrix-console">
+    <div class="screen-label">概览</div>
+    <div class="screen"><div class="d">
+      <div class="d-bar"><b>Namoo 管理</b><div class="d-cmd"><span>跳转或搜索：投稿、订阅源、用户、模型…</span><kbd>⌘K</kbd></div><nav class="d-nav"><span class="on">概览</span><span>审核<sup>2</sup></span><span>订阅源</span><span>用户</span><span>AI</span></nav></div>
+      <div class="d-strip">
+        <div><small>待审投稿</small><b>2</b></div>
+        <div><small>抓取异常</small><b>3/56</b></div>
+        <div><small>注册用户</small><b>1</b></div>
+        <div><small>翻译模式</small><b>canary</b></div>
+        <div><small>站点 AI</small><b>后台</b></div>
+      </div>
+      <div class="d-sec"><h4>运行日志</h4><div class="d-chips"><span class="on">全部</span><span>抓取</span><span>AI</span><span>审核</span><span>系统</span></div></div>
+      <table class="d-t">
+        <tr><th>时间</th><th>类别</th><th>事件</th></tr>
+        <tr><td class="time">08:41</td><td><span class="d-tag err">抓取</span></td><td>Every 抓取失败，已连续 3 次</td></tr>
+        <tr><td class="time">08:30</td><td><span class="d-tag">AI</span></td><td>OpenRouter 模型列表已刷新：4 个，1 个在用模型已下架</td></tr>
+        <tr><td class="time">08:12</td><td><span class="d-tag">审核</span></td><td>新投稿等待审核：example.com/post</td></tr>
+        <tr><td class="time">08:00</td><td><span class="d-tag">系统</span></td><td>服务启动 · 版本化翻译 canary · Onepage 仅管理员</td></tr>
+        <tr><td class="time">07:12</td><td><span class="d-tag">审核</span></td><td>新投稿等待审核：example.org/essay</td></tr>
+      </table>
+    </div></div>
+
+    <div class="screen-label">AI</div>
+    <div class="screen"><div class="d">
+      <div class="d-bar"><b>Namoo 管理</b><div class="d-cmd"><span>跳转或搜索…</span><kbd>⌘K</kbd></div><nav class="d-nav"><span>概览</span><span>审核<sup>2</sup></span><span>订阅源</span><span>用户</span><span class="on">AI</span></nav></div>
+      <div class="d-sec"><h4>任务 × 供应商</h4><span class="d-btn ghost">+ 添加供应商</span></div>
+      <table class="d-t d-matrix">
+        <tr><th>任务</th>
+          <th class="d-ph">DeepSeek<small>····a1b2 · 1 个模型</small><a>重新拉取</a></th>
+          <th class="d-ph">OpenRouter<small>····9f3c · 3 个模型</small><a>重新拉取</a></th></tr>
+        <tr><td><b>默认</b></td><td><div class="d-cell"><span class="d-radio on"></span><span class="d-sel">deepseek-v4-flash<span>▾</span></span></div></td><td><div class="d-cell"><span class="d-radio"></span><span class="d-sel off">—</span></div></td></tr>
+        <tr><td>标题翻译</td><td colspan="2" class="d-follow">跟随默认</td></tr>
+        <tr class="d-changed"><td>全文翻译</td><td><div class="d-cell"><span class="d-radio"></span><span class="d-sel off">—</span></div></td><td><div class="d-cell"><span class="d-radio on"></span><span class="d-sel">google/gemini-2.5-flash<span>▾</span></span></div></td></tr>
+        <tr class="d-changed"><td>改写草稿</td><td><div class="d-cell"><span class="d-radio"></span><span class="d-sel off">—</span></div></td><td><div class="d-cell"><span class="d-radio on"></span><span class="d-sel">anthropic/claude-sonnet-4<span>▾</span></span></div></td></tr>
+        <tr><td>Onepage</td><td colspan="2" class="d-follow">跟随默认</td></tr>
+        <tr><td>文章对话</td><td colspan="2" class="d-follow">跟随默认</td></tr>
+        <tr><td>期刊摘要</td><td colspan="2" class="d-follow">跟随默认</td></tr>
+      </table>
+      <div class="d-mobile">
+        <div class="d-mrow"><small>默认</small><span class="d-sel">DeepSeek · deepseek-v4-flash<span>▾</span></span></div>
+        <div class="d-mrow"><small>全文翻译</small><span class="d-sel">OpenRouter · google/gemini-2.5-flash<span>▾</span></span></div>
+        <div class="d-mrow"><small>改写草稿</small><span class="d-sel">OpenRouter · anthropic/claude-sonnet-4<span>▾</span></span></div>
+        <div class="d-mrow"><small>标题翻译 · Onepage · 文章对话 · 期刊摘要</small><span class="d-sel off">跟随默认<span>▾</span></span></div>
+      </div>
+      <div class="d-status"><span>2 项未保存：全文翻译、改写草稿</span><span class="d-btn">保存全部</span></div>
+    </div></div>
+  </article>
+  <section class="summary" data-design-structure="D">
+    <h5>结构</h5>
+    <ul>
+      <li>开头：顶部命令栏，品牌名、⌘K 跳转框和分区导航在同一行。</li>
+      <li>主体：概览是一行关键数字加可筛选的运行日志；AI 是「任务 × 供应商」矩阵，一行选一个供应商和模型。</li>
+      <li>导航：顶部分区导航，加 ⌘K 直接跳到某个投稿、订阅源或模型。</li>
+      <li>结尾：底部固定状态栏，列出未保存的改动和「保存全部」。</li>
+      <li>手机端：命令栏折成两行，矩阵变成每个任务一个合并下拉，关键数字变两列。</li>
+    </ul>
+  </section>
+  <section class="summary" data-design-foundation="D">
+    <h5>系统</h5>
+    <ul>
+      <li>颜色：偏离 DESIGN.md，白底加冷灰表头，用 DESIGN.md 里的语义蓝做唯一强调色，红色只用于错误标签。</li>
+      <li>字体：系统字体 12px，时间、数字和模型 ID 用等宽字体。</li>
+      <li>形状与层次：4px 小圆角，全部靠表格发丝线，没有阴影。</li>
+      <li>密度：最高，7 个任务一屏配完。</li>
+      <li>动效：无。</li>
+      <li>无障碍：矩阵要支持方向键在单元格之间移动；手机端回到单列下拉。</li>
+    </ul>
+  </section>
+</div>
+
+</main>
+</body>
+</html>

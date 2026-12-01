@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "direction_id": "A",
+  "direction_name": "现状收敛 · 统一为无框幽灵图标",
+  "dials": {
+    "variance": 2,
+    "motion": 1,
+    "density": 7
+  },
+  "adjustments": "",
+  "source": "user",
+  "approved_at": "2026-08-03T13:25:57.255Z"
+}

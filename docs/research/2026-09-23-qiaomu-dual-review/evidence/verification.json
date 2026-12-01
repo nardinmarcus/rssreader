@@ -1,0 +1,73 @@
+{
+  "at": "2026-09-23T05:08:54.447972+00:00",
+  "status": "research-and-audit-complete-not-implemented",
+  "baselines": {
+    "plugin": "4947601bad60fc0efc60765db1167fd0d79fdcd2",
+    "backend": "95efab925273924963d2fdb474a67890261402e3",
+    "namoo": "cd19628ba8ddc7e46ec1f7ec1afbeaa94eb04ba7"
+  },
+  "workers": [
+    {
+      "name": "qiaomu-glm",
+      "pane": "w1:pM",
+      "tab": "w1:t7",
+      "successfulRuntimeModels": [
+        [
+          "openrouter",
+          "z-ai/glm-5.3-flash"
+        ]
+      ],
+      "thinking": "high",
+      "reportCount": 2,
+      "toolCounts": {
+        "read": 2,
+        "bash": 63
+      },
+      "sessionId": "01a0cc9d-c193-712a-905f-6102e1673fa5"
+    },
+    {
+      "name": "qiaomu-grok",
+      "pane": "w1:pN",
+      "tab": "w1:t8",
+      "successfulRuntimeModels": [
+        [
+          "xai",
+          "grok-4.7"
+        ]
+      ],
+      "thinking": "high",
+      "reportCount": 2,
+      "toolCounts": {
+        "read": 36,
+        "bash": 45
+      },
+      "sessionId": "01a0cc9d-cd56-7308-9a0c-cf3d4bbb42bb"
+    }
+  ],
+  "recovery": "zai-coding-cn returned 429 quota exhaustion before any tool; changed provider, same requested model",
+  "referenceArchiveVerification": [
+    {
+      "name": "plugin",
+      "commit": "4947601bad60fc0efc60765db1167fd0d79fdcd2",
+      "filesCompared": 104,
+      "mismatches": []
+    },
+    {
+      "name": "backend",
+      "commit": "95efab925273924963d2fdb474a67890261402e3",
+      "filesCompared": 73,
+      "mismatches": []
+    }
+  ],
+  "worktree": {
+    "originalFilesCompared": 218,
+    "changedOriginalFiles": [],
+    "removedOriginalFiles": [],
+    "unexpectedAddedFiles": [],
+    "authorizedOutputDirectory": "docs/research/2026-09-23-qiaomu-dual-review"
+  },
+  "guard": "foreground bounded inspection completed; no recurring automation",
+  "productTestsRun": false,
+  "deployed": false,
+  "panesPreserved": true
+}

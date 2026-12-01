@@ -1,0 +1,85 @@
+{
+  "schema_version": 3,
+  "status": "approved",
+  "target": "component:sidebar-brand-row",
+  "related_targets": ["route:/"],
+  "mode": "preserve",
+  "incumbent_exists": true,
+  "foundation_state": "documented",
+  "reference_mode": "none",
+  "references": [],
+  "visitor_mode": "operate",
+  "dials": {"variance": 2, "motion": 1, "density": 7},
+  "directions": [
+    {
+      "id": "A",
+      "name": "现状收敛 · 统一为无框幽灵图标",
+      "thesis": "把三个动作收敛成一组共享 30px/8px/text-1 的无框幽灵图标，品牌名完整。",
+      "hard_constraint": "不改拓扑；三动作去底去框，仅 hover 出灰底。",
+      "baseline": true,
+      "axes": {"typography": "品牌名 15px/760 不变", "color": "text-1，active=accent-soft", "layout": "logo+name 左，动作组右对齐"},
+      "foundation": {
+        "typography": "brand-name 15px/760；动作无文字",
+        "color": "text-1 默认，hover text-0，active accent/accent-soft",
+        "spacing": "brand gap 8px，动作组内 4px",
+        "shape": "30px 见方 / 8px 圆角统一",
+        "depth": "无框无底，hover bg-2 灰底，active accent-soft",
+        "layout": "logo + name 左对齐，动作组右对齐一行",
+        "components": "精选/提交/toggle 三枚同规格 ghost icon button",
+        "imagery": "16px 线性图标，stroke 2",
+        "motion": "hover 0.16s ease，无其它动画",
+        "accessibility": "title+aria-label 保留；30px 触达；键盘焦点环"
+      }
+    },
+    {
+      "id": "B",
+      "name": "统一描边芯片 · 工具条感",
+      "thesis": "三动作共享同一枚 30px 描边芯片，右对齐成工具条。",
+      "hard_constraint": "三枚相同 30px/8px 白底灰边芯片。",
+      "baseline": false,
+      "axes": {"typography": "品牌名不变", "color": "text-1，active=实心 accent 反白", "layout": "动作组右对齐"},
+      "foundation": {
+        "typography": "brand-name 15px/760", "color": "text-1，active accent 反白",
+        "spacing": "芯片间 6px", "shape": "30px/8px", "depth": "白底+灰边",
+        "layout": "动作组右对齐", "components": "三枚相同 chip", "imagery": "15px 图标",
+        "motion": "hover 0.16s", "accessibility": "title+aria-label"
+      }
+    },
+    {
+      "id": "C",
+      "name": "分段控件 · 融合为一",
+      "thesis": "一个 1px 外框+发丝线把三动作融成一段。",
+      "hard_constraint": "单容器 8px，内 32px 格，发丝分隔。",
+      "baseline": false,
+      "axes": {"typography": "品牌名不变", "color": "text-1，active=accent-soft", "layout": "单段右对齐"},
+      "foundation": {
+        "typography": "brand-name 15px/760", "color": "text-1，active accent-soft",
+        "spacing": "段内 0，发丝分隔", "shape": "容器 8px，内格 32px", "depth": "1px 外框",
+        "layout": "单段右对齐", "components": "三动作融合", "imagery": "15px 图标",
+        "motion": "hover 0.16s", "accessibility": "title+aria-label"
+      }
+    },
+    {
+      "id": "D",
+      "name": "品牌主导 · 动作退场",
+      "thesis": "动作缩成 26px 浅灰小点几乎隐形，品牌名主导。",
+      "hard_constraint": "26px/6px，text-2 浅灰，hover 才现。",
+      "baseline": false,
+      "axes": {"typography": "品牌名不变", "color": "text-2，active=accent", "layout": "动作组右对齐"},
+      "foundation": {
+        "typography": "brand-name 15px/760", "color": "text-2，active accent",
+        "spacing": "动作间 2px", "shape": "26px/6px", "depth": "无框，hover 灰底",
+        "layout": "动作组右对齐", "components": "浅灰小点", "imagery": "14px 图标",
+        "motion": "hover 0.16s", "accessibility": "title+aria-label，触达最小"
+      }
+    }
+  ],
+  "design_contract": {"action": "preserve", "artifact": null},
+  "artifacts": {
+    "design_read": "design-read.md",
+    "design_foundation": "design-foundation.md",
+    "preview": "index.html",
+    "selection": "selection.json",
+    "surface_brief": "surface-brief.md"
+  }
+}
