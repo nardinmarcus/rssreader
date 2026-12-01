@@ -3214,6 +3214,67 @@ app.get('/api/admin/submission-requests', requireAdmin, (req, res) => {
   }
 });
 
+function adminOverview(user) {
+  const pending = store.getSubmissionRequests({ status: 'pending', limit: 500 });
+  const sources = fetcher.getSourcesMeta({ includeDisabled: true });
+  const enabled = sources.filter(source => source.enabled);
+  const failing = enabled.filter(source => source.status === 'error');
+  const providers = store.siteAi.listProviders();
+  const site = siteAiMetadata(user);
+  let jobs = null;
+  try {
+    jobs = getVersionedPipelineStatus().jobs;
+  } catch {
+    jobs = null;
+  }
+  let periodicalsMode = 'off';
+  try {
+    periodicalsMode = store.periodicals.getAdminStatus().mode || 'off';
+  } catch {
+    periodicalsMode = 'off';
+  }
+  return {
+    generatedAt: Date.now(),
+    moderation: {
+      pending: pending.length,
+      oldestCreatedAt: pending.length ? Math.min(...pending.map(request => Number(request.createdAt) || Infinity)) : null,
+    },
+    sources: {
+      total: sources.length,
+      enabled: enabled.length,
+      failing: failing.length,
+      failingNames: failing.slice(0, 3).map(source => source.name),
+    },
+    users: store.getAdminUsersPage({ page: 1, limit: 1 }).summary,
+    siteAi: {
+      configured: site.configured,
+      managed: site.managed,
+      providerTitle: site.providerTitle,
+      model: site.model,
+      secretsKeyConfigured: store.siteAi.secretsKeyConfigured(),
+      staleModels: providers.flatMap(provider => provider.staleModels.map(model => ({ providerName: provider.name, model }))).slice(0, 5),
+      unusableKeys: providers.filter(provider => provider.hasKey && !provider.keyUsable).map(provider => provider.name),
+    },
+    translation: {
+      mode: translationRollout.mode(),
+      queued: jobs ? jobs.queued + jobs.retry : null,
+      running: jobs ? jobs.running : null,
+      failed: jobs ? jobs.failed : null,
+    },
+    onepage: { mode: onepageMode() },
+    periodicals: { mode: periodicalsMode },
+  };
+}
+
+app.get('/api/admin/overview', requireLogin, requireAdmin, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    res.json(adminOverview(req.user));
+  } catch (error) {
+    sendError(res, error, 'admin overview failed');
+  }
+});
+
 app.get('/api/admin/versioned-pipeline-status', requireAdmin, (req, res) => {
   try {
     res.json(getVersionedPipelineStatus());

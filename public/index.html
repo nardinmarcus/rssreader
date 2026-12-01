@@ -31,7 +31,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=d7bf2f083ab8" />
+  <link rel="stylesheet" href="/styles.css?v=9f2f3fed126b" />
   <!-- social-meta:start -->
   <meta name="description" content="围绕 RSS 文章沉淀中文翻译、Namoo 创作草稿、人工点评和文章对话的公开阅读站。" />
   <link rel="canonical" href="https://rss.namooca.com/" />
@@ -407,6 +407,7 @@
             <button class="dashboard-tab" type="button" data-dashboard-tab="security">账户安全</button>
           </div>
           <div id="dashboard-admin-tab-group" class="dashboard-tab-group admin-tab-group hidden">
+            <button class="dashboard-tab" type="button" data-dashboard-tab="overview"><span data-qm-icon="layout-dashboard"></span><span>概览</span></button>
             <button class="dashboard-tab" type="button" data-dashboard-tab="moderation"><span data-qm-icon="check-check"></span><span>审核</span><span class="dashboard-tab-badge hidden" data-dashboard-badge="moderation"></span></button>
             <button class="dashboard-tab" type="button" data-dashboard-tab="sources"><span data-qm-icon="rss"></span><span>订阅源</span><span class="dashboard-tab-badge is-warning hidden" data-dashboard-badge="sources"></span></button>
             <button class="dashboard-tab" type="button" data-dashboard-tab="users"><span data-qm-icon="users"></span><span>用户</span></button>
@@ -497,6 +498,22 @@
               </div>
               <button id="workspace-logout" class="ghost-btn" type="button">退出登录</button>
             </div>
+          </section>
+        </section>
+        <section id="dashboard-overview-panel" class="dashboard-panel hidden">
+          <section id="admin-overview-kpis" class="admin-overview-kpis" aria-label="关键数字"></section>
+          <section class="workspace-admin-card admin-overview-card">
+            <div class="moderation-section-head">
+              <div>
+                <h3>需要处理</h3>
+                <p>按紧急程度排列，处理完会自动消失。</p>
+              </div>
+            </div>
+            <div id="admin-overview-todo" class="admin-overview-todo" aria-live="polite"></div>
+          </section>
+          <section class="workspace-admin-card admin-overview-card">
+            <div class="moderation-section-head"><div><h3>系统</h3></div></div>
+            <div id="admin-overview-system" class="admin-overview-system"></div>
           </section>
         </section>
         <section id="dashboard-users-panel" class="dashboard-panel hidden">
@@ -1001,9 +1018,9 @@
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <script src="/purify.min.js"></script>
-  <script src="/lucide-icons.js?v=a9a83d7ad66b"></script>
+  <script src="/lucide-icons.js?v=169b64862d28"></script>
   <script src="/workspace-navigation.js?v=155a40f466a1"></script>
-  <script src="/app.js?v=d570e02c3ba8"></script>
+  <script src="/app.js?v=2ab69c318132"></script>
   <script src="/periodicals.js?v=fc9fb02c7629"></script>
 </body>
 </html>

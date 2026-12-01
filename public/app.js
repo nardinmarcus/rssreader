@@ -37,10 +37,11 @@ const DEFAULT_READER_OPEN_TAB = 'original';
 const READER_OPEN_TABS = ['original', 'rewrite'];
 const ASSET_FILTER_TYPES = ['translation', 'rewrite', 'onepage', 'annotations', 'comments', 'chat'];
 const PROFILE_TAB_TYPES = [...ASSET_FILTER_TYPES, 'likes'];
-const DASHBOARD_TABS = ['profile', 'reading', 'contributions', 'security', 'users', 'moderation', 'sources', 'site-ai'];
-const ADMIN_DASHBOARD_TABS = ['moderation', 'sources', 'users', 'site-ai'];
-const DEFAULT_ADMIN_TAB = 'moderation';
+const DASHBOARD_TABS = ['profile', 'reading', 'contributions', 'security', 'overview', 'users', 'moderation', 'sources', 'site-ai'];
+const ADMIN_DASHBOARD_TABS = ['overview', 'moderation', 'sources', 'users', 'site-ai'];
+const DEFAULT_ADMIN_TAB = 'overview';
 const ADMIN_SECTIONS = {
+  overview: { title: '概览', subtitle: '站点运行状态和需要你处理的事。' },
   moderation: { title: '审核', subtitle: '投稿在批准前不会访问目标地址；账号治理在“用户”里。' },
   sources: { title: '订阅源', subtitle: '内置源可调整启用、优先级和排序；自定义源可新增、编辑和归档。' },
   users: { title: '用户', subtitle: '查看注册账号、登录状态和投稿影响，并执行可审计的账号治理。' },
@@ -895,6 +896,9 @@ const state = {
   siteAiAdminLoading: false,
   siteAiEditingProviderId: '',
   siteAiDraft: null,
+  adminOverview: null,
+  adminOverviewLoading: false,
+  adminOverviewLoadedAt: 0,
   moderationActionErrors: {},
   userManagement: {
     users: [],
@@ -9245,6 +9249,7 @@ function renderDashboardTabs() {
   $('#dashboard-reading-panel')?.classList.toggle('hidden', tab !== 'reading');
   $('#dashboard-contributions-panel')?.classList.toggle('hidden', tab !== 'contributions');
   $('#dashboard-security-panel')?.classList.toggle('hidden', tab !== 'security');
+  $('#dashboard-overview-panel')?.classList.toggle('hidden', tab !== 'overview' || !isAdmin());
   $('#dashboard-users-panel')?.classList.toggle('hidden', tab !== 'users' || !isAdmin());
   $('#dashboard-moderation-panel')?.classList.toggle('hidden', tab !== 'moderation' || !isAdmin());
   $('#dashboard-sources-panel')?.classList.toggle('hidden', tab !== 'sources' || !isAdmin());
@@ -9254,7 +9259,8 @@ function renderDashboardTabs() {
     renderAiSettings();
   }
   if (tab === 'users' && isAdmin()) loadUserManagement();
-  if (adminConsole && isAdmin()) loadModeration();
+  if (tab === 'moderation' && isAdmin()) loadModeration();
+  if (adminConsole && isAdmin()) loadAdminOverview({ maxAgeMs: tab === 'overview' ? 10000 : Infinity });
   if (tab === 'site-ai' && isAdmin()) loadSiteAiAdmin();
   if (tab === 'sources' && isAdmin()) {
     renderManage('#workspace-manage-list', '#workspace-source-status');
@@ -9271,9 +9277,10 @@ function renderDashboardTabs() {
 }
 
 function renderAdminTabBadges() {
+  const overview = state.adminOverview;
   const badges = {
-    moderation: state.moderationLoaded ? (state.moderationRequests || []).length : 0,
-    sources: isAdmin() && state.sources.length ? manageStatusLine().errors : 0,
+    moderation: state.moderationLoaded ? (state.moderationRequests || []).length : (overview ? overview.moderation.pending : 0),
+    sources: isAdmin() && state.sources.length ? manageStatusLine().errors : (overview ? overview.sources.failing : 0),
   };
   $$('#dashboard-admin-tab-group [data-dashboard-badge]').forEach(badge => {
     const count = badges[badge.dataset.dashboardBadge] || 0;
@@ -9284,6 +9291,7 @@ function renderAdminTabBadges() {
 }
 
 function refreshAdminSection(tab = state.dashboardTab) {
+  if (tab === 'overview') return loadAdminOverview({ maxAgeMs: 0 });
   if (tab === 'moderation') return loadModeration({ force: true });
   if (tab === 'users') return loadUserManagement({ force: true });
   if (tab === 'site-ai') return loadSiteAiAdmin({ force: true });
@@ -9294,6 +9302,134 @@ function refreshAdminSection(tab = state.dashboardTab) {
     }).catch(err => toast('订阅源读取失败: ' + err.message, 5000));
   }
   return null;
+}
+
+async function loadAdminOverview({ maxAgeMs = 10000 } = {}) {
+  if (!isAdmin() || state.adminOverviewLoading) return;
+  if (state.adminOverview && Date.now() - state.adminOverviewLoadedAt < maxAgeMs) return;
+  state.adminOverviewLoading = true;
+  renderAdminOverview();
+  try {
+    state.adminOverview = await api('/api/admin/overview');
+    state.adminOverviewLoadedAt = Date.now();
+  } catch (err) {
+    toast('概览读取失败: ' + err.message, 5000);
+  } finally {
+    state.adminOverviewLoading = false;
+    renderAdminOverview();
+    renderAdminTabBadges();
+  }
+}
+
+function adminOverviewTodoItems(overview) {
+  const items = [];
+  const { moderation, sources, siteAi, translation } = overview;
+  if (moderation.pending) {
+    items.push({
+      tone: 'warn',
+      title: `${moderation.pending} 条投稿等待审核`,
+      meta: moderation.oldestCreatedAt ? `最早一条提交于 ${formatAssetTime(moderation.oldestCreatedAt)}` : '',
+      action: '审核',
+      tab: 'moderation',
+    });
+  }
+  if (sources.failing) {
+    items.push({
+      tone: 'error',
+      title: `${sources.failing} 个订阅源抓取失败`,
+      meta: sources.failingNames.join('、') + (sources.failing > sources.failingNames.length ? ` 等 ${sources.failing} 个` : ''),
+      action: '查看',
+      tab: 'sources',
+    });
+  }
+  if (siteAi.staleModels.length) {
+    items.push({
+      tone: 'warn',
+      title: `${siteAi.staleModels.length} 个已启用模型不在供应商的最新列表里`,
+      meta: siteAi.staleModels.map(item => `${item.providerName} · ${item.model}`).join('、'),
+      action: '处理',
+      tab: 'site-ai',
+    });
+  }
+  if (siteAi.unusableKeys.length) {
+    items.push({ tone: 'error', title: '供应商 Key 无法解密', meta: siteAi.unusableKeys.join('、'), action: '更换', tab: 'site-ai' });
+  }
+  if (!siteAi.secretsKeyConfigured) {
+    items.push({ tone: 'warn', title: '服务端未设置 AI_SECRETS_KEY', meta: '设置前无法保存供应商的 API Key。', action: '', tab: '' });
+  }
+  if (!siteAi.configured) {
+    items.push({ tone: 'warn', title: '站点 AI 未配置', meta: '读者只能使用自己的 Key。', action: '配置', tab: 'site-ai' });
+  }
+  if (translation.failed) {
+    items.push({ tone: 'error', title: `${translation.failed} 个翻译任务失败`, meta: '版本化翻译队列', action: '', tab: '' });
+  }
+  return items;
+}
+
+function adminOverviewKpiHtml({ icon, label, value, caption, tone = '' }) {
+  return `
+    <div class="admin-kpi${tone ? ` is-${tone}` : ''}">
+      <div class="admin-kpi-label"><span class="admin-kpi-icon">${lucideIcon(icon)}</span>${escapeHtml(label)}</div>
+      <strong>${escapeHtml(value)}</strong>
+      <small>${escapeHtml(caption)}</small>
+    </div>`;
+}
+
+function adminModeLabel(mode, labels) {
+  return labels[mode] || mode;
+}
+
+function renderAdminOverview() {
+  const kpis = $('#admin-overview-kpis');
+  const todo = $('#admin-overview-todo');
+  const system = $('#admin-overview-system');
+  if (!kpis || !todo || !system) return;
+  const overview = state.adminOverview;
+  if (!overview) {
+    const loading = state.adminOverviewLoading ? '正在读取…' : '';
+    kpis.innerHTML = '';
+    todo.innerHTML = `<div class="moderation-empty">${loading}</div>`;
+    system.innerHTML = '';
+    return;
+  }
+  const { moderation, sources, users, siteAi, translation, onepage, periodicals } = overview;
+  const siteState = !siteAi.configured ? '未配置' : siteAi.managed ? '后台管理' : '环境变量';
+  kpis.innerHTML = [
+    adminOverviewKpiHtml({
+      icon: 'check-check', label: '待审投稿', value: String(moderation.pending),
+      caption: moderation.oldestCreatedAt ? `最早 ${formatAssetTime(moderation.oldestCreatedAt)}` : '没有待审',
+      tone: moderation.pending ? 'warn' : '',
+    }),
+    adminOverviewKpiHtml({
+      icon: 'rss', label: '抓取异常', value: String(sources.failing),
+      caption: `共 ${sources.enabled} 个启用中`, tone: sources.failing ? 'error' : '',
+    }),
+    adminOverviewKpiHtml({
+      icon: 'sparkles', label: '站点 AI', value: siteState,
+      caption: siteAi.configured ? `${siteAi.providerTitle} · ${siteAi.model}` : '读者只能使用自己的 Key',
+      tone: siteAi.configured ? 'ok' : 'warn',
+    }),
+    adminOverviewKpiHtml({
+      icon: 'users', label: '注册用户', value: String(users.total),
+      caption: `停用 ${users.disabled} · 管理员 ${users.admins}`,
+    }),
+  ].join('');
+  const items = adminOverviewTodoItems(overview);
+  todo.innerHTML = items.length
+    ? items.map(item => `
+      <div class="admin-todo-row is-${item.tone}">
+        <span class="admin-todo-dot" aria-hidden="true"></span>
+        <div class="admin-todo-main"><strong>${escapeHtml(item.title)}</strong>${item.meta ? `<p>${escapeHtml(item.meta)}</p>` : ''}</div>
+        ${item.tab ? `<button class="ghost-btn${item.tab === 'moderation' ? ' primary' : ''}" type="button" data-admin-overview-open="${escapeHtml(item.tab)}">${escapeHtml(item.action)}</button>` : ''}
+      </div>`).join('')
+    : '<div class="moderation-empty">目前没有需要处理的事。</div>';
+  const queue = translation.queued === null ? '' : ` · 队列 ${translation.queued}${translation.running ? ` · 运行 ${translation.running}` : ''}`;
+  system.innerHTML = [
+    `<span class="admin-pill">版本化翻译 · ${escapeHtml(translation.mode)}${escapeHtml(queue)}</span>`,
+    `<span class="admin-pill">Onepage · ${escapeHtml(adminModeLabel(onepage.mode, { off: '关闭', admin: '仅管理员', all: '所有读者' }))}</span>`,
+    `<span class="admin-pill">期刊 · ${escapeHtml(adminModeLabel(periodicals.mode, { off: '关闭' }))}</span>`,
+    `<span class="admin-pill ${siteAi.secretsKeyConfigured ? 'is-ok' : 'is-warn'}">Key 加密主密钥 · ${siteAi.secretsKeyConfigured ? '已设置' : '未设置'}</span>`,
+  ].join('');
 }
 
 function setDashboardTab(tab = 'profile', { push = false, persist = true } = {}) {
@@ -13070,6 +13206,10 @@ $$('#my-dashboard-page [data-dashboard-tab]').forEach(btn => {
   btn.onclick = () => setDashboardTab(btn.dataset.dashboardTab, { push: true });
 });
 $('#dashboard-admin-refresh').onclick = () => refreshAdminSection();
+$('#admin-overview-todo').onclick = (e) => {
+  const button = e.target.closest('[data-admin-overview-open]');
+  if (button) setDashboardTab(button.dataset.adminOverviewOpen, { push: true });
+};
 $('#dashboard-admin-link').onclick = () => openAdminPage();
 $('#dashboard-personal-link').onclick = () => openMyCommentsModal({ tab: 'profile' });
 $('#site-ai-provider-new').onclick = () => openSiteAiProviderForm();
