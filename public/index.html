@@ -31,7 +31,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=62d66b23e2b9" />
+  <link rel="stylesheet" href="/styles.css?v=4260691ce90f" />
   <!-- social-meta:start -->
   <meta name="description" content="围绕 RSS 文章沉淀中文翻译、Namoo 创作草稿、人工点评和文章对话的公开阅读站。" />
   <link rel="canonical" href="https://rss.namooca.com/" />
@@ -587,7 +587,7 @@
             <div class="workspace-section-head">
               <div>
                 <h2>站点 AI</h2>
-                <p>管理由站点付费的供应商、密钥和模型。读者在“AI 配置”里自带的密钥不受这里影响。</p>
+                <p>由站点付费，对所有读者生效。读者自带的 Key 在各自的“AI 配置”里，不受这里影响。</p>
               </div>
               <button id="site-ai-refresh" class="ghost-btn" type="button">刷新</button>
             </div>
@@ -596,22 +596,8 @@
           <section class="workspace-admin-card">
             <div class="moderation-section-head">
               <div>
-                <h3>模型路由</h3>
-                <p>先选默认模型；单个任务留空则跟随默认。</p>
-              </div>
-            </div>
-            <form id="site-ai-routing-form" class="ai-profile-form site-ai-routing-form">
-              <div id="site-ai-routing" class="site-ai-routing"></div>
-              <div class="site-ai-form-actions">
-                <button class="ghost-btn primary" type="submit">保存路由</button>
-              </div>
-            </form>
-          </section>
-          <section class="workspace-admin-card">
-            <div class="moderation-section-head">
-              <div>
                 <h3>供应商</h3>
-                <p>API Key 加密保存在服务端，保存后不再显示。</p>
+                <p>先连接供应商并拉取模型，下面的任务才能选用。API Key 加密保存在服务端，保存后不能再查看。</p>
               </div>
               <button id="site-ai-provider-new" class="ghost-btn" type="button">添加供应商</button>
             </div>
@@ -645,19 +631,45 @@
                   <input id="site-ai-provider-base-url" type="url" placeholder="https://api.example.com/v1" required />
                 </label>
               </div>
-              <label>
+              <div id="site-ai-provider-key-saved" class="site-ai-key-saved hidden">
+                <span id="site-ai-provider-key-state"></span>
+                <button id="site-ai-provider-key-replace" class="ghost-btn" type="button">更换 Key</button>
+              </div>
+              <label id="site-ai-provider-key-field" class="site-ai-key-field">
                 <span>API Key</span>
-                <input id="site-ai-provider-key" type="password" autocomplete="off" placeholder="sk-..." />
+                <span class="site-ai-key-input">
+                  <input id="site-ai-provider-key" type="password" autocomplete="off" placeholder="sk-..." />
+                  <button id="site-ai-provider-key-reveal" class="ghost-btn" type="button" aria-pressed="false" aria-controls="site-ai-provider-key">显示</button>
+                </span>
+                <small>只用于连接和加密保存，保存后不能再查看，只能更换。</small>
               </label>
-              <label>
-                <span>可用模型（每行一个）</span>
-                <textarea id="site-ai-provider-models" rows="4" spellcheck="false"></textarea>
-              </label>
+              <div class="site-ai-models">
+                <div class="site-ai-models-head">
+                  <span class="site-ai-models-title">模型</span>
+                  <span id="site-ai-provider-models-meta" class="site-ai-models-meta" aria-live="polite"></span>
+                  <button id="site-ai-provider-fetch-models" class="ghost-btn" type="button">连接并拉取模型</button>
+                </div>
+                <input id="site-ai-provider-model-filter" class="site-ai-model-filter hidden" type="search" placeholder="筛选模型…" autocomplete="off" aria-label="筛选模型" />
+                <div id="site-ai-provider-models" class="site-ai-model-chips" role="group" aria-label="要在本站启用的模型"></div>
+              </div>
               <div class="site-ai-form-actions">
-                <button id="site-ai-provider-fetch-models" class="ghost-btn" type="button">从供应商拉取模型</button>
                 <span class="site-ai-form-spacer"></span>
                 <button id="site-ai-provider-cancel" class="ghost-btn" type="button">取消</button>
                 <button class="ghost-btn primary" type="submit">保存供应商</button>
+              </div>
+            </form>
+          </section>
+          <section class="workspace-admin-card">
+            <div class="moderation-section-head">
+              <div>
+                <h3>任务模型</h3>
+                <p>只能从已启用的模型里选。默认模型必选，其他任务留“跟随默认”即可。</p>
+              </div>
+            </div>
+            <form id="site-ai-routing-form" class="ai-profile-form site-ai-routing-form">
+              <div id="site-ai-routing" class="site-ai-routing"></div>
+              <div class="site-ai-form-actions">
+                <button class="ghost-btn primary" type="submit">保存任务模型</button>
               </div>
             </form>
           </section>
@@ -908,6 +920,7 @@
           <div id="ai-profile-list" class="ai-profile-list"></div>
         </aside>
         <form id="ai-profile-form" class="ai-profile-form">
+          <div id="ai-site-status" class="ai-site-status" aria-live="polite"></div>
           <div id="ai-config-alert" class="ai-config-alert hidden"></div>
 
           <section class="ai-form-section ai-template-section">
@@ -956,10 +969,9 @@
             </div>
             <label>
               <span>模型</span>
-              <input id="ai-model" type="text" placeholder="deepseek-v4-flash" required />
+              <select id="ai-model" required></select>
             </label>
-            <input id="ai-model-filter" class="hidden" type="search" placeholder="输入关键词筛选模型…" autocomplete="off" />
-            <div id="ai-quick-models" class="ai-quick-models"></div>
+            <input id="ai-model-filter" class="hidden" type="search" placeholder="输入关键词筛选模型…" autocomplete="off" aria-label="筛选模型" />
             <div class="ai-form-grid three">
               <label>
                 <span>Temperature</span>
@@ -1017,7 +1029,7 @@
   <script src="/purify.min.js"></script>
   <script src="/lucide-icons.js?v=a9a83d7ad66b"></script>
   <script src="/workspace-navigation.js?v=155a40f466a1"></script>
-  <script src="/app.js?v=13014319a550"></script>
+  <script src="/app.js?v=3cc74e0ed1b6"></script>
   <script src="/periodicals.js?v=fc9fb02c7629"></script>
 </body>
 </html>

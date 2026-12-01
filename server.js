@@ -3387,6 +3387,28 @@ function siteAiProviderInput(req, id) {
   return input;
 }
 
+function assertSiteAiSecretsKey() {
+  if (store.siteAi.secretsKeyConfigured()) return;
+  const error = new Error(`服务端未配置 ${SITE_AI_SECRET_ENV}（至少 16 个字符），无法保存 API Key`);
+  error.statusCode = 409;
+  throw error;
+}
+
+function siteAiProviderOrThrow(id) {
+  const credentials = store.siteAi.providerCredentials(id);
+  if (credentials) return credentials;
+  const error = new Error('供应商不存在');
+  error.statusCode = 404;
+  throw error;
+}
+
+function usableStoredKey(credentials) {
+  if (credentials.apiKey) return credentials.apiKey;
+  const error = new Error('已保存的 API Key 无法解密，请重新填写 Key');
+  error.statusCode = 409;
+  throw error;
+}
+
 function logSiteAiChange(req, action, detail = {}) {
   console.log(JSON.stringify({ event: 'site_ai_admin_change', action, actorUserId: req.user.id, ...detail }));
 }
@@ -3399,12 +3421,33 @@ app.get('/api/admin/ai', requireLogin, requireAdmin, (req, res) => {
   }
 });
 
-app.post('/api/admin/ai/providers', requireLogin, requireAdmin, (req, res) => {
+app.post('/api/admin/ai/providers/models-preview', requireLogin, requireAdmin, async (req, res) => {
   try {
-    const provider = store.siteAi.saveProvider(
-      siteAiProviderInput(req, req.body && req.body.id),
-      { actorId: req.user.id, create: true },
-    );
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const providerId = String(body.providerId || '').trim();
+    const stored = providerId ? siteAiProviderOrThrow(providerId) : null;
+    const apiKey = String(body.apiKey || '').trim() || (stored ? usableStoredKey(stored) : '');
+    if (!apiKey) return res.status(400).json({ error: '请填写 API Key' });
+    const models = await deepseek.listProviderModels({
+      name: body.name || (stored && stored.name),
+      providerType: body.providerType || (stored && stored.providerType),
+      baseUrl: body.baseUrl || (stored && stored.baseUrl),
+      apiKey,
+    });
+    return res.json({ models });
+  } catch (e) {
+    return sendError(res, e, 'site AI models preview failed');
+  }
+});
+
+app.post('/api/admin/ai/providers', requireLogin, requireAdmin, async (req, res) => {
+  try {
+    assertSiteAiSecretsKey();
+    const input = siteAiProviderInput(req, req.body && req.body.id);
+    if (!String(input.apiKey || '').trim()) return res.status(400).json({ error: '请填写 API Key' });
+    input.availableModels = await deepseek.listProviderModels(input);
+    input.modelsFetchedAt = Date.now();
+    const provider = store.siteAi.saveProvider(input, { actorId: req.user.id, create: true });
     logSiteAiChange(req, 'provider.create', { providerId: provider.id });
     res.status(201).json({ provider, ...siteAiAdminState(req.user) });
   } catch (e) {
@@ -3412,9 +3455,25 @@ app.post('/api/admin/ai/providers', requireLogin, requireAdmin, (req, res) => {
   }
 });
 
-app.put('/api/admin/ai/providers/:id', requireLogin, requireAdmin, (req, res) => {
+app.put('/api/admin/ai/providers/:id', requireLogin, requireAdmin, async (req, res) => {
   try {
-    const provider = store.siteAi.saveProvider(siteAiProviderInput(req, req.params.id), { actorId: req.user.id });
+    const input = siteAiProviderInput(req, req.params.id);
+    const stored = siteAiProviderOrThrow(input.id);
+    const existing = store.siteAi.getProvider(input.id);
+    const connectionChanged = Boolean(String(input.apiKey || '').trim())
+      || (input.baseUrl !== undefined && input.baseUrl !== stored.baseUrl)
+      || (input.providerType !== undefined && input.providerType !== stored.providerType);
+    if (connectionChanged || (input.models !== undefined && !existing.availableModels.length)) {
+      if (input.apiKey) assertSiteAiSecretsKey();
+      input.availableModels = await deepseek.listProviderModels({
+        name: input.name || stored.name,
+        providerType: input.providerType || stored.providerType,
+        baseUrl: input.baseUrl || stored.baseUrl,
+        apiKey: String(input.apiKey || '').trim() || usableStoredKey(stored),
+      });
+      input.modelsFetchedAt = Date.now();
+    }
+    const provider = store.siteAi.saveProvider(input, { actorId: req.user.id });
     logSiteAiChange(req, 'provider.update', { providerId: provider.id });
     res.json({ provider, ...siteAiAdminState(req.user) });
   } catch (e) {
@@ -3434,7 +3493,11 @@ app.delete('/api/admin/ai/providers/:id', requireLogin, requireAdmin, (req, res)
 
 app.post('/api/admin/ai/providers/:id/models', requireLogin, requireAdmin, async (req, res) => {
   try {
-    res.json(await deepseek.listModels({ siteProviderId: req.params.id }));
+    const stored = siteAiProviderOrThrow(req.params.id);
+    const models = await deepseek.listProviderModels({ ...stored, apiKey: usableStoredKey(stored) });
+    const provider = store.siteAi.recordModelFetch(stored.id, models, { actorId: req.user.id });
+    logSiteAiChange(req, 'provider.models_refresh', { providerId: stored.id, modelCount: models.length });
+    res.json({ models, provider, ...siteAiAdminState(req.user) });
   } catch (e) {
     sendError(res, e, 'site AI models request failed');
   }

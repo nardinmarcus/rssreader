@@ -186,7 +186,6 @@ const AI_PROVIDER_PRESETS = [
     category: '国内大模型',
     baseUrl: 'https://api.deepseek.com/v1',
     defaultModel: DEFAULT_REWRITE_MODEL,
-    quickModels: [DEFAULT_REWRITE_MODEL],
     apiKeyUrl: 'https://platform.deepseek.com/api_keys',
     description: 'DeepSeek 官方接口',
     recommended: true,
@@ -198,7 +197,6 @@ const AI_PROVIDER_PRESETS = [
     category: '海外聚合',
     baseUrl: 'https://openrouter.ai/api/v1',
     defaultModel: 'anthropic/claude-sonnet-4',
-    quickModels: ['anthropic/claude-sonnet-4', 'openai/gpt-4o-mini', 'google/gemini-2.5-flash', 'deepseek/deepseek-chat'],
     apiKeyUrl: 'https://openrouter.ai/settings/keys',
     description: '多模型聚合平台，模型最全',
     recommended: true,
@@ -210,7 +208,6 @@ const AI_PROVIDER_PRESETS = [
     category: '海外大模型',
     baseUrl: 'https://api.openai.com/v1',
     defaultModel: 'gpt-4o-mini',
-    quickModels: ['gpt-4o-mini', 'gpt-4o', 'o3-mini'],
     apiKeyUrl: 'https://platform.openai.com/api-keys',
     description: 'OpenAI 官方接口',
   },
@@ -221,7 +218,6 @@ const AI_PROVIDER_PRESETS = [
     category: '海外大模型',
     baseUrl: 'https://api.anthropic.com',
     defaultModel: 'claude-sonnet-4-6',
-    quickModels: ['claude-sonnet-4-6', 'claude-haiku-4-5-20251001', 'claude-opus-4-6', 'claude-opus-4-7', 'claude-opus-4-8'],
     apiKeyUrl: 'https://console.anthropic.com/settings/keys',
     description: 'Anthropic 官方 Messages 接口，会自动使用 /v1/messages。',
     recommended: true,
@@ -233,7 +229,6 @@ const AI_PROVIDER_PRESETS = [
     category: '海外大模型',
     baseUrl: 'https://api.x.ai/v1',
     defaultModel: 'grok-4-0709',
-    quickModels: ['grok-4-0709', 'grok-3-mini'],
     apiKeyUrl: 'https://console.x.ai/team/api-keys',
     description: 'xAI 官方 Grok',
   },
@@ -244,7 +239,6 @@ const AI_PROVIDER_PRESETS = [
     category: '海外聚合',
     baseUrl: 'https://api.groq.com/openai/v1',
     defaultModel: 'llama-3.3-70b-versatile',
-    quickModels: ['llama-3.3-70b-versatile', 'qwen/qwen3-32b', 'gemma2-9b-it'],
     apiKeyUrl: 'https://console.groq.com/keys',
     description: '高吞吐低延迟',
   },
@@ -255,7 +249,6 @@ const AI_PROVIDER_PRESETS = [
     category: '海外聚合',
     baseUrl: 'https://api.together.xyz/v1',
     defaultModel: 'deepseek-ai/DeepSeek-R1-0528',
-    quickModels: ['deepseek-ai/DeepSeek-R1-0528', 'meta-llama/Llama-3.3-70B-Instruct-Turbo'],
     apiKeyUrl: 'https://api.together.ai/settings/api-keys',
     description: '开源模型聚合',
   },
@@ -266,7 +259,6 @@ const AI_PROVIDER_PRESETS = [
     category: '国内大模型',
     baseUrl: 'https://api.moonshot.cn/v1',
     defaultModel: 'moonshot-v1-8k',
-    quickModels: ['moonshot-v1-8k', 'moonshot-v1-32k', 'moonshot-v1-128k'],
     apiKeyUrl: 'https://platform.moonshot.cn/console/api-keys',
     description: '月之暗面 Kimi',
   },
@@ -277,7 +269,6 @@ const AI_PROVIDER_PRESETS = [
     category: '国内大模型',
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
     defaultModel: 'glm-4-plus',
-    quickModels: ['glm-4-plus', 'glm-4-flash'],
     apiKeyUrl: 'https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys',
     description: '智谱 GLM 系列',
   },
@@ -288,7 +279,6 @@ const AI_PROVIDER_PRESETS = [
     category: '国内大模型',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     defaultModel: 'qwen-max',
-    quickModels: ['qwen-max', 'qwen-plus', 'qwen-turbo'],
     apiKeyUrl: 'https://bailian.console.aliyun.com/?tab=model#/api-key',
     description: '通义千问',
   },
@@ -299,7 +289,6 @@ const AI_PROVIDER_PRESETS = [
     category: '国内聚合',
     baseUrl: 'https://api.siliconflow.cn/v1',
     defaultModel: 'Qwen/Qwen2.5-7B-Instruct',
-    quickModels: ['Qwen/Qwen2.5-7B-Instruct', 'deepseek-ai/DeepSeek-V3'],
     apiKeyUrl: 'https://cloud.siliconflow.cn/account/ak',
     description: '国产聚合平台',
     recommended: true,
@@ -311,7 +300,6 @@ const AI_PROVIDER_PRESETS = [
     category: '国内大模型',
     baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
     defaultModel: 'ep-20250616135538-zdz4b',
-    quickModels: ['ep-20250616135538-zdz4b'],
     apiKeyUrl: 'https://www.volcengine.com/experience/ark',
     description: '豆包 / 火山引擎',
   },
@@ -322,7 +310,6 @@ const AI_PROVIDER_PRESETS = [
     category: '国内聚合',
     baseUrl: 'https://aihubmix.com/v1',
     defaultModel: 'claude-sonnet-4-20250514',
-    quickModels: ['claude-sonnet-4-20250514', 'o3-mini', 'gemini-2.5-pro-search'],
     apiKeyUrl: 'https://aihubmix.com/token',
     description: '国内聚合平台',
   },
@@ -333,7 +320,6 @@ const AI_PROVIDER_PRESETS = [
     category: '海外大模型',
     baseUrl: 'https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1',
     defaultModel: '@cf/meta/llama-3.1-8b-instruct',
-    quickModels: ['@cf/meta/llama-3.1-8b-instruct', '@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/openai/gpt-oss-120b'],
     apiKeyUrl: 'https://dash.cloudflare.com/profile/api-tokens',
     description: 'Cloudflare 官方 Workers AI，Base URL 里的 <ACCOUNT_ID> 需替换为你的账号 ID。',
   },
@@ -901,6 +887,7 @@ const state = {
   siteAiAdmin: null,
   siteAiAdminLoading: false,
   siteAiEditingProviderId: '',
+  siteAiDraft: null,
   moderationActionErrors: {},
   userManagement: {
     users: [],
@@ -8845,37 +8832,72 @@ function applySiteAiAdminState(data) {
   renderSiteAiAdmin();
 }
 
+const SITE_AI_ROUTE_SEPARATOR = '::';
+
+function siteAiRouteValue(providerId, model) {
+  return providerId && model ? `${providerId}${SITE_AI_ROUTE_SEPARATOR}${model}` : '';
+}
+
+function parseSiteAiRouteValue(value) {
+  const index = String(value || '').indexOf(SITE_AI_ROUTE_SEPARATOR);
+  if (index <= 0) return null;
+  return { providerId: value.slice(0, index), model: value.slice(index + SITE_AI_ROUTE_SEPARATOR.length) };
+}
+
+function siteAiSelectableModels(provider) {
+  const available = provider.availableModels || [];
+  return available.length ? provider.models.filter(model => available.includes(model)) : provider.models;
+}
+
 function siteAiRouteRowHtml(key, label, route, { optional = true } = {}) {
   const providers = siteAiAdminProviders().filter(provider => provider.enabled);
-  const providerId = route ? route.providerId : '';
-  const options = [
-    `<option value="">${optional ? '跟随默认' : '未设置（使用环境变量）'}</option>`,
-    ...providers.map(provider => (
-      `<option value="${escapeHtml(provider.id)}"${provider.id === providerId ? ' selected' : ''}>${escapeHtml(provider.name)}</option>`
-    )),
-  ].join('');
+  const current = route ? siteAiRouteValue(route.providerId, route.model) : '';
+  let found = !current;
+  const groups = providers.map(provider => {
+    const options = siteAiSelectableModels(provider).map(model => {
+      const value = siteAiRouteValue(provider.id, model);
+      if (value === current) found = true;
+      return `<option value="${escapeHtml(value)}"${value === current ? ' selected' : ''}>${escapeHtml(model)}</option>`;
+    }).join('');
+    return options ? `<optgroup label="${escapeHtml(provider.name)}">${options}</optgroup>` : '';
+  }).join('');
+  const missing = found ? '' : `<option value="${escapeHtml(current)}" selected>已不可用：${escapeHtml(route.model)}</option>`;
   return `
-    <div class="site-ai-route" data-site-ai-route="${escapeHtml(key)}">
+    <div class="site-ai-route${found ? '' : ' is-stale'}" data-site-ai-route="${escapeHtml(key)}">
       <span class="site-ai-route-label">${escapeHtml(label)}</span>
-      <select data-site-ai-route-provider aria-label="${escapeHtml(label)}供应商">${options}</select>
-      <input data-site-ai-route-model type="text" maxlength="160" list="site-ai-models-${escapeHtml(providerId)}"
-        value="${escapeHtml(route ? route.model : '')}" placeholder="模型 ID" aria-label="${escapeHtml(label)}模型" />
+      <select data-site-ai-route-model aria-label="${escapeHtml(label)}使用的模型">
+        <option value="">${optional ? '跟随默认' : '未设置（使用服务器环境变量）'}</option>${missing}${groups}
+      </select>
+      ${found ? '' : '<span class="site-ai-route-warning">这个模型已停用或不在供应商的最新列表里，请更换后保存。</span>'}
     </div>`;
 }
 
+function siteAiKeyStateText(provider) {
+  if (!provider.hasKey) return '未配置 Key';
+  if (!provider.keyUsable) return 'Key 无法解密，请更换 Key';
+  const verified = provider.modelsFetchedAt ? ` · ${formatAssetTime(provider.modelsFetchedAt)} 验证通过` : '';
+  return `Key 已加密保存 ····${provider.keyHint}${verified}`;
+}
+
 function siteAiProviderItemHtml(provider) {
-  const keyState = !provider.hasKey ? '未配置 Key' : provider.keyUsable ? `Key ····${escapeHtml(provider.keyHint)}` : 'Key 无法解密，请重新填写';
+  const keyOk = provider.hasKey && provider.keyUsable;
   const protocol = provider.providerType === 'anthropic_compatible' ? 'Anthropic 兼容' : 'OpenAI 兼容';
-  const testModels = provider.models.map(model => `<option value="${escapeHtml(model)}">${escapeHtml(model)}</option>`).join('');
+  const available = provider.availableModels || [];
+  const modelCount = available.length ? `启用 ${provider.models.length} / ${available.length} 个模型` : `${provider.models.length} 个模型 · 尚未拉取模型列表`;
+  const stale = (provider.staleModels || []).length
+    ? `<p class="moderation-error">${provider.staleModels.length} 个已启用模型不在最新列表里：${escapeHtml(provider.staleModels.slice(0, 3).join('、'))}</p>`
+    : '';
+  const testModels = siteAiSelectableModels(provider).map(model => `<option value="${escapeHtml(model)}">${escapeHtml(model)}</option>`).join('');
   return `
     <article class="moderation-item site-ai-provider${provider.enabled ? '' : ' is-disabled'}" data-site-ai-provider="${escapeHtml(provider.id)}">
       <div class="moderation-item-main">
         <strong>${escapeHtml(provider.name)}</strong>
         <p>${escapeHtml(provider.id)} · ${protocol} · ${escapeHtml(provider.baseUrl)}</p>
-        <p class="${provider.hasKey && provider.keyUsable ? '' : 'moderation-error'}">${keyState} · ${provider.models.length} 个模型${provider.enabled ? '' : ' · 已停用'}</p>
+        <p class="${keyOk ? '' : 'moderation-error'}">${escapeHtml(siteAiKeyStateText(provider))} · ${modelCount}${provider.enabled ? '' : ' · 已停用'}</p>
+        ${stale}
       </div>
       <div class="moderation-actions">
-        ${provider.models.length ? `<select class="site-ai-test-model" data-site-ai-test-model aria-label="测试模型">${testModels}</select>
+        ${testModels ? `<select class="site-ai-test-model" data-site-ai-test-model aria-label="测试模型">${testModels}</select>
         <button class="ghost-btn" type="button" data-site-ai-action="test">测试连接</button>` : ''}
         <button class="ghost-btn" type="button" data-site-ai-action="edit">编辑</button>
         <button class="ghost-btn" type="button" data-site-ai-action="toggle">${provider.enabled ? '停用' : '启用'}</button>
@@ -8905,17 +8927,16 @@ function renderSiteAiAdmin() {
   )).join('');
 
   const routing = data.routing || { default: null, tasks: {} };
-  const datalists = siteAiAdminProviders().map(provider => (
-    `<datalist id="site-ai-models-${escapeHtml(provider.id)}">${provider.models.map(model => `<option value="${escapeHtml(model)}"></option>`).join('')}</datalist>`
-  )).join('');
-  $('#site-ai-routing').innerHTML = [
-    siteAiRouteRowHtml('default', '默认模型', routing.default, { optional: false }),
-    ...(data.tasks || []).map(task => siteAiRouteRowHtml(task.key, task.label, routing.tasks[task.key])),
-    datalists,
-  ].join('');
+  const hasModels = siteAiAdminProviders().some(provider => provider.enabled && siteAiSelectableModels(provider).length);
+  $('#site-ai-routing').innerHTML = hasModels || routing.default
+    ? [
+      siteAiRouteRowHtml('default', '默认模型', routing.default, { optional: false }),
+      ...(data.tasks || []).map(task => siteAiRouteRowHtml(task.key, task.label, routing.tasks[task.key])),
+    ].join('')
+    : '<div class="moderation-empty">先在上面添加供应商并启用模型，才能为任务选择模型。</div>';
   $('#site-ai-providers').innerHTML = siteAiAdminProviders().length
     ? siteAiAdminProviders().map(siteAiProviderItemHtml).join('')
-    : '<div class="moderation-empty">还没有供应商。添加一个后即可在上方设置默认模型。</div>';
+    : '<div class="moderation-empty">还没有供应商。添加并拉取模型后，就能在下面为任务选择模型。</div>';
 }
 
 async function loadSiteAiAdmin({ force = false } = {}) {
@@ -8932,9 +8953,60 @@ async function loadSiteAiAdmin({ force = false } = {}) {
   }
 }
 
+function siteAiDraftMeta(draft) {
+  if (draft.loading) return '正在连接供应商并拉取模型…';
+  if (!draft.available.length) {
+    return draft.providerId ? '还没有拉取过模型列表，请先拉取。' : '填好 Base URL 和 API Key 后，点“连接并拉取模型”。';
+  }
+  const fetched = draft.fetchedAt ? ` · ${formatAssetTime(draft.fetchedAt)}` : '';
+  return `已拉取 ${draft.available.length} 个${fetched} · 已启用 ${draft.selected.length} 个，点击切换`;
+}
+
+function renderSiteAiDraftModels() {
+  const draft = state.siteAiDraft;
+  const list = $('#site-ai-provider-models');
+  const filter = $('#site-ai-provider-model-filter');
+  if (!draft || !list || !filter) return;
+  $('#site-ai-provider-models-meta').textContent = siteAiDraftMeta(draft);
+  $('#site-ai-provider-fetch-models').disabled = Boolean(draft.loading);
+  $('#site-ai-provider-fetch-models').textContent = draft.available.length ? '重新拉取' : '连接并拉取模型';
+  filter.classList.toggle('hidden', draft.available.length < 12);
+  const keyword = filter.value.trim().toLowerCase();
+  const stale = draft.selected.filter(model => !draft.available.includes(model));
+  const models = [...stale, ...draft.available].filter(model => !keyword || model.toLowerCase().includes(keyword));
+  list.innerHTML = models.length
+    ? models.map(model => {
+      const on = draft.selected.includes(model);
+      const gone = stale.includes(model);
+      return `<button type="button" class="site-ai-model-chip${on ? ' on' : ''}${gone ? ' is-stale' : ''}" data-site-ai-model="${escapeHtml(model)}" aria-pressed="${on}"${gone ? ' title="已不在供应商的最新列表里"' : ''}>${escapeHtml(model)}${gone ? '（已下架）' : ''}</button>`;
+    }).join('')
+    : (draft.available.length ? '<span class="ai-model-empty">没有匹配的模型</span>' : '');
+}
+
+function setSiteAiKeyEditing(editing) {
+  const draft = state.siteAiDraft;
+  const saved = Boolean(draft && draft.keySaved);
+  $('#site-ai-provider-key-saved').classList.toggle('hidden', !saved || editing);
+  $('#site-ai-provider-key-field').classList.toggle('hidden', saved && !editing);
+  const input = $('#site-ai-provider-key');
+  input.type = 'password';
+  $('#site-ai-provider-key-reveal').textContent = '显示';
+  $('#site-ai-provider-key-reveal').setAttribute('aria-pressed', 'false');
+  if (!editing) input.value = '';
+  else if (saved) input.focus();
+}
+
 function openSiteAiProviderForm(provider = null) {
   const form = $('#site-ai-provider-form');
   state.siteAiEditingProviderId = provider ? provider.id : '';
+  state.siteAiDraft = {
+    providerId: provider ? provider.id : '',
+    available: provider ? [...(provider.availableModels || [])] : [],
+    selected: provider ? [...provider.models] : [],
+    fetchedAt: provider ? provider.modelsFetchedAt : null,
+    keySaved: Boolean(provider && provider.hasKey && provider.keyUsable),
+    loading: false,
+  };
   $('#site-ai-provider-form-title').textContent = provider ? `编辑 ${provider.name}` : '添加供应商';
   $('#site-ai-provider-preset').innerHTML = [
     '<option value="">自定义</option>',
@@ -8946,17 +9018,17 @@ function openSiteAiProviderForm(provider = null) {
   $('#site-ai-provider-name').value = provider ? provider.name : '';
   $('#site-ai-provider-type').value = provider ? provider.providerType : 'openai_compatible';
   $('#site-ai-provider-base-url').value = provider ? provider.baseUrl : '';
-  $('#site-ai-provider-key').value = '';
-  $('#site-ai-provider-key').required = !provider;
-  $('#site-ai-provider-key').placeholder = provider && provider.hasKey ? '留空则保留现有 Key' : 'sk-...';
-  $('#site-ai-provider-models').value = provider ? provider.models.join('\n') : '';
-  $('#site-ai-provider-fetch-models').classList.toggle('hidden', !provider);
+  $('#site-ai-provider-key-state').textContent = provider ? siteAiKeyStateText(provider) : '';
+  $('#site-ai-provider-model-filter').value = '';
+  setSiteAiKeyEditing(!state.siteAiDraft.keySaved);
+  renderSiteAiDraftModels();
   form.classList.remove('hidden');
   (provider ? $('#site-ai-provider-name') : $('#site-ai-provider-id')).focus();
 }
 
 function closeSiteAiProviderForm() {
   state.siteAiEditingProviderId = '';
+  state.siteAiDraft = null;
   $('#site-ai-provider-form').classList.add('hidden');
   $('#site-ai-provider-key').value = '';
 }
@@ -8968,18 +9040,32 @@ function applySiteAiProviderPreset(presetId) {
   $('#site-ai-provider-name').value = preset.name;
   $('#site-ai-provider-type').value = preset.providerType || 'openai_compatible';
   $('#site-ai-provider-base-url').value = preset.baseUrl || '';
-  $('#site-ai-provider-models').value = (preset.quickModels || []).join('\n');
+  if (state.siteAiDraft) state.siteAiDraft.preferredModel = preset.defaultModel || '';
+}
+
+function siteAiProviderConnection() {
+  return {
+    name: $('#site-ai-provider-name').value.trim(),
+    providerType: $('#site-ai-provider-type').value,
+    baseUrl: $('#site-ai-provider-base-url').value.trim(),
+    apiKey: $('#site-ai-provider-key').value.trim(),
+  };
+}
+
+function siteAiConnectionChanged(provider, connection) {
+  return Boolean(connection.apiKey)
+    || connection.baseUrl.replace(/\/$/, '') !== provider.baseUrl
+    || connection.providerType !== provider.providerType;
 }
 
 async function saveSiteAiProvider() {
   const editingId = state.siteAiEditingProviderId;
-  const body = {
-    name: $('#site-ai-provider-name').value.trim(),
-    providerType: $('#site-ai-provider-type').value,
-    baseUrl: $('#site-ai-provider-base-url').value.trim(),
-    models: $('#site-ai-provider-models').value.split('\n').map(model => model.trim()).filter(Boolean),
-  };
-  const apiKey = $('#site-ai-provider-key').value.trim();
+  const draft = state.siteAiDraft;
+  if (!draft) return;
+  if (!draft.available.length) return toast('请先连接并拉取模型');
+  if (!draft.selected.length) return toast('请至少启用一个模型');
+  const { apiKey, ...connection } = siteAiProviderConnection();
+  const body = { ...connection, models: draft.selected };
   if (apiKey) body.apiKey = apiKey;
   if (!editingId) body.id = $('#site-ai-provider-id').value.trim().toLowerCase();
   try {
@@ -8997,20 +9083,49 @@ async function saveSiteAiProvider() {
 }
 
 async function fetchSiteAiProviderModels() {
-  const id = state.siteAiEditingProviderId;
-  if (!id) return;
-  const button = $('#site-ai-provider-fetch-models');
-  button.disabled = true;
+  const draft = state.siteAiDraft;
+  if (!draft || draft.loading) return;
+  const connection = siteAiProviderConnection();
+  const provider = siteAiAdminProviders().find(candidate => candidate.id === draft.providerId);
+  if (!connection.baseUrl) return toast('请先填写 Base URL');
+  if (!connection.apiKey && !draft.keySaved) return toast('请先填写 API Key');
+  draft.loading = true;
+  renderSiteAiDraftModels();
   try {
-    const data = await api(`/api/admin/ai/providers/${encodeURIComponent(id)}/models`, { method: 'POST' });
-    if (!data.models || !data.models.length) return toast('供应商没有返回模型列表');
-    $('#site-ai-provider-models').value = data.models.join('\n');
-    toast(`已拉取 ${data.models.length} 个模型，保存后生效`);
+    let models;
+    if (provider && !siteAiConnectionChanged(provider, connection)) {
+      const data = await api(`/api/admin/ai/providers/${encodeURIComponent(provider.id)}/models`, { method: 'POST' });
+      models = data.models || [];
+      draft.fetchedAt = data.provider ? data.provider.modelsFetchedAt : Date.now();
+      applySiteAiAdminState(data);
+    } else {
+      const data = await api('/api/admin/ai/providers/models-preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...connection, providerId: draft.providerId || undefined }),
+      });
+      models = data.models || [];
+      draft.fetchedAt = Date.now();
+    }
+    draft.available = models;
+    const kept = draft.selected.filter(model => models.includes(model) || (provider && provider.models.includes(model)));
+    draft.selected = kept.length || !models.includes(draft.preferredModel) ? kept : [draft.preferredModel];
+    toast(`已拉取 ${models.length} 个模型，点击启用要用的模型后保存`);
   } catch (err) {
     toast('拉取模型失败: ' + err.message, 5000);
   } finally {
-    button.disabled = false;
+    draft.loading = false;
+    renderSiteAiDraftModels();
   }
+}
+
+function toggleSiteAiDraftModel(model) {
+  const draft = state.siteAiDraft;
+  if (!draft) return;
+  draft.selected = draft.selected.includes(model)
+    ? draft.selected.filter(item => item !== model)
+    : [...draft.selected, model];
+  renderSiteAiDraftModels();
 }
 
 async function handleSiteAiProviderAction(button) {
@@ -9051,9 +9166,7 @@ async function handleSiteAiProviderAction(button) {
 async function saveSiteAiRouting() {
   const routes = {};
   $$('#site-ai-routing [data-site-ai-route]').forEach(row => {
-    const providerId = row.querySelector('[data-site-ai-route-provider]').value;
-    const model = row.querySelector('[data-site-ai-route-model]').value.trim();
-    routes[row.dataset.siteAiRoute] = providerId ? { providerId, model } : null;
+    routes[row.dataset.siteAiRoute] = parseSiteAiRouteValue(row.querySelector('[data-site-ai-route-model]').value);
   });
   const { default: fallback, ...tasks } = routes;
   try {
@@ -9062,7 +9175,7 @@ async function saveSiteAiRouting() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ default: fallback, tasks }),
     }));
-    toast('模型路由已保存');
+    toast('任务模型已保存');
   } catch (err) {
     toast('保存失败: ' + err.message, 5000);
   }
@@ -11689,48 +11802,18 @@ function renderTemplateList() {
   el.innerHTML = parts.join('');
 }
 
-function quickModelsForProfile(profile) {
-  const preset = AI_PROVIDER_MAP[profile.provider];
-  const models = preset && Array.isArray(preset.quickModels) ? preset.quickModels : [];
-  return [...new Set([profile.model, ...models].filter(Boolean))];
-}
-
-const QUICK_MODEL_LIMIT = 18;
-const FETCHED_MODEL_RENDER_LIMIT = 60;
-
-function modelChipHtml(model, current) {
-  return `<button type="button" class="ai-model-chip${model === current ? ' active' : ''}" data-model="${escapeHtml(model)}">${escapeHtml(model)}</button>`;
-}
-
-function renderQuickModels(models) {
-  const el = $('#ai-quick-models');
-  if (!el) return;
-  const current = ($('#ai-model').value || '').trim();
-  el.classList.remove('scrollable');
-  el.innerHTML = models.slice(0, QUICK_MODEL_LIMIT).map(model => modelChipHtml(model, current)).join('');
-}
-
-function renderFetchedModels() {
-  const el = $('#ai-quick-models');
-  const models = state.aiFetchedModels || [];
-  if (!el || !models.length) return;
-  const current = ($('#ai-model').value || '').trim();
+function renderAiModelOptions(selected = $('#ai-model').value) {
+  const select = $('#ai-model');
+  if (!select) return;
+  const fetched = state.aiFetchedModels || [];
   const keyword = ($('#ai-model-filter').value || '').trim().toLowerCase();
+  const models = fetched.length ? fetched : [state.aiSavedModel].filter(Boolean);
   const matched = keyword ? models.filter(model => model.toLowerCase().includes(keyword)) : models;
-  el.classList.add('scrollable');
-  el.innerHTML = matched.length
-    ? matched.slice(0, FETCHED_MODEL_RENDER_LIMIT).map(model => modelChipHtml(model, current)).join('')
-    : '<span class="ai-model-empty">没有匹配的模型</span>';
-  $('#ai-config-note').textContent = keyword
-    ? `已获取 ${models.length} 个模型，匹配 ${matched.length} 个，点击可填入。`
-    : `已获取 ${models.length} 个模型，可输入关键词筛选后点击填入。`;
-}
-
-function syncQuickModelChips() {
-  const current = ($('#ai-model').value || '').trim();
-  document.querySelectorAll('#ai-quick-models .ai-model-chip').forEach(chip => {
-    chip.classList.toggle('active', (chip.dataset.model || chip.textContent.trim()) === current);
-  });
+  const visible = selected && models.includes(selected) && !matched.includes(selected) ? [selected, ...matched] : matched;
+  select.innerHTML = visible.length
+    ? visible.map(model => `<option value="${escapeHtml(model)}">${escapeHtml(model)}</option>`).join('')
+    : `<option value="">${models.length ? '没有匹配的模型' : '先点“获取模型”'}</option>`;
+  select.value = visible.includes(selected) ? selected : (visible[0] || '');
 }
 
 function fillAiProfileForm(profile) {
@@ -11742,7 +11825,6 @@ function fillAiProfileForm(profile) {
   $('#ai-api-key-url').value = profile.apiKeyUrl || '';
   $('#ai-api-key').value = profile.apiKey || '';
   $('#ai-base-url').value = profile.baseUrl || '';
-  $('#ai-model').value = profile.model || '';
   $('#ai-temperature').value = String(clampTemperature(profile.temperature));
   $('#ai-max-tokens').value = String(clampMaxTokens(profile.maxTokens));
   $('#ai-default-profile').checked = Boolean(profile.isDefault);
@@ -11753,16 +11835,27 @@ function fillAiProfileForm(profile) {
     ? `当前 API Key：${maskApiKey(profile.apiKey)}`
     : 'API Key 只保存在当前浏览器，不写入服务器数据库。';
   state.aiFetchedModels = [];
+  state.aiSavedModel = profile.model || '';
   const modelFilter = $('#ai-model-filter');
   modelFilter.value = '';
   modelFilter.classList.add('hidden');
-  renderQuickModels(quickModelsForProfile(profile));
+  renderAiModelOptions(state.aiSavedModel);
+}
+
+function renderAiSiteStatus() {
+  const el = $('#ai-site-status');
+  if (!el) return;
+  const site = state.siteAi;
+  el.textContent = site && site.configured
+    ? `站点 AI：${site.providerTitle} · ${site.model}。登录后默认使用，不需要你自己的 Key；下面的配置只在你想改用自己的 Key 时才需要。`
+    : '站点暂未提供 AI。要使用翻译、创作草稿和对话，需要在下面填写你自己的 API Key。';
 }
 
 function renderAiSettings() {
   if (!state.aiProfiles.length) loadAiProfilesForScope();
   if (!state.editingAiProfileId) state.editingAiProfileId = currentAiProfile().id;
   renderAiStatus();
+  renderAiSiteStatus();
   renderAiProfileList();
   renderTemplateList();
   const profile = getEditingAiProfile();
@@ -11943,12 +12036,12 @@ async function fetchAiModels() {
       $('#ai-config-note').textContent = '连接成功，但接口没有返回模型列表。';
       return;
     }
-    if (!$('#ai-model').value.trim()) $('#ai-model').value = models[0];
     state.aiFetchedModels = models;
     const modelFilter = $('#ai-model-filter');
     modelFilter.value = '';
-    modelFilter.classList.remove('hidden');
-    renderFetchedModels();
+    modelFilter.classList.toggle('hidden', models.length < 12);
+    renderAiModelOptions();
+    $('#ai-config-note').textContent = `已获取 ${models.length} 个模型，从下拉框里选择要用的模型。`;
   } catch (err) {
     $('#ai-config-note').textContent = err.message;
     toast('获取模型失败: ' + err.message, 5000);
@@ -12916,14 +13009,18 @@ $('#site-ai-routing-form').onsubmit = (e) => {
   e.preventDefault();
   saveSiteAiRouting();
 };
-$('#site-ai-routing').onchange = (e) => {
-  const select = e.target.closest('[data-site-ai-route-provider]');
-  if (!select) return;
-  const input = select.closest('[data-site-ai-route]').querySelector('[data-site-ai-route-model]');
-  input.setAttribute('list', `site-ai-models-${select.value}`);
-  const provider = siteAiAdminProviders().find(candidate => candidate.id === select.value);
-  if (!select.value) input.value = '';
-  else if (provider && !provider.models.includes(input.value)) input.value = provider.models[0] || '';
+$('#site-ai-provider-models').onclick = (e) => {
+  const chip = e.target.closest('[data-site-ai-model]');
+  if (chip) toggleSiteAiDraftModel(chip.dataset.siteAiModel);
+};
+$('#site-ai-provider-model-filter').oninput = renderSiteAiDraftModels;
+$('#site-ai-provider-key-replace').onclick = () => setSiteAiKeyEditing(true);
+$('#site-ai-provider-key-reveal').onclick = () => {
+  const input = $('#site-ai-provider-key');
+  const reveal = input.type === 'password';
+  input.type = reveal ? 'text' : 'password';
+  $('#site-ai-provider-key-reveal').textContent = reveal ? '隐藏' : '显示';
+  $('#site-ai-provider-key-reveal').setAttribute('aria-pressed', String(reveal));
 };
 $('#site-ai-providers').onclick = (e) => {
   const button = e.target.closest('[data-site-ai-action]');
@@ -13079,14 +13176,7 @@ $('#ai-template-list').onclick = (e) => {
   const btn = e.target.closest('.ai-template');
   if (btn) applyAiPreset(btn.dataset.preset);
 };
-$('#ai-quick-models').onclick = (e) => {
-  const btn = e.target.closest('.ai-model-chip');
-  if (!btn) return;
-  $('#ai-model').value = btn.dataset.model || btn.textContent.trim();
-  syncQuickModelChips();
-};
-$('#ai-model').oninput = syncQuickModelChips;
-$('#ai-model-filter').oninput = renderFetchedModels;
+$('#ai-model-filter').oninput = () => renderAiModelOptions();
 $('#ai-max-tokens').oninput = (e) => { e.target.value = e.target.value.replace(/[^\d]/g, ''); };
 $('#ai-fetch-models').onclick = fetchAiModels;
 $('#ai-test').onclick = testAiConnection;
