@@ -33,6 +33,7 @@ const ICONS = [
   ['highlighter', 'Highlighter'],
   ['history', 'History'],
   ['languages', 'Languages'],
+  ['layout-dashboard', 'LayoutDashboard'],
   ['link', 'Link'],
   ['loader-circle', 'LoaderCircle'],
   ['log-in', 'LogIn'],

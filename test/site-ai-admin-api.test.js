@@ -285,3 +285,32 @@ test('provider models are fetched by the server and only fetched models can be e
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('the admin overview aggregates counts without exposing keys and is administrator-only', { timeout: 30000 }, async () => {
+  const dataDir = createTempDataDir('site-ai-admin-overview-');
+  let server = null;
+  try {
+    server = await startServer(dataDir, { VERSIONED_TRANSLATION_MODE: 'all', ONEPAGE_MODE: 'admin' });
+    const anonymous = await jsonRequest(server.baseUrl, '/api/admin/overview');
+    assert.equal(anonymous.response.status, 401);
+    const cookie = await adminCookie(server.baseUrl);
+    await jsonRequest(server.baseUrl, '/api/admin/ai/providers', {
+      method: 'POST', cookie,
+      body: { id: 'mock', name: 'Mock', baseUrl: 'https://mock-ai.example/v1', apiKey: SITE_KEY, models: ['mock-model-a'] },
+    });
+    const overview = await jsonRequest(server.baseUrl, '/api/admin/overview', { cookie });
+    assert.equal(overview.response.status, 200, JSON.stringify(overview.body));
+    assert.equal(overview.body.moderation.pending, 0);
+    assert.equal(typeof overview.body.sources.enabled, 'number');
+    assert.ok(Array.isArray(overview.body.sources.failingNames));
+    assert.deepEqual(overview.body.users, { total: 1, active: 1, disabled: 0, admins: 1 });
+    assert.equal(overview.body.siteAi.secretsKeyConfigured, true);
+    assert.deepEqual(overview.body.siteAi.staleModels, []);
+    assert.equal(overview.body.translation.mode, 'all');
+    assert.equal(overview.body.onepage.mode, 'admin');
+    assert.equal(JSON.stringify(overview.body).includes(SITE_KEY), false);
+  } finally {
+    await stopServer(server);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
