@@ -1,3 +1,4 @@
+require('./provider-dns-preload');
 const fs = require('fs');
 
 const realFetch = globalThis.fetch;

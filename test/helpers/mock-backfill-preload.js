@@ -1,3 +1,4 @@
+require('./provider-dns-preload');
 const dns = require('dns').promises;
 const fs = require('fs');
 

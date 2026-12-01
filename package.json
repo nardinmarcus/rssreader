@@ -20,7 +20,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node --test test/*.test.js",
+    "test": "node --require ./test/helpers/provider-dns-preload.js --test test/*.test.js",
     "icons:generate": "node scripts/generate-lucide-icons.js",
     "refresh:worker": "node scripts/refresh-worker.js --kind=refresh",
     "verify:periodicals-shadow": "node scripts/verify-periodicals-shadow.js",

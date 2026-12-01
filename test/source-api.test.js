@@ -2371,6 +2371,7 @@ test('off mode preserves legacy translation status, content, asset URLs, and BYO
   });
   fs.writeFileSync(preloadPath, [
     "const fs = require('fs');",
+    `require(${JSON.stringify(path.join(__dirname, 'helpers', 'provider-dns-preload.js'))});`,
     'const realFetch = globalThis.fetch;',
     'globalThis.fetch = async (input, init) => {',
     "  const url = String(input && input.url ? input.url : input);",
