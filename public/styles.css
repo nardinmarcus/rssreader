@@ -9789,13 +9789,6 @@ body[data-periodicals-mode="off"] .periodicals-open {
   background: color-mix(in srgb, var(--surface) 78%, var(--bg-0));
   flex: 0 1 auto;
 }
-.dashboard-tab-label {
-  padding: 0 5px;
-  color: var(--text-2);
-  font-size: 11px;
-  font-weight: 780;
-  letter-spacing: 0.04em;
-}
 .dashboard-tab {
   flex: 0 1 auto;
   min-height: 34px;
@@ -10264,7 +10257,6 @@ body[data-periodicals-mode="off"] .periodicals-open {
 
 @media (max-width: 760px) {
   .dashboard-tab-group { align-items: center; }
-  .dashboard-tab-label { width: auto; padding-inline: 2px; }
   .workspace-section-head,
   .custom-source-form-actions { align-items: flex-start; flex-direction: column; }
   .workspace-password-form,
@@ -11708,4 +11700,107 @@ body[data-periodicals-mode="off"] .periodicals-open {
   #app.reading #reader-toc {
     margin-bottom: var(--space-3);
   }
+}
+
+/* ============ Admin console (/admin) ============
+ * Surface-only exceptions to DESIGN.md, approved in design-packs/2026-11-30-admin-console (direction A):
+ * Namoo green accent, 12px cards with a soft shadow, tightened headline tracking, restrained entrance motion.
+ */
+.dashboard-page.is-admin-console {
+  --accent: #214a37;
+  --accent-soft: rgba(33, 74, 55, 0.09);
+  --brand-logo-fg: #ffffff;
+  --admin-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+[data-theme="dark"] .dashboard-page.is-admin-console {
+  --accent: #5fbf8f;
+  --accent-soft: rgba(95, 191, 143, 0.14);
+  --brand-logo-fg: #06130d;
+}
+.dashboard-eyebrow {
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.3px;
+}
+.is-admin-console .workspace-page-head { align-items: flex-end; }
+.is-admin-console .workspace-page-head h1 {
+  margin-top: 2px;
+  font-size: 30px;
+  font-weight: 680;
+  line-height: 1.1;
+  letter-spacing: -0.8px;
+}
+.is-admin-console .dashboard-tabs { padding-bottom: 16px; }
+.admin-tab-group {
+  gap: 4px;
+  padding: 4px;
+  border-color: transparent;
+  border-radius: 10px;
+  background: var(--bg-2);
+}
+.admin-tab-group .dashboard-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 7px;
+  color: var(--text-1);
+  font-weight: 620;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.admin-tab-group .dashboard-tab .app-icon { width: 15px; height: 15px; }
+.admin-tab-group .dashboard-tab.active {
+  border-color: var(--border-subtle);
+  background: var(--surface);
+  color: var(--text-0);
+  box-shadow: 0 1px 2px var(--shadow-soft);
+}
+.dashboard-tab-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--brand-logo-fg);
+  font-size: 11px;
+  font-weight: 760;
+  line-height: 1;
+}
+.dashboard-tab-badge.is-warning {
+  background: color-mix(in srgb, var(--semantic-amber) 14%, transparent);
+  color: var(--semantic-amber);
+}
+.is-admin-console .workspace-admin-card,
+.is-admin-console .user-management-summary > div {
+  border-color: var(--border);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px var(--shadow);
+}
+.is-admin-console .ghost-btn { transition: transform 0.15s var(--admin-ease), box-shadow 0.15s ease, background-color 0.15s ease; }
+.is-admin-console .ghost-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 10px -4px var(--shadow-soft); }
+.admin-panel-toolbar p { color: var(--text-2); font-size: 12.5px; line-height: 1.55; }
+.is-admin-console .site-ai-status { margin-top: 0; }
+@keyframes admin-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.is-admin-console .dashboard-panel:not(.hidden) > * { animation: admin-rise 0.42s var(--admin-ease) both; }
+.is-admin-console .dashboard-panel:not(.hidden) > *:nth-child(2) { animation-delay: 0.05s; }
+.is-admin-console .dashboard-panel:not(.hidden) > *:nth-child(3) { animation-delay: 0.1s; }
+.is-admin-console .dashboard-panel:not(.hidden) > *:nth-child(n + 4) { animation-delay: 0.15s; }
+@media (prefers-reduced-motion: reduce) {
+  .is-admin-console .dashboard-panel:not(.hidden) > * { animation: none; }
+  .is-admin-console .ghost-btn:hover:not(:disabled) { transform: none; }
+}
+@media (max-width: 760px) {
+  .is-admin-console .workspace-page-head { align-items: flex-start; }
+  .is-admin-console .workspace-page-head h1 { font-size: 26px; }
+  .admin-tab-group { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .admin-tab-group .dashboard-tab { flex: none; min-height: 44px; }
+  .is-admin-console .my-assets-header-actions .ghost-btn,
+  .is-admin-console .my-assets-header-actions .icon-btn { min-height: 44px; min-width: 44px; }
 }

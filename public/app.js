@@ -38,7 +38,14 @@ const READER_OPEN_TABS = ['original', 'rewrite'];
 const ASSET_FILTER_TYPES = ['translation', 'rewrite', 'onepage', 'annotations', 'comments', 'chat'];
 const PROFILE_TAB_TYPES = [...ASSET_FILTER_TYPES, 'likes'];
 const DASHBOARD_TABS = ['profile', 'reading', 'contributions', 'security', 'users', 'moderation', 'sources', 'site-ai'];
-const ADMIN_DASHBOARD_TABS = ['users', 'sources', 'moderation', 'site-ai'];
+const ADMIN_DASHBOARD_TABS = ['moderation', 'sources', 'users', 'site-ai'];
+const DEFAULT_ADMIN_TAB = 'moderation';
+const ADMIN_SECTIONS = {
+  moderation: { title: '审核', subtitle: '投稿在批准前不会访问目标地址；账号治理在“用户”里。' },
+  sources: { title: '订阅源', subtitle: '内置源可调整启用、优先级和排序；自定义源可新增、编辑和归档。' },
+  users: { title: '用户', subtitle: '查看注册账号、登录状态和投稿影响，并执行可审计的账号治理。' },
+  'site-ai': { title: '站点 AI', subtitle: '由站点付费，对所有读者生效。读者自带的 Key 在各自的“我的 AI”里，不受这里影响。' },
+};
 const ASSET_FOCUS_LABELS = { translation: '中文翻译', rewrite: '创作草稿', onepage: 'Onepage', annotations: '划线点评', comments: '人工点评', chat: '文章对话' };
 const ANNOTATION_SURFACE_LABELS = { original: '原文', rewrite: '创作草稿', translation: '中文翻译' };
 const ANNOTATION_SURFACES = Object.keys(ANNOTATION_SURFACE_LABELS);
@@ -1034,9 +1041,9 @@ function routeStateFromUrl(url = window.location.href) {
           : null;
   return {
     entryId: articleRoute && articleRoute.id ? articleRoute.id : String(params.get('entry') || '').trim(),
-    dashboard: dashboardPath,
-    admin: adminPath,
-    dashboardTab: adminPath ? 'users' : (dashboardPath ? normalizeDashboardTab(params.get('tab')) : 'profile'),
+    dashboard: dashboardPath && !ADMIN_DASHBOARD_TABS.includes(normalizeDashboardTab(params.get('tab'))),
+    admin: adminPath || (dashboardPath && ADMIN_DASHBOARD_TABS.includes(normalizeDashboardTab(params.get('tab')))),
+    dashboardTab: adminPath ? normalizeAdminTab(params.get('tab')) : (dashboardPath ? normalizeDashboardTab(params.get('tab')) : 'profile'),
     userManagement: userManagementRouteFromParams(params),
     contributorId: contributorMatch ? decodeURIComponent(contributorMatch[1]).trim() : '',
     contributorAssetType: contributorMatch ? normalizeUserAssetTab(params.get('type')) : 'translation',
@@ -1332,11 +1339,12 @@ function contributorFeedUrlFor(contributorId) {
 
 function dashboardUrlFor(tab = state.dashboardTab) {
   const url = new URL(window.location.href);
-  url.pathname = '/me';
+  const nextTab = normalizeDashboardTab(tab);
+  const admin = ADMIN_DASHBOARD_TABS.includes(nextTab);
+  url.pathname = admin ? '/admin' : '/me';
   url.search = '';
   url.hash = '';
-  const nextTab = normalizeDashboardTab(tab);
-  if (nextTab !== 'profile') url.searchParams.set('tab', nextTab);
+  if (nextTab !== (admin ? DEFAULT_ADMIN_TAB : 'profile')) url.searchParams.set('tab', nextTab);
   if (nextTab === 'users') {
     const directory = state.userManagement;
     if (directory.q) url.searchParams.set('q', directory.q);
@@ -1350,7 +1358,7 @@ function dashboardUrlFor(tab = state.dashboardTab) {
 }
 
 function adminUrlFor() {
-  return dashboardUrlFor('users');
+  return dashboardUrlFor(DEFAULT_ADMIN_TAB);
 }
 
 function getWorkspaceNavigation() {
@@ -1360,7 +1368,11 @@ function getWorkspaceNavigation() {
       requestLogin: () => openAuth('login'),
       hasEntry: () => Boolean(state.activeEntry),
       onViewChange: view => { state.workspacePage = ['dashboard', 'contributor'].includes(view) ? view : ''; },
-      readRoute: url => { const route = routeStateFromUrl(url); return { ...route, listView: route.view }; },
+      readRoute: url => {
+        const route = routeStateFromUrl(url);
+        // `tab` on a dashboard URL names a dashboard panel, not a reader tab.
+        return { ...route, listView: route.view, ...(route.dashboard || route.admin ? { tab: route.dashboardTab } : {}) };
+      },
       prepareRestore: prepareWorkspaceRestore,
       openReading: (target, owner) => {
         const options = { ...target, navigation: owner };
@@ -1372,8 +1384,8 @@ function getWorkspaceNavigation() {
         return true;
       },
       openDashboard: (target, owner) => target.admin
-        ? loadAdminPage({ ...target, navigation: owner })
-        : loadMyComments({ ...target, tab: target.tab || target.dashboardTab, navigation: owner }),
+        ? loadAdminPage({ ...target, tab: target.tab || target.dashboardTab, navigation: owner })
+        : loadMyComments({ ...target, tab: personalDashboardTab(target.tab || target.dashboardTab), navigation: owner }),
       openContributor: (target, owner) => loadContributor(target.contributorId, {
         ...target, sort: target.sort || target.contributorAssetSort,
         tab: target.tab || target.contributorAssetType, navigation: owner,
@@ -3058,6 +3070,29 @@ function normalizeDashboardTab(tab = '') {
   return DASHBOARD_TABS.includes(normalized) ? normalized : 'profile';
 }
 
+function isAdminDashboardTab(tab) {
+  return ADMIN_DASHBOARD_TABS.includes(tab);
+}
+
+function dashboardTitleFor(tab) {
+  return isAdminDashboardTab(tab) ? `${ADMIN_SECTIONS[tab].title} · 管理后台 · Namoo Reader` : '我的空间 · Namoo Reader';
+}
+
+function dashboardPathMatches(tab) {
+  return window.location.pathname.replace(/\/$/, '') === (isAdminDashboardTab(tab) ? '/admin' : '/me')
+    || (!isAdminDashboardTab(tab) && /^\/dashboard\/?$/.test(window.location.pathname));
+}
+
+function personalDashboardTab(tab = '') {
+  const normalized = normalizeDashboardTab(tab || state.dashboardTab);
+  return ADMIN_DASHBOARD_TABS.includes(normalized) ? 'profile' : normalized;
+}
+
+function normalizeAdminTab(tab = '') {
+  const normalized = normalizeDashboardTab(tab);
+  return ADMIN_DASHBOARD_TABS.includes(normalized) ? normalized : DEFAULT_ADMIN_TAB;
+}
+
 function userManagementRouteFromParams(params) {
   const status = ['all', 'active', 'disabled'].includes(params.get('status')) ? params.get('status') : 'all';
   const role = ['all', 'user', 'admin'].includes(params.get('role')) ? params.get('role') : 'all';
@@ -4708,7 +4743,7 @@ async function submitAuth() {
     renderAgent();
     renderAiSettings();
     const route = routeStateFromUrl();
-    if (route.dashboard) await openMyCommentsModal({ push: false, tab: route.dashboardTab });
+    if (route.dashboard || route.admin) await openMyCommentsModal({ push: false, tab: route.dashboardTab, admin: route.admin });
     if (state.pendingSubmitLink && state.pendingSubmitLink.url) {
       const pending = state.pendingSubmitLink;
       state.pendingSubmitLink = null;
@@ -8123,8 +8158,9 @@ function renderMyAssetTabs() {
 }
 
 function renderMyPublicProfileActions() {
-  const url = myPublicProfileUrl();
-  const rssUrl = myPublicRssUrl();
+  const adminConsole = ADMIN_DASHBOARD_TABS.includes(state.dashboardTab);
+  const url = adminConsole ? '' : myPublicProfileUrl();
+  const rssUrl = adminConsole ? '' : myPublicRssUrl();
   const link = $('#my-public-profile-link');
   const rss = $('#my-public-rss-link');
   if (link) {
@@ -8177,6 +8213,7 @@ function moderationRequestItemHtml(request, errorMessage = '') {
 }
 
 function renderModeration() {
+  renderAdminTabBadges();
   const pendingList = $('#moderation-pending-list');
   if (!pendingList) return;
   $('#moderation-pending-count').textContent = String(state.moderationRequests.length);
@@ -9187,7 +9224,18 @@ function renderDashboardTabs() {
     ? 'profile'
     : requestedTab;
   state.dashboardTab = tab;
-  $('#dashboard-admin-tab-group')?.classList.toggle('hidden', !isAdmin());
+  const adminConsole = ADMIN_DASHBOARD_TABS.includes(tab);
+  $('#my-dashboard-page')?.classList.toggle('is-admin-console', adminConsole);
+  $('#dashboard-personal-tab-group')?.classList.toggle('hidden', adminConsole);
+  $('#dashboard-admin-tab-group')?.classList.toggle('hidden', !adminConsole);
+  $('#dashboard-eyebrow')?.classList.toggle('hidden', !adminConsole);
+  const title = $('#dashboard-title');
+  if (title) title.textContent = adminConsole ? ADMIN_SECTIONS[tab].title : '我的空间';
+  const subtitle = $('#dashboard-subtitle');
+  if (subtitle) subtitle.textContent = adminConsole ? ADMIN_SECTIONS[tab].subtitle : '管理个人资料、我的 AI、贡献和账户安全。';
+  $('#dashboard-admin-link')?.classList.toggle('hidden', adminConsole || !isAdmin());
+  $('#dashboard-personal-link')?.classList.toggle('hidden', !adminConsole);
+  $('#dashboard-admin-refresh')?.classList.toggle('hidden', !adminConsole);
   $$('#my-dashboard-page [data-dashboard-tab]').forEach(btn => {
     const active = btn.dataset.dashboardTab === tab;
     btn.classList.toggle('active', active);
@@ -9206,7 +9254,7 @@ function renderDashboardTabs() {
     renderAiSettings();
   }
   if (tab === 'users' && isAdmin()) loadUserManagement();
-  if (tab === 'moderation' && isAdmin()) loadModeration();
+  if (adminConsole && isAdmin()) loadModeration();
   if (tab === 'site-ai' && isAdmin()) loadSiteAiAdmin();
   if (tab === 'sources' && isAdmin()) {
     renderManage('#workspace-manage-list', '#workspace-source-status');
@@ -9219,6 +9267,33 @@ function renderDashboardTabs() {
       .catch(() => null);
   }
   renderMyPublicProfileActions();
+  renderAdminTabBadges();
+}
+
+function renderAdminTabBadges() {
+  const badges = {
+    moderation: state.moderationLoaded ? (state.moderationRequests || []).length : 0,
+    sources: isAdmin() && state.sources.length ? manageStatusLine().errors : 0,
+  };
+  $$('#dashboard-admin-tab-group [data-dashboard-badge]').forEach(badge => {
+    const count = badges[badge.dataset.dashboardBadge] || 0;
+    badge.textContent = count > 99 ? '99+' : String(count);
+    badge.classList.toggle('hidden', !count);
+    badge.setAttribute('aria-label', badge.dataset.dashboardBadge === 'sources' ? `${count} 个订阅源抓取失败` : `${count} 条待审`);
+  });
+}
+
+function refreshAdminSection(tab = state.dashboardTab) {
+  if (tab === 'moderation') return loadModeration({ force: true });
+  if (tab === 'users') return loadUserManagement({ force: true });
+  if (tab === 'site-ai') return loadSiteAiAdmin({ force: true });
+  if (tab === 'sources') {
+    return loadSources().then(() => {
+      renderManage('#workspace-manage-list', '#workspace-source-status');
+      renderAdminTabBadges();
+    }).catch(err => toast('订阅源读取失败: ' + err.message, 5000));
+  }
+  return null;
 }
 
 function setDashboardTab(tab = 'profile', { push = false, persist = true } = {}) {
@@ -9228,6 +9303,7 @@ function setDashboardTab(tab = 'profile', { push = false, persist = true } = {})
   renderDashboardTabs();
   if (push && state.workspacePage === 'dashboard') {
     history.pushState({ dashboard: true, tab: state.dashboardTab }, '', dashboardUrlFor(state.dashboardTab));
+    if (isAdminDashboardTab(state.dashboardTab)) document.title = dashboardTitleFor(state.dashboardTab);
   }
 }
 
@@ -9455,11 +9531,12 @@ async function loadMyComments({ push = true, tab = state.dashboardTab, navigatio
   const owner = navigation;
   if (!owner || !owner.isCurrent()) return false;
   setDashboardTab(tab, { persist: true, push: false });
-  document.title = '我的空间 · Namoo Reader';
+  document.title = dashboardTitleFor(state.dashboardTab);
   if (push) owner.push({ dashboard: true, tab: state.dashboardTab }, dashboardUrlFor(state.dashboardTab));
-  else if (requestedTab !== state.dashboardTab && /^\/(?:me|dashboard)\/?$/.test(window.location.pathname)) {
+  else if (requestedTab !== state.dashboardTab || !dashboardPathMatches(state.dashboardTab)) {
     owner.replace({ dashboard: true, tab: state.dashboardTab }, dashboardUrlFor(state.dashboardTab));
   }
+  if (isAdminDashboardTab(state.dashboardTab)) return true;
   renderProfileEditor();
   loadNotifications();
   renderMyAssetTabs();
@@ -9491,7 +9568,7 @@ async function loadMyComments({ push = true, tab = state.dashboardTab, navigatio
 
 function closeMyCommentsModal({ clearUrl = true } = {}) {
   const resumed = getWorkspaceNavigation().go({ view: 'reading', resume: true });
-  if (clearUrl && /^\/(?:me|dashboard)\/?$/.test(window.location.pathname)) {
+  if (clearUrl && /^\/(?:me|dashboard|admin)\/?$/.test(window.location.pathname)) {
     const url = state.activeEntry ? readerUrlFor(state.activeEntry, state.readerTab, state.readerFocus) : listUrlFor();
     history.pushState({}, '', url);
     document.title = state.activeEntry ? readerRouteTitle(state.activeEntry, state.readerFocus) : listRouteTitle();
@@ -11160,6 +11237,7 @@ function autoRewriteStatusParts() {
 }
 
 function renderManageStatus(target = '#workspace-source-status') {
+  renderAdminTabBadges();
   const el = $(target);
   if (!el) return;
   const actionId = 'workspace-sources-auto-rewrite';
@@ -11657,7 +11735,7 @@ function openAdminPage(options = {}) {
   return getWorkspaceNavigation().go({ ...options, view: 'dashboard', admin: true });
 }
 
-async function loadAdminPage({ push = true, navigation } = {}) {
+async function loadAdminPage({ push = true, navigation, tab = DEFAULT_ADMIN_TAB } = {}) {
   if (!isAdmin()) {
     if (!state.me) openAuth('login');
     else {
@@ -11668,11 +11746,7 @@ async function loadAdminPage({ push = true, navigation } = {}) {
     }
     return false;
   }
-  const opened = await loadMyComments({ navigation, push, tab: 'users' });
-  if (opened && navigation.isCurrent() && !push && window.location.pathname === '/admin') {
-    navigation.replace({ dashboard: true, tab: 'users' }, dashboardUrlFor('users'));
-  }
-  return opened;
+  return loadMyComments({ navigation, push, tab: normalizeAdminTab(tab) });
 }
 
 function closeAdminPage() {
@@ -12995,8 +13069,9 @@ $$('#my-dashboard-page [data-my-asset-sort]').forEach(btn => {
 $$('#my-dashboard-page [data-dashboard-tab]').forEach(btn => {
   btn.onclick = () => setDashboardTab(btn.dataset.dashboardTab, { push: true });
 });
-$('#moderation-refresh').onclick = () => loadModeration({ force: true });
-$('#site-ai-refresh').onclick = () => loadSiteAiAdmin({ force: true });
+$('#dashboard-admin-refresh').onclick = () => refreshAdminSection();
+$('#dashboard-admin-link').onclick = () => openAdminPage();
+$('#dashboard-personal-link').onclick = () => openMyCommentsModal({ tab: 'profile' });
 $('#site-ai-provider-new').onclick = () => openSiteAiProviderForm();
 $('#site-ai-provider-cancel').onclick = closeSiteAiProviderForm;
 $('#site-ai-provider-fetch-models').onclick = fetchSiteAiProviderModels;
@@ -13041,7 +13116,6 @@ $('#dashboard-moderation-panel').onclick = (e) => {
   const button = e.target.closest('[data-moderation-action]');
   if (button) handleModerationAction(button);
 };
-$('#user-management-refresh').onclick = () => loadUserManagement({ force: true });
 $('#user-management-search').oninput = e => scheduleUserManagementSearch(e.target.value);
 for (const [selector, field] of [
   ['#user-management-status', 'status'],

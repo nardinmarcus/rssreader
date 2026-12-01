@@ -205,7 +205,7 @@ test('My Space is the sole account workspace and subscription management is not 
   const app = fs.readFileSync(path.join(projectDir, 'public', 'app.js'), 'utf8');
   const styles = fs.readFileSync(path.join(projectDir, 'public', 'styles.css'), 'utf8');
 
-  assert.match(html, /<h1>我的空间<\/h1>/);
+  assert.match(html, /<h1 id="dashboard-title">我的空间<\/h1>/);
   assert.match(html, /data-dashboard-tab="security"/);
   assert.match(html, /data-dashboard-tab="sources"/);
   assert.doesNotMatch(html, /data-dashboard-tab="operations"|dashboard-operations-panel|workspace-refresh-btn/);
@@ -232,13 +232,13 @@ test('My Space separates user management from pending-content moderation', () =>
     html.indexOf('id="contributor-page"'),
   );
 
-  assert.match(adminTabs, /data-dashboard-tab="users"[\s\S]*data-dashboard-tab="moderation"[\s\S]*data-dashboard-tab="sources"/);
+  assert.match(adminTabs, /data-dashboard-tab="moderation"[\s\S]*data-dashboard-tab="sources"[\s\S]*data-dashboard-tab="users"[\s\S]*data-dashboard-tab="site-ai"/);
   assert.match(html, /id="dashboard-users-panel"/);
   assert.match(html, /id="user-management-list"/);
   assert.match(html, /id="user-management-detail"/);
   assert.doesNotMatch(moderationPanel, /投稿账号|moderation-user-list|moderation-user-detail/);
   assert.match(app, /DASHBOARD_TABS = \[[^\]]*'users'/);
-  assert.match(app, /function adminUrlFor\(\)[\s\S]{0,120}dashboardUrlFor\('users'/);
+  assert.match(app, /function adminUrlFor\(\)[\s\S]{0,120}dashboardUrlFor\(DEFAULT_ADMIN_TAB\)/);
   assert.doesNotMatch(app, /api\/admin\/users\?limit=500/);
 });
 

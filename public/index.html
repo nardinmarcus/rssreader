@@ -31,7 +31,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=4260691ce90f" />
+  <link rel="stylesheet" href="/styles.css?v=d7bf2f083ab8" />
   <!-- social-meta:start -->
   <meta name="description" content="围绕 RSS 文章沉淀中文翻译、Namoo 创作草稿、人工点评和文章对话的公开阅读站。" />
   <link rel="canonical" href="https://rss.namooca.com/" />
@@ -386,29 +386,31 @@
       <section id="my-dashboard-page" class="workspace-page dashboard-page hidden">
         <header class="workspace-page-head">
           <div>
-            <h1>我的空间</h1>
-            <p>管理个人资料、阅读偏好、贡献和账户安全；管理员可在此管理站点。</p>
+            <div id="dashboard-eyebrow" class="dashboard-eyebrow hidden">管理后台</div>
+            <h1 id="dashboard-title">我的空间</h1>
+            <p id="dashboard-subtitle">管理个人资料、我的 AI、贡献和账户安全。</p>
           </div>
           <div class="my-assets-header-actions">
             <a id="my-public-profile-link" class="ghost-btn my-public-profile-link hidden" href="#" target="_blank" rel="noopener">公开页</a>
             <a id="my-public-rss-link" class="ghost-btn my-public-rss-link hidden" href="#" target="_blank" rel="noopener">RSS</a>
+            <button id="dashboard-admin-link" class="ghost-btn hidden" type="button">管理后台</button>
+            <button id="dashboard-personal-link" class="ghost-btn hidden" type="button">我的空间</button>
+            <button id="dashboard-admin-refresh" class="icon-btn hidden" type="button" title="重新读取" aria-label="重新读取"><span data-qm-icon="refresh-cw"></span></button>
             <button class="icon-btn" id="my-comments-close" title="返回阅读器" aria-label="返回阅读器"><span data-qm-icon="arrow-left"></span></button>
           </div>
         </header>
-        <div class="dashboard-tabs" role="tablist" aria-label="我的空间">
-          <div class="dashboard-tab-group">
-            <span class="dashboard-tab-label">个人</span>
+        <div class="dashboard-tabs" role="tablist" aria-label="分区">
+          <div id="dashboard-personal-tab-group" class="dashboard-tab-group">
             <button class="dashboard-tab active" type="button" data-dashboard-tab="profile">个人资料</button>
-            <button class="dashboard-tab" type="button" data-dashboard-tab="reading">AI 配置</button>
+            <button class="dashboard-tab" type="button" data-dashboard-tab="reading">我的 AI</button>
             <button class="dashboard-tab" type="button" data-dashboard-tab="contributions">我的贡献</button>
             <button class="dashboard-tab" type="button" data-dashboard-tab="security">账户安全</button>
           </div>
-          <div id="dashboard-admin-tab-group" class="dashboard-tab-group hidden">
-            <span class="dashboard-tab-label">站点管理</span>
-            <button class="dashboard-tab" type="button" data-dashboard-tab="users">用户管理</button>
-            <button class="dashboard-tab" type="button" data-dashboard-tab="moderation">内容审核</button>
-            <button class="dashboard-tab" type="button" data-dashboard-tab="sources">订阅源</button>
-            <button class="dashboard-tab" type="button" data-dashboard-tab="site-ai">站点 AI</button>
+          <div id="dashboard-admin-tab-group" class="dashboard-tab-group admin-tab-group hidden">
+            <button class="dashboard-tab" type="button" data-dashboard-tab="moderation"><span data-qm-icon="check-check"></span><span>审核</span><span class="dashboard-tab-badge hidden" data-dashboard-badge="moderation"></span></button>
+            <button class="dashboard-tab" type="button" data-dashboard-tab="sources"><span data-qm-icon="rss"></span><span>订阅源</span><span class="dashboard-tab-badge is-warning hidden" data-dashboard-badge="sources"></span></button>
+            <button class="dashboard-tab" type="button" data-dashboard-tab="users"><span data-qm-icon="users"></span><span>用户</span></button>
+            <button class="dashboard-tab" type="button" data-dashboard-tab="site-ai"><span data-qm-icon="sparkles"></span><span>AI</span></button>
           </div>
         </div>
         <section id="dashboard-profile-panel" class="dashboard-panel">
@@ -498,15 +500,6 @@
           </section>
         </section>
         <section id="dashboard-users-panel" class="dashboard-panel hidden">
-          <section class="workspace-admin-card">
-            <div class="workspace-section-head">
-              <div>
-                <h2>用户管理</h2>
-                <p>查看注册账号、登录状态和投稿影响，并执行可审计的账号治理。</p>
-              </div>
-              <button id="user-management-refresh" class="ghost-btn" type="button">刷新</button>
-            </div>
-          </section>
           <section class="user-management-summary" aria-label="账号摘要">
             <div><span>注册用户</span><strong id="user-summary-total">0</strong></div>
             <div><span>正常账号</span><strong id="user-summary-active">0</strong></div>
@@ -552,11 +545,8 @@
         </section>
         <section id="dashboard-sources-panel" class="dashboard-panel hidden">
           <section class="workspace-admin-card">
-            <div class="workspace-section-head">
-              <div>
-                <h2>订阅源</h2>
-                <p>内置源可调整启用、优先级和排序；自定义源可新增、编辑和归档。</p>
-              </div>
+            <div class="workspace-section-head admin-panel-toolbar">
+              <p>内置源随版本发布；你也可以添加自己的订阅源。</p>
               <button id="custom-source-add" class="ghost-btn primary" type="button">添加自定义订阅源</button>
             </div>
             <form id="custom-source-form" class="custom-source-form hidden">
@@ -584,13 +574,6 @@
         </section>
         <section id="dashboard-site-ai-panel" class="dashboard-panel hidden">
           <section class="workspace-admin-card">
-            <div class="workspace-section-head">
-              <div>
-                <h2>站点 AI</h2>
-                <p>由站点付费，对所有读者生效。读者自带的 Key 在各自的“AI 配置”里，不受这里影响。</p>
-              </div>
-              <button id="site-ai-refresh" class="ghost-btn" type="button">刷新</button>
-            </div>
             <div id="site-ai-status" class="site-ai-status" aria-live="polite"></div>
           </section>
           <section class="workspace-admin-card">
@@ -675,15 +658,6 @@
           </section>
         </section>
         <section id="dashboard-moderation-panel" class="dashboard-panel hidden">
-          <section class="workspace-admin-card">
-            <div class="workspace-section-head">
-              <div>
-                <h2>内容审核</h2>
-                <p>投稿在批准前不会访问目标地址；账号治理请前往“用户管理”。</p>
-              </div>
-              <button id="moderation-refresh" class="ghost-btn" type="button">刷新</button>
-            </div>
-          </section>
           <section class="moderation-grid moderation-grid-single">
             <div class="workspace-admin-card moderation-card">
               <div class="moderation-section-head">
@@ -1029,7 +1003,7 @@
   <script src="/purify.min.js"></script>
   <script src="/lucide-icons.js?v=a9a83d7ad66b"></script>
   <script src="/workspace-navigation.js?v=155a40f466a1"></script>
-  <script src="/app.js?v=3cc74e0ed1b6"></script>
+  <script src="/app.js?v=d570e02c3ba8"></script>
   <script src="/periodicals.js?v=fc9fb02c7629"></script>
 </body>
 </html>
