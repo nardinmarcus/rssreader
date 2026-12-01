@@ -286,7 +286,7 @@ test('BYOK DeepSeek is restricted to the official origin and V4 Flash model', ()
         baseUrl: 'https://api.deepseek.com/v1',
         model: 'deepseek-v4-pro',
       }),
-      /只允许使用 deepseek-v4-flash/
+      /只允许使用 Flash 模型/
     );
   });
 });
@@ -330,6 +330,36 @@ test('DeepSeek model discovery exposes V4 Flash only', async () => {
   } finally {
     global.fetch = originalFetch;
   }
+});
+
+test('DeepSeek discovery and BYOK accept the renamed Flash model but still refuse Pro', async () => {
+  const originalFetch = global.fetch;
+  global.fetch = async () => new Response(JSON.stringify({
+    data: [{ id: 'deepseek-flash' }, { id: 'deepseek-v4-pro' }],
+  }), { status: 200, headers: { 'content-type': 'application/json' } });
+  try {
+    const result = await deepseek.listModels({
+      apiKey: 'caller-owned-test-key',
+      provider: 'deepseek',
+      baseUrl: 'https://api.deepseek.com/v1',
+    });
+    assert.deepEqual(result.models, ['deepseek-flash']);
+  } finally {
+    global.fetch = originalFetch;
+  }
+  const byok = deepseek.getConfig({
+    apiKey: 'caller-owned-test-key',
+    provider: 'deepseek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-flash',
+  });
+  assert.equal(byok.model, 'deepseek-flash');
+  assert.throws(() => deepseek.getConfig({
+    apiKey: 'caller-owned-test-key',
+    provider: 'deepseek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-v4-pro',
+  }), /只允许使用 Flash 模型/);
 });
 
 test('finish_reason length rejects truncated model output', async () => {
