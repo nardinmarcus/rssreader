@@ -214,3 +214,74 @@ test('providers cannot be saved when the secrets key is absent', { timeout: 3000
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('provider models are fetched by the server and only fetched models can be enabled or routed', { timeout: 30000 }, async () => {
+  const dataDir = createTempDataDir('site-ai-admin-models-');
+  let server = null;
+  try {
+    server = await startServer(dataDir);
+    const cookie = await adminCookie(server.baseUrl);
+    const draft = { name: 'Mock 供应商', providerType: 'openai_compatible', baseUrl: 'https://mock-ai.example/v1', apiKey: SITE_KEY };
+
+    const preview = await jsonRequest(server.baseUrl, '/api/admin/ai/providers/models-preview', { method: 'POST', cookie, body: draft });
+    assert.equal(preview.response.status, 200, JSON.stringify(preview.body));
+    assert.deepEqual(preview.body.models, ['mock-model-a', 'mock-model-b', 'mock-model-c']);
+    const afterPreview = await jsonRequest(server.baseUrl, '/api/admin/ai', { cookie });
+    assert.deepEqual(afterPreview.body.providers, []);
+
+    const redirected = await jsonRequest(server.baseUrl, '/api/admin/ai/providers/models-preview', {
+      method: 'POST', cookie, body: { ...draft, baseUrl: 'https://mock-redirect.example/v1' },
+    });
+    assert.equal(redirected.response.status, 422, JSON.stringify(redirected.body));
+    assert.match(redirected.body.error, /重定向/);
+
+    const typo = await jsonRequest(server.baseUrl, '/api/admin/ai/providers', {
+      method: 'POST', cookie, body: { ...draft, id: 'mock', models: ['mock-modle-a'] },
+    });
+    assert.equal(typo.response.status, 400, JSON.stringify(typo.body));
+    assert.match(typo.body.error, /不在供应商返回的列表里/);
+
+    const created = await jsonRequest(server.baseUrl, '/api/admin/ai/providers', {
+      method: 'POST', cookie, body: { ...draft, id: 'mock', models: ['mock-model-a'] },
+    });
+    assert.equal(created.response.status, 201, JSON.stringify(created.body));
+    assert.deepEqual(created.body.provider.availableModels, ['mock-model-a', 'mock-model-b', 'mock-model-c']);
+    assert.equal(typeof created.body.provider.modelsFetchedAt, 'number');
+
+    const storedKeyPreview = await jsonRequest(server.baseUrl, '/api/admin/ai/providers/models-preview', {
+      method: 'POST', cookie, body: { providerId: 'mock' },
+    });
+    assert.equal(storedKeyPreview.response.status, 200, JSON.stringify(storedKeyPreview.body));
+
+    const unrouted = await jsonRequest(server.baseUrl, '/api/admin/ai/routing', {
+      method: 'PUT', cookie, body: { default: { providerId: 'mock', model: 'mock-model-b' } },
+    });
+    assert.equal(unrouted.response.status, 400, JSON.stringify(unrouted.body));
+    assert.match(unrouted.body.error, /没有在该供应商里启用/);
+
+    const enabled = await jsonRequest(server.baseUrl, '/api/admin/ai/providers/mock', {
+      method: 'PUT', cookie, body: { models: ['mock-model-a', 'mock-model-b'] },
+    });
+    assert.equal(enabled.response.status, 200, JSON.stringify(enabled.body));
+    const routed = await jsonRequest(server.baseUrl, '/api/admin/ai/routing', {
+      method: 'PUT', cookie, body: { default: { providerId: 'mock', model: 'mock-model-b' } },
+    });
+    assert.equal(routed.response.status, 200, JSON.stringify(routed.body));
+
+    const refreshed = await jsonRequest(server.baseUrl, '/api/admin/ai/providers/mock/models', { method: 'POST', cookie });
+    assert.equal(refreshed.response.status, 200, JSON.stringify(refreshed.body));
+    assert.deepEqual(refreshed.body.models, ['mock-model-a', 'mock-model-b', 'mock-model-c']);
+    assert.equal(refreshed.body.providers[0].id, 'mock');
+
+    const dropped = await jsonRequest(server.baseUrl, '/api/admin/ai/providers/mock', {
+      method: 'PUT', cookie, body: { models: ['mock-model-a'] },
+    });
+    assert.equal(dropped.response.status, 409, JSON.stringify(dropped.body));
+
+    assert.equal(JSON.stringify([preview.body, created.body, refreshed.body]).includes(SITE_KEY), false);
+    assert.equal(server.logs.join('').includes(SITE_KEY), false);
+  } finally {
+    await stopServer(server);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});

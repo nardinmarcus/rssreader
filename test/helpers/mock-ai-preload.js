@@ -26,7 +26,17 @@ const draft = [
 
 globalThis.fetch = async (input, init) => {
   const url = String(input && input.url ? input.url : input);
+  if (url.startsWith('https://mock-redirect.example/')) {
+    // Mirrors undici: a provider call that refuses redirects fails instead of following Location.
+    if (init && init.redirect === 'error') throw new TypeError('fetch failed');
+    return new Response('', { status: 302, headers: { Location: 'https://mock-ai.example/v1/models' } });
+  }
   if (!url.startsWith('https://mock-ai.example/')) return realFetch(input, init);
+  if (url.endsWith('/models') && !(init && init.method)) {
+    return new Response(JSON.stringify({
+      data: [{ id: 'mock-model-a' }, { id: 'mock-model-b' }, { id: 'mock-model-c' }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
   const capturePath = String(process.env.MOCK_AI_CAPTURE_PATH || '').trim();
   if (capturePath) fs.writeFileSync(capturePath, String(init && init.body || ''));
   return new Response(JSON.stringify({

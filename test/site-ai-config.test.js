@@ -31,6 +31,7 @@ function seed() {
     baseUrl: 'https://api.deepseek.com/v1',
     apiKey: 'managed-deepseek-key',
     models: ['deepseek-v4-pro'],
+    availableModels: ['deepseek-v4-pro'],
   }, { create: true });
   store.siteAi.saveProvider({
     id: 'claude',
@@ -39,6 +40,7 @@ function seed() {
     baseUrl: 'https://api.anthropic.com',
     apiKey: 'managed-claude-key',
     models: ['claude-test'],
+    availableModels: ['claude-test'],
   }, { create: true });
 }
 
