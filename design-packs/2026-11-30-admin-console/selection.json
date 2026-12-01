@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "direction_id": "A",
+  "direction_name": "精修现状",
+  "dials": {
+    "variance": 7,
+    "motion": 5,
+    "density": 6
+  },
+  "adjustments": "",
+  "source": "user",
+  "approved_at": "2026-11-30T16:49:20.931Z"
+}

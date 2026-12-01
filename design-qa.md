@@ -1,5 +1,7 @@
 # Sidebar direction 2 — design QA
 
+> This is a local QA evidence log, not portable onboarding documentation. Absolute image and localhost paths record the workstation used for the review; current product setup and behavior are documented in `README.md`.
+
 - Source visual truth: `/Users/dapeng/.codex/generated_images/019f61bf-4ec4-7151-b7ae-eeea64c52529/exec-7e6b1b63-a57e-467c-a932-48de8944ab89.png`
 - Local implementation: `http://127.0.0.1:4173/`
 - Browser-rendered screenshots:

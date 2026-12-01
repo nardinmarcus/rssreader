@@ -1,7 +1,10 @@
 # Namoo Reader 版本化结构翻译流水线实施计划
 
-**依据：** `docs/superpowers/specs/2026-07-14-versioned-translation-pipeline-design.md`  
-**状态：** 等待用户批准后实施  
+**依据：** `docs/superpowers/specs/2026-07-14-versioned-translation-pipeline-design.md`
+
+**状态：** 已完成并部署；生产运行 `VERSIONED_TRANSLATION_MODE=all`
+
+**实施提交：** `7abc822`；生产验收记录：`8b4a6c2`
 **实施方法：** 每个任务严格执行 RED → 最小 GREEN → 全量回归；未经对应验证不得进入下一任务
 
 ## 1. 实施原则
@@ -464,7 +467,9 @@ node scripts/verify-versioned-pipeline.js --data-dir="$(mktemp -d)"
 **自动化：**
 
 ```bash
-node --check server.js lib/*.js scripts/*.js public/app.js
+node --check server.js
+find lib scripts -type f -name '*.js' -print0 | xargs -0 -n1 node --check
+node --check public/app.js
 npm test
 npm audit --omit=dev
 git diff --check

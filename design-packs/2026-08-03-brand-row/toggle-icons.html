@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>收起按钮图标 · 方向确认</title>
+<style>
+  :root{--bg:#f7f7f6;--card:#fff;--border:#e2e2df;--t0:#171717;--t1:#4f4f4a;--t2:#8a8a84;--accent:#111111;--asoft:rgba(17,17,17,.055)}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);font-family:-apple-system,"PingFang SC",sans-serif;color:var(--t0);padding:32px 24px}
+  .wrap{max-width:860px;margin:0 auto}
+  h1{font-size:19px;font-weight:820;margin:0 0 6px}
+  .sub{color:var(--t2);font-size:13px;margin:0 0 24px;line-height:1.6}
+  h2{font-size:13px;font-weight:780;margin:26px 0 10px;color:var(--t1)}
+  .row{display:flex;gap:16px;flex-wrap:wrap}
+  .cell{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px 18px;display:flex;flex-direction:column;align-items:center;gap:10px;min-width:130px}
+  .cell .cap{font-size:11px;color:var(--t2);font-weight:700;letter-spacing:.03em}
+  .cell .big{display:flex;align-items:center;gap:18px}
+  .ic{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:8px;color:var(--t1)}
+  .ic svg{display:block}
+  .ic:hover{background:#f2f2f1;color:var(--t0)}
+  .note{font-size:11px;color:var(--t2);text-align:center;line-height:1.5;max-width:150px}
+  .pick{background:#111;color:#fff;border-radius:8px;padding:8px 12px;font-size:12px;font-weight:700;border:0;cursor:pointer}
+  .badge{font-size:10px;background:var(--asoft);color:var(--accent);padding:2px 7px;border-radius:99px;font-weight:800}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>收起按钮图标 · 选一个风格统一全页</h1>
+  <p class="sub">你给的 ChatGPT 参考是「方框 + 加粗侧条、无箭头」，比 lucide 当前的「方框 + 细侧线 + 小箭头」更干净。下面把两种风格、展开/收起两态都渲染出来。确认后我统一替换全页所有收起/展开按钮（左栏 ×2、右栏 ×2）。</p>
+
+  <h2>方案 1 · 保留 lucide 现状（细线 + 小箭头）</h2>
+  <div class="row">
+    <div class="cell"><span class="cap">展开时（可收起）</span><div class="big">
+      <span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg></span>
+    </div><span class="note">panel-left-close<br/>方框+左线+左箭头</span></div>
+    <div class="cell"><span class="cap">收起时（可展开）</span><div class="big">
+      <span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></svg></span>
+    </div><span class="note">panel-left-open<br/>方框+左线+右箭头</span></div>
+  </div>
+
+  <h2>方案 2 · ChatGPT 风（加粗侧条、无箭头）<span class="badge">你的参考</span></h2>
+  <div class="row">
+    <div class="cell"><span class="cap">展开时（侧条在左）</span><div class="big">
+      <span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2.5"/><line x1="9.5" y1="4.5" x2="9.5" y2="19.5" stroke-width="3.2"/></svg></span>
+    </div><span class="note">面板+左侧粗条<br/>干净、无箭头</span></div>
+    <div class="cell"><span class="cap">收起时（侧条在右）</span><div class="big">
+      <span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2.5"/><line x1="14.5" y1="4.5" x2="14.5" y2="19.5" stroke-width="3.2"/></svg></span>
+    </div><span class="note">镜像到右侧<br/>表示「可展开」</span></div>
+  </div>
+
+  <h2>方案 3 · ChatGPT 风 + 侧条用 accent 强调</h2>
+  <div class="row">
+    <div class="cell"><span class="cap">展开时</span><div class="big">
+      <span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2.5"/><rect x="4.5" y="4.5" width="4.5" height="15" rx="1" fill="currentColor" stroke="none" opacity=".18"/><line x1="9.5" y1="4.5" x2="9.5" y2="19.5" stroke-width="2"/></svg></span>
+    </div><span class="note">侧栏区域填充浅底<br/>更像「面板」语义</span></div>
+    <div class="cell"><span class="cap">收起时</span><div class="big">
+      <span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2.5"/><rect x="15" y="4.5" width="4.5" height="15" rx="1" fill="currentColor" stroke="none" opacity=".18"/><line x1="14.5" y1="4.5" x2="14.5" y2="19.5" stroke-width="2"/></svg></span>
+    </div><span class="note">填充镜像到右</span></div>
+  </div>
+
+  <p class="sub" style="margin-top:26px">告诉我选哪个（1 / 2 / 3），或者说「2 但侧条再粗一点」之类。确认后我会：<br/>① 把这组图标加进 lucide-icons.js 作为自定义图标 ② 统一替换全页收起/展开按钮 ③ 同步 Brand 行方向 A 的实现。</p>
+</div>
+</body>
+</html>

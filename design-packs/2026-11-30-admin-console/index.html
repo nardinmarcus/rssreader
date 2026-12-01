@@ -1,0 +1,793 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Namoo Reader 管理后台重构 · 第二轮 · 四个方向</title>
+<style>
+  :root {
+    --page-bg: #ebebe8;
+    --page-text: #161616;
+    --page-muted: #5b5b56;
+    --f-ui: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --f-display: "Inter Display", "SF Pro Display", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+    --f-mono: "JetBrains Mono", "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --ease: cubic-bezier(.2, .7, .2, 1);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page-bg); color: var(--page-text); font-family: var(--f-ui); font-size: 13px; -webkit-font-smoothing: antialiased; }
+  .intro { max-width: 1640px; margin: 0 auto; padding: 28px 24px 6px; }
+  .intro h1 { margin: 0 0 6px; font: 650 24px/1.2 var(--f-display); letter-spacing: -.4px; }
+  .intro p { margin: 0; color: var(--page-muted); line-height: 1.65; max-width: 1100px; }
+  .grid { max-width: 1640px; margin: 0 auto; padding: 18px 24px 56px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 24px; }
+  @media (max-width: 1220px) { .grid { grid-template-columns: 1fr; } }
+  .option { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .opt-title { display: flex; gap: 10px; align-items: baseline; }
+  .opt-title b { font: 700 22px var(--f-display); }
+  .opt-title span { font-weight: 650; font-size: 15px; }
+  .opt-thesis { margin: 0; color: var(--page-muted); line-height: 1.6; }
+  article[data-design-option] { display: flex; flex-direction: column; gap: 12px; }
+  .screen-label { font-size: 11px; color: var(--page-muted); margin: 2px 0 -6px; letter-spacing: .04em; }
+  .screen { container-type: inline-size; border-radius: 14px; overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 12px 32px -16px rgba(0,0,0,.25), 0 0 0 1px rgba(0,0,0,.06); }
+  .summary { background: rgba(255,255,255,.6); border-radius: 10px; padding: 10px 12px; line-height: 1.6; color: #34342f; }
+  .summary h5 { margin: 0 0 4px; font-size: 12px; }
+  .summary ul { margin: 0; padding-left: 18px; }
+  .ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .ic.sm { width: 14px; height: 14px; }
+  .mono { font-family: var(--f-mono); font-size: 11.5px; letter-spacing: -.1px; }
+  .av { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 10.5px; font-weight: 700; color: #fff; flex: none; }
+  .fav { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; font-size: 10px; font-weight: 800; color: #fff; flex: none; }
+  .stack { display: inline-flex; }
+  .stack > * + * { margin-left: -6px; }
+  .c1 { background: #c2410c; } .c2 { background: #0f766e; } .c3 { background: #6d28d9; } .c4 { background: #b45309; } .c5 { background: #1d4ed8; } .c6 { background: #214a37; } .c7 { background: #be123c; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes slide-in { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+  @keyframes draw { from { stroke-dashoffset: 1000; } to { stroke-dashoffset: 0; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .anim > * { animation: rise .5s var(--ease) both; }
+  .anim > *:nth-child(2) { animation-delay: .05s; } .anim > *:nth-child(3) { animation-delay: .1s; } .anim > *:nth-child(4) { animation-delay: .15s; } .anim > *:nth-child(5) { animation-delay: .2s; } .anim > *:nth-child(6) { animation-delay: .25s; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+  /* ================= A · 精修现状（浅色，横向图标标签） ================= */
+  .opt-a {
+    --a-bg: #f6f6f4; --a-s1: #ffffff; --a-s2: #f1f1ee; --a-s3: #e9e9e5;
+    --a-ink: #141414; --a-ink2: #4d4d48; --a-ink3: #85857e; --a-line: #e6e6e1; --a-line2: #d9d9d3;
+    --a-acc: #214a37; --a-acc-soft: rgba(33,74,55,.09); --a-on: #ffffff; --a-ok: #2f7a55; --a-warn: #a16207; --a-warn-soft: rgba(161,98,7,.10);
+  }
+  .a { background: var(--a-bg); color: var(--a-ink); padding: 22px 24px 24px; font-size: 13px; }
+  .a-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+  .a-eyebrow { font-size: 11.5px; font-weight: 600; color: var(--a-ink3); letter-spacing: .3px; }
+  .a-top h3 { margin: 2px 0 0; font: 650 30px/1.1 var(--f-display); letter-spacing: -.8px; }
+  .a-top p { margin: 6px 0 0; color: var(--a-ink3); }
+  .a-actions { display: flex; gap: 8px; }
+  .a-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--a-line2); background: var(--a-s1); color: var(--a-ink); font-weight: 560; box-shadow: 0 1px 1px rgba(0,0,0,.04); transition: transform .15s var(--ease), box-shadow .15s, background .15s; white-space: nowrap; }
+  .a-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 10px -4px rgba(0,0,0,.18); }
+  .a-btn.pri { background: var(--a-acc); color: var(--a-on); border-color: var(--a-acc); }
+  .a-tabs { display: flex; gap: 4px; margin: 18px 0 18px; padding: 4px; background: var(--a-s2); border-radius: 10px; width: max-content; max-width: 100%; overflow-x: auto; }
+  .a-tab { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 7px; color: var(--a-ink2); font-weight: 560; white-space: nowrap; transition: background .15s, color .15s; }
+  .a-tab:hover { color: var(--a-ink); }
+  .a-tab.on { background: var(--a-s1); color: var(--a-ink); box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 0 0 1px var(--a-line); }
+  .a-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--a-acc); color: var(--a-on); font-size: 10.5px; display: inline-grid; place-items: center; font-weight: 700; }
+  .a-badge.warn { background: var(--a-warn-soft); color: var(--a-warn); }
+  .a-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
+  .a-kpi { background: var(--a-s1); border: 1px solid var(--a-line); border-radius: 12px; padding: 14px; box-shadow: 0 1px 2px rgba(0,0,0,.03); transition: transform .2s var(--ease), box-shadow .2s; }
+  .a-kpi:hover { transform: translateY(-2px); box-shadow: 0 10px 24px -14px rgba(0,0,0,.25); }
+  .a-kpi-h { display: flex; align-items: center; gap: 6px; color: var(--a-ink3); font-size: 12px; font-weight: 560; }
+  .a-chip { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; background: var(--a-s2); color: var(--a-ink2); }
+  .a-kpi b { display: block; font: 650 30px/1.1 var(--f-display); letter-spacing: -.8px; margin: 10px 0 4px; }
+  .a-kpi small { color: var(--a-ink3); display: flex; align-items: center; gap: 6px; }
+  .a-pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--a-s2); color: var(--a-ink2); white-space: nowrap; }
+  .a-pill.ok { background: var(--a-acc-soft); color: var(--a-ok); }
+  .a-pill.warn { background: var(--a-warn-soft); color: var(--a-warn); }
+  .a-pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .a-card { background: var(--a-s1); border: 1px solid var(--a-line); border-radius: 12px; margin-bottom: 12px; overflow: hidden; }
+  .a-card-h { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px 10px; }
+  .a-card-h h4 { margin: 0; font: 620 15px var(--f-display); letter-spacing: -.2px; }
+  .a-card-h p { margin: 2px 0 0; color: var(--a-ink3); font-size: 12px; }
+  .a-row { display: flex; align-items: center; gap: 12px; padding: 11px 16px; border-top: 1px solid var(--a-line); transition: background .15s; }
+  .a-row:hover { background: var(--a-s2); }
+  .a-row .grow { flex: 1; min-width: 0; }
+  .a-row .t { font-weight: 600; }
+  .a-row .m { color: var(--a-ink3); font-size: 12px; margin-top: 2px; }
+  .a-sys { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 16px 16px; }
+  .a-logo { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-weight: 800; font-size: 12px; color: #fff; flex: none; }
+  .a-open { background: var(--a-s2); border-top: 1px solid var(--a-line); padding: 14px 16px; display: grid; gap: 12px; }
+  .a-field { display: grid; grid-template-columns: 84px 1fr; gap: 10px; align-items: center; }
+  .a-field > span { color: var(--a-ink3); font-size: 12px; font-weight: 560; }
+  .a-sealed { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 8px; background: var(--a-s1); border: 1px solid var(--a-line); }
+  .a-sealed .grow { flex: 1; }
+  .a-mchips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .a-mchip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--a-line2); background: var(--a-s1); transition: all .15s; }
+  .a-mchip.on { border-color: var(--a-acc); background: var(--a-acc-soft); color: var(--a-acc); }
+  .a-fetch { display: flex; align-items: center; gap: 8px; color: var(--a-ink3); font-size: 12px; }
+  .a-fetch .ic { transition: transform .5s var(--ease); }
+  .a-fetch:hover .ic { transform: rotate(180deg); }
+  .a-route { display: grid; grid-template-columns: 150px 1fr; gap: 12px; align-items: center; padding: 8px 16px; border-top: 1px solid var(--a-line); }
+  .a-route .lbl { display: flex; align-items: center; gap: 8px; font-weight: 560; }
+  .a-route .lbl .a-chip { width: 26px; height: 26px; }
+  .a-sel { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 1px solid var(--a-line); border-radius: 8px; background: var(--a-s1); transition: border-color .15s, box-shadow .15s; }
+  .a-sel:hover { border-color: var(--a-line2); box-shadow: 0 0 0 3px var(--a-acc-soft); }
+  .a-sel .grow { flex: 1; }
+  .a-sel.follow { color: var(--a-ink3); background: transparent; border-style: dashed; }
+  .a-sel .mini { width: 18px; height: 18px; border-radius: 5px; font-size: 9px; font-weight: 800; color: #fff; display: grid; place-items: center; }
+  .a-foot { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-top: 1px solid var(--a-line); color: var(--a-ink3); }
+  @container (max-width: 560px) {
+    .a { padding: 18px 16px; }
+    .a-top { flex-direction: column; align-items: flex-start; }
+    .a-top h3 { font-size: 26px; }
+    .a-kpis { grid-template-columns: 1fr 1fr; }
+    .a-field, .a-route { grid-template-columns: 1fr; gap: 6px; }
+    .a-btn, .a-tab, .a-sel { min-height: 44px; }
+  }
+
+  /* ================= B · Namoo 工作台（深色，图标侧栏 + 预览面板） ================= */
+  .opt-b {
+    --b-canvas: #0b0c0d; --b-s1: #111214; --b-s2: #16171a; --b-s3: #1c1d21; --b-s4: #222328;
+    --b-ink: #f4f5f5; --b-ink2: #c9ccd1; --b-ink3: #8b8f97; --b-ink4: #61656c; --b-line: #23252a; --b-line2: #2f3136;
+    --b-acc: #4fae84; --b-acc-soft: rgba(79,174,132,.14); --b-on: #06130d; --b-warn: #e0b45c; --b-warn-soft: rgba(224,180,92,.13); --b-err: #f07b7b; --b-err-soft: rgba(240,123,123,.13);
+    --b-hl: rgba(255,255,255,.045);
+  }
+  .b { background: var(--b-canvas); color: var(--b-ink); display: grid; grid-template-columns: 164px 1fr; min-height: 420px; font-size: 12.5px; }
+  .b-side { background: var(--b-s1); border-right: 1px solid var(--b-line); padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; }
+  .b-ws { display: flex; align-items: center; gap: 8px; padding: 6px 8px 10px; font-weight: 650; }
+  .b-ws .logo { width: 22px; height: 22px; border-radius: 6px; background: #f4efe4; color: #214a37; display: grid; place-items: center; font-weight: 900; font-size: 12px; }
+  .b-ws .ic { margin-left: auto; color: var(--b-ink3); }
+  .b-find { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-bottom: 6px; border-radius: 7px; background: var(--b-s2); color: var(--b-ink3); box-shadow: inset 0 1px 0 var(--b-hl), 0 0 0 1px var(--b-line); }
+  .b-find kbd { margin-left: auto; font: 500 10.5px var(--f-mono); color: var(--b-ink4); }
+  .b-grp { padding: 10px 8px 4px; color: var(--b-ink4); font-size: 11px; font-weight: 600; letter-spacing: .3px; }
+  .b-nav { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 7px; color: var(--b-ink2); transition: background .15s, color .15s; }
+  .b-nav:hover { background: var(--b-s2); color: var(--b-ink); }
+  .b-nav.on { background: var(--b-s3); color: var(--b-ink); box-shadow: inset 0 1px 0 var(--b-hl); }
+  .b-nav .n { margin-left: auto; font: 600 11px var(--f-mono); color: var(--b-ink3); }
+  .b-nav .n.warn { color: var(--b-warn); }
+  .b-me { margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 8px; border-top: 1px solid var(--b-line); }
+  .b-me .grow { flex: 1; }
+  .b-me small { display: block; color: var(--b-ink4); font-size: 11px; }
+  .b-main { display: grid; grid-template-columns: 1fr 212px; min-width: 0; }
+  .b-pane { min-width: 0; display: flex; flex-direction: column; }
+  .b-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px 10px; border-bottom: 1px solid var(--b-line); }
+  .b-head h3 { margin: 0; font: 620 18px var(--f-display); letter-spacing: -.4px; }
+  .b-filters { display: flex; gap: 4px; }
+  .b-filter { padding: 3px 9px; border-radius: 999px; color: var(--b-ink3); border: 1px solid var(--b-line); font-size: 11.5px; }
+  .b-filter.on { background: var(--b-s3); color: var(--b-ink); border-color: var(--b-line2); }
+  .b-item { display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-bottom: 1px solid var(--b-line); transition: background .15s; position: relative; }
+  .b-item:hover { background: var(--b-s1); }
+  .b-item.sel { background: var(--b-s2); }
+  .b-item.sel::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--b-acc); }
+  .b-item .grow { flex: 1; min-width: 0; }
+  .b-item .t { font-weight: 560; color: var(--b-ink); }
+  .b-item .m { color: var(--b-ink3); font-size: 11.5px; margin-top: 2px; }
+  .b-item time { color: var(--b-ink4); font: 500 11px var(--f-mono); }
+  .b-tag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; height: 20px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--b-s3); color: var(--b-ink2); white-space: nowrap; }
+  .b-tag.warn { background: var(--b-warn-soft); color: var(--b-warn); } .b-tag.err { background: var(--b-err-soft); color: var(--b-err); } .b-tag.ok { background: var(--b-acc-soft); color: var(--b-acc); }
+  .b-peek { border-left: 1px solid var(--b-line); background: var(--b-s1); padding: 14px; display: flex; flex-direction: column; gap: 10px; animation: slide-in .45s var(--ease) both; box-shadow: inset 1px 0 0 var(--b-hl); }
+  .b-peek h4 { margin: 0; font: 620 14px var(--f-display); letter-spacing: -.2px; }
+  .b-sub { padding: 10px; border-radius: 10px; background: var(--b-s2); box-shadow: inset 0 1px 0 var(--b-hl), 0 0 0 1px var(--b-line); display: grid; gap: 6px; }
+  .b-sub .who { display: flex; align-items: center; gap: 8px; }
+  .b-sub .who small { color: var(--b-ink4); margin-left: auto; font: 500 10.5px var(--f-mono); }
+  .b-sub .url { color: var(--b-ink2); }
+  .b-acts { display: flex; gap: 6px; }
+  .b-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 7px; background: var(--b-s3); color: var(--b-ink); font-weight: 560; box-shadow: inset 0 1px 0 var(--b-hl), 0 0 0 1px var(--b-line2); transition: background .15s, transform .15s var(--ease); white-space: nowrap; }
+  .b-btn:hover { background: var(--b-s4); transform: translateY(-1px); }
+  .b-btn.pri { background: var(--b-acc); color: var(--b-on); box-shadow: none; }
+  .b-seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--b-s2); box-shadow: 0 0 0 1px var(--b-line); }
+  .b-seg span { padding: 4px 10px; border-radius: 6px; color: var(--b-ink3); }
+  .b-seg span.on { background: var(--b-s4); color: var(--b-ink); box-shadow: inset 0 1px 0 var(--b-hl); }
+  .b-ai { display: grid; grid-template-columns: 170px 1fr; flex: 1; min-height: 0; }
+  .b-plist { border-right: 1px solid var(--b-line); padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+  .b-prov { display: flex; align-items: center; gap: 9px; padding: 8px; border-radius: 8px; transition: background .15s; }
+  .b-prov:hover { background: var(--b-s1); }
+  .b-prov.on { background: var(--b-s2); box-shadow: inset 0 1px 0 var(--b-hl), 0 0 0 1px var(--b-line); }
+  .b-prov small { display: block; color: var(--b-ink4); font-size: 11px; }
+  .b-plogo { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 10.5px; }
+  .b-prov.add { color: var(--b-ink3); }
+  .b-det { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .b-det-h { display: flex; align-items: center; gap: 10px; }
+  .b-det-h h4 { margin: 0; font: 620 17px var(--f-display); letter-spacing: -.3px; }
+  .b-props { display: grid; gap: 1px; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px var(--b-line); }
+  .b-prop { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: center; padding: 8px 10px; background: var(--b-s1); }
+  .b-prop > span:first-child { display: flex; align-items: center; gap: 6px; color: var(--b-ink3); }
+  .b-key { display: flex; align-items: center; gap: 8px; }
+  .b-key .grow { flex: 1; }
+  .b-mh { display: flex; align-items: center; gap: 8px; color: var(--b-ink3); }
+  .b-mh b { color: var(--b-ink); font-weight: 620; }
+  .b-mh .grow { flex: 1; }
+  .b-mrow { display: flex; align-items: center; gap: 10px; padding: 6px 2px; }
+  .b-sw { width: 28px; height: 16px; border-radius: 999px; background: var(--b-s4); position: relative; flex: none; transition: background .2s; }
+  .b-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--b-ink3); transition: transform .2s var(--ease), background .2s; }
+  .b-sw.on { background: var(--b-acc); }
+  .b-sw.on::after { transform: translateX(12px); background: #fff; }
+  .b-mrow .grow { flex: 1; }
+  .b-save { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; padding: 8px 10px; border-radius: 10px; background: var(--b-s2); box-shadow: inset 0 1px 0 var(--b-hl), 0 0 0 1px var(--b-line2); color: var(--b-ink2); animation: rise .4s var(--ease) .3s both; }
+  .b-save kbd { font: 500 10.5px var(--f-mono); color: var(--b-ink3); margin-left: 4px; }
+  @container (max-width: 600px) {
+    .b { grid-template-columns: 1fr; }
+    .b-side { order: 2; flex-direction: row; justify-content: space-around; border-right: 0; border-top: 1px solid var(--b-line); padding: 6px; }
+    .b-ws, .b-find, .b-grp, .b-me, .b-nav span.lbl, .b-nav .n { display: none; }
+    .b-nav { min-width: 44px; min-height: 44px; justify-content: center; }
+    .b-main, .b-ai { grid-template-columns: 1fr; }
+    .b-peek { border-left: 0; border-top: 1px solid var(--b-line); }
+    .b-plist { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--b-line); }
+    .b-btn { min-height: 44px; }
+  }
+
+  /* ================= C · 米色便当盒（浅色，悬浮图标坞 + 抽屉） ================= */
+  .opt-c {
+    --c-bg: #f5f1e8; --c-s1: #fffdf8; --c-s2: #f0ebdf; --c-s3: #e6dfcf;
+    --c-ink: #1d1b16; --c-ink2: #5a5548; --c-ink3: #8f8877; --c-line: #e4dccb;
+    --c-acc: #214a37; --c-acc-2: #2f6b50; --c-acc-soft: rgba(33,74,55,.10); --c-on: #f7f3ea; --c-warn: #a35f12; --c-warn-soft: rgba(163,95,18,.11);
+  }
+  .c { background: var(--c-bg); color: var(--c-ink); display: grid; grid-template-columns: 64px 1fr; min-height: 440px; position: relative; font-size: 13px; }
+  .c-dock { padding: 14px 0 14px 12px; }
+  .c-dock-in { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border-radius: 16px; background: var(--c-s1); box-shadow: 0 1px 2px rgba(60,45,20,.06), 0 10px 24px -14px rgba(60,45,20,.35), 0 0 0 1px var(--c-line); position: sticky; top: 14px; }
+  .c-dk { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; color: var(--c-ink2); position: relative; transition: background .15s, color .15s, transform .15s var(--ease); }
+  .c-dk:hover { background: var(--c-s2); transform: scale(1.06); }
+  .c-dk.on { background: var(--c-acc); color: var(--c-on); }
+  .c-dk sup { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--c-warn); box-shadow: 0 0 0 2px var(--c-s1); }
+  .c-dk.logo { background: #f4efe4; color: #214a37; font-weight: 900; box-shadow: 0 0 0 1px var(--c-line); }
+  .c-sep { width: 20px; height: 1px; background: var(--c-line); margin: 4px 0; }
+  .c-main { padding: 20px 22px 22px 16px; min-width: 0; }
+  .c-date { color: var(--c-ink3); font-size: 12px; font-weight: 560; }
+  .c-hello { margin: 4px 0 2px; font: 650 32px/1.12 var(--f-display); letter-spacing: -.9px; }
+  .c-hello em { font-style: normal; color: var(--c-acc-2); }
+  .c-lead { margin: 0 0 16px; color: var(--c-ink2); }
+  .c-bento { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .c-tile { background: var(--c-s1); border-radius: 18px; padding: 16px; box-shadow: 0 1px 2px rgba(60,45,20,.05), 0 0 0 1px var(--c-line); transition: transform .2s var(--ease), box-shadow .2s; display: flex; flex-direction: column; gap: 6px; }
+  .c-tile:hover { transform: translateY(-3px); box-shadow: 0 16px 30px -18px rgba(60,45,20,.45), 0 0 0 1px var(--c-line); }
+  .c-tile.big { grid-column: span 2; background: var(--c-acc); color: var(--c-on); box-shadow: 0 18px 36px -20px rgba(33,74,55,.7); }
+  .c-tile.wide { grid-column: span 3; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .c-tl { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--c-ink3); }
+  .c-tile.big .c-tl { color: rgba(247,243,234,.72); }
+  .c-num { font: 650 44px/1 var(--f-display); letter-spacing: -1.6px; margin-top: 4px; }
+  .c-sub { color: var(--c-ink2); font-size: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+  .c-tile.big .c-sub { color: rgba(247,243,234,.8); }
+  .c-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 10px; font-weight: 600; background: var(--c-s1); color: var(--c-ink); box-shadow: 0 0 0 1px var(--c-line); transition: transform .15s var(--ease); white-space: nowrap; }
+  .c-btn:hover { transform: translateY(-1px); }
+  .c-btn.light { background: var(--c-on); color: var(--c-acc); box-shadow: none; margin-top: auto; align-self: flex-start; }
+  .c-btn.pri { background: var(--c-acc); color: var(--c-on); box-shadow: none; }
+  .c-pill { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 999px; background: var(--c-s2); color: var(--c-ink2); font-size: 12px; font-weight: 560; white-space: nowrap; }
+  .c-pill.ok { background: var(--c-acc-soft); color: var(--c-acc-2); }
+  .c-pill.warn { background: var(--c-warn-soft); color: var(--c-warn); }
+  .c-pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .c-provs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; filter: saturate(.9); }
+  .c-prov { background: var(--c-s1); border-radius: 18px; padding: 14px; box-shadow: 0 0 0 1px var(--c-line); display: grid; gap: 8px; }
+  .c-prov.dashed { box-shadow: none; border: 1.5px dashed var(--c-s3); background: transparent; color: var(--c-ink3); place-items: center; }
+  .c-plogo { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 12px; }
+  .c-scrim { position: absolute; inset: 0; background: rgba(40,32,18,.18); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+  .c-sheet { position: absolute; top: 10px; right: 10px; bottom: 10px; width: min(64%, 420px); background: rgba(255,253,248,.94); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-radius: 20px; box-shadow: 0 24px 60px -20px rgba(40,32,18,.5), 0 0 0 1px var(--c-line); display: flex; flex-direction: column; animation: slide-in .5s var(--ease) both; }
+  .c-sheet-h { display: flex; align-items: center; gap: 10px; padding: 16px 18px 12px; }
+  .c-sheet-h h4 { margin: 0; font: 650 20px var(--f-display); letter-spacing: -.5px; }
+  .c-sheet-h .x { margin-left: auto; width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; background: var(--c-s2); color: var(--c-ink2); }
+  .c-sheet-b { padding: 0 18px; display: grid; gap: 14px; overflow: hidden; }
+  .c-lab { font-size: 11.5px; font-weight: 650; color: var(--c-ink3); margin-bottom: 6px; letter-spacing: .2px; }
+  .c-sealed { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--c-s2); }
+  .c-sealed .grow { flex: 1; }
+  .c-mods { display: flex; flex-wrap: wrap; gap: 6px; }
+  .c-mod { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 999px; background: var(--c-s1); box-shadow: 0 0 0 1px var(--c-line); transition: all .18s var(--ease); }
+  .c-mod.on { background: var(--c-acc); color: var(--c-on); box-shadow: none; }
+  .c-uses { display: grid; gap: 4px; }
+  .c-use { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--c-line); }
+  .c-use .grow { flex: 1; }
+  .c-sheet-f { margin-top: auto; display: flex; gap: 8px; justify-content: flex-end; padding: 14px 18px; border-top: 1px solid var(--c-line); }
+  @container (max-width: 560px) {
+    .c { grid-template-columns: 1fr; padding-bottom: 72px; }
+    .c-dock { position: absolute; left: 0; right: 0; bottom: 10px; padding: 0; display: flex; justify-content: center; z-index: 2; }
+    .c-dock-in { flex-direction: row; position: static; }
+    .c-dk { width: 44px; height: 44px; }
+    .c-sep { width: 1px; height: 20px; margin: 0 4px; }
+    .c-dk.logo, .c-dk.logo + .c-sep { display: none; }
+    .c-sheet { z-index: 3; }
+    .c-scrim { z-index: 3; }
+    .c-main { padding: 18px 16px; }
+    .c-bento, .c-provs { grid-template-columns: 1fr 1fr; }
+    .c-tile.big, .c-tile.wide { grid-column: span 2; }
+    .c-sheet { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; height: 78%; }
+    .c-btn { min-height: 44px; }
+  }
+
+  /* ================= D · 路由图谱（石墨深色，顶部胶囊导航 + 连线画布） ================= */
+  .opt-d {
+    --d-bg: #141518; --d-s1: #1a1b1f; --d-s2: #202227; --d-s3: #272a30;
+    --d-ink: #eef0f2; --d-ink2: #c3c7cd; --d-ink3: #8d929b; --d-ink4: #646972; --d-line: #2a2d33; --d-line2: #363a41;
+    --d-acc: #5fbf8f; --d-acc-soft: rgba(95,191,143,.14); --d-acc-glow: rgba(95,191,143,.28); --d-on: #08150f; --d-warn: #e5b968; --d-err: #ef8080;
+    --d-hl: rgba(255,255,255,.05);
+  }
+  .d { background: radial-gradient(1200px 400px at 50% -200px, #1d2024, var(--d-bg)); color: var(--d-ink); font-size: 12.5px; position: relative; }
+  .d-bar { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding: 12px 16px; }
+  .d-brand { display: flex; align-items: center; gap: 8px; font-weight: 650; }
+  .d-brand .logo { width: 24px; height: 24px; border-radius: 7px; background: #f4efe4; color: #214a37; display: grid; place-items: center; font-weight: 900; font-size: 12px; }
+  .d-nav { justify-self: center; display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--d-s1); box-shadow: inset 0 1px 0 var(--d-hl), 0 0 0 1px var(--d-line); }
+  .d-nv { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 999px; color: var(--d-ink3); transition: color .15s, background .15s; white-space: nowrap; }
+  .d-nv:hover { color: var(--d-ink); }
+  .d-nv.on { background: var(--d-s3); color: var(--d-ink); box-shadow: inset 0 1px 0 var(--d-hl); }
+  .d-nv b { font: 700 10.5px var(--f-mono); color: var(--d-warn); }
+  .d-right { display: flex; align-items: center; gap: 8px; }
+  .d-k { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 8px; color: var(--d-ink3); background: var(--d-s1); box-shadow: 0 0 0 1px var(--d-line); }
+  .d-k kbd { font: 500 10.5px var(--f-mono); }
+  .d-body { padding: 10px 22px 22px; }
+  .d-hero { font: 620 30px/1.22 var(--f-display); letter-spacing: -.8px; margin: 8px 0 4px; max-width: 560px; }
+  .d-hero a { color: var(--d-acc); text-decoration: none; box-shadow: inset 0 -2px 0 var(--d-acc-soft); }
+  .d-hero span { color: var(--d-ink3); }
+  .d-sub { color: var(--d-ink3); margin: 0 0 18px; }
+  .d-tl { position: relative; display: grid; gap: 10px; padding-left: 22px; }
+  .d-tl::before { content: ""; position: absolute; left: 6px; top: 6px; bottom: 6px; width: 1px; background: linear-gradient(var(--d-line2), transparent); }
+  .d-ev { position: relative; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--d-s1); box-shadow: inset 0 1px 0 var(--d-hl), 0 0 0 1px var(--d-line); transition: transform .18s var(--ease), box-shadow .18s; }
+  .d-ev:hover { transform: translateX(3px); box-shadow: inset 0 1px 0 var(--d-hl), 0 0 0 1px var(--d-line2); }
+  .d-ev::before { content: ""; position: absolute; left: -20px; top: 50%; width: 9px; height: 9px; margin-top: -5px; border-radius: 50%; background: var(--d-bg); box-shadow: 0 0 0 2px var(--d-ink4); }
+  .d-ev.err::before { box-shadow: 0 0 0 2px var(--d-err); } .d-ev.todo::before { box-shadow: 0 0 0 2px var(--d-warn); } .d-ev.ok::before { box-shadow: 0 0 0 2px var(--d-acc); }
+  .d-ev .grow { flex: 1; min-width: 0; }
+  .d-ev .m { color: var(--d-ink3); font-size: 11.5px; margin-top: 2px; }
+  .d-ev time { font: 500 11px var(--f-mono); color: var(--d-ink4); }
+  .d-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 8px; background: var(--d-s3); color: var(--d-ink); font-weight: 560; box-shadow: inset 0 1px 0 var(--d-hl), 0 0 0 1px var(--d-line2); white-space: nowrap; transition: transform .15s var(--ease); }
+  .d-btn:hover { transform: translateY(-1px); }
+  .d-btn.pri { background: var(--d-acc); color: var(--d-on); box-shadow: 0 6px 18px -8px var(--d-acc-glow); }
+  .d-ai-h { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 6px 0 14px; }
+  .d-ai-h h3 { margin: 0; font: 620 26px/1.15 var(--f-display); letter-spacing: -.7px; }
+  .d-ai-h p { margin: 4px 0 0; color: var(--d-ink3); }
+  .d-canvas { position: relative; height: 318px; }
+  .d-canvas svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .d-canvas path { fill: none; stroke: var(--d-line2); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-dasharray: 1000; animation: draw 1s var(--ease) both; }
+  .d-canvas path.on { stroke: var(--d-acc); stroke-width: 2; }
+  .d-canvas path.follow { stroke-dasharray: 3 4; animation: none; opacity: .7; }
+  .d-col { position: absolute; top: 0; bottom: 0; display: flex; flex-direction: column; }
+  .d-col.tasks { left: 0; width: 30%; gap: 10px; }
+  .d-col.models { right: 0; width: 38%; gap: 6px; }
+  .d-node { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 10px; background: var(--d-s1); box-shadow: inset 0 1px 0 var(--d-hl), 0 0 0 1px var(--d-line); transition: box-shadow .18s, transform .18s var(--ease); white-space: nowrap; overflow: hidden; }
+  .d-node:hover { transform: translateY(-1px); box-shadow: inset 0 1px 0 var(--d-hl), 0 0 0 1px var(--d-line2); }
+  .d-node.sel { box-shadow: 0 0 0 1px var(--d-acc), 0 0 0 5px var(--d-acc-soft); }
+  .d-node .tag { margin-left: auto; font-size: 10.5px; color: var(--d-ink4); }
+  .d-node.def { background: var(--d-s2); }
+  .d-node.off { opacity: .45; }
+  .d-ph { height: 22px; display: flex; align-items: center; gap: 6px; color: var(--d-ink3); font-size: 11px; font-weight: 600; margin-top: 4px; }
+  .d-ph .lg { width: 16px; height: 16px; border-radius: 5px; display: grid; place-items: center; color: #fff; font-size: 8.5px; font-weight: 800; }
+  .d-ph small { margin-left: auto; font: 500 10.5px var(--f-mono); color: var(--d-ink4); }
+  .d-pop { position: absolute; left: 30.5%; top: 172px; width: 206px; padding: 8px; border-radius: 12px; background: rgba(32,34,39,.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 20px 50px -16px rgba(0,0,0,.8), inset 0 1px 0 var(--d-hl), 0 0 0 1px var(--d-line2); animation: rise .35s var(--ease) .5s both; z-index: 2; }
+  .d-pop h5 { margin: 2px 6px 6px; font-size: 11.5px; color: var(--d-ink3); font-weight: 600; }
+  .d-opt { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 7px; }
+  .d-opt:hover { background: var(--d-s3); }
+  .d-opt.on { background: var(--d-acc-soft); color: var(--d-acc); }
+  .d-opt .ic { margin-left: auto; }
+  .d-float { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: 999px; background: var(--d-s2); box-shadow: 0 18px 40px -14px rgba(0,0,0,.8), inset 0 1px 0 var(--d-hl), 0 0 0 1px var(--d-line2); white-space: nowrap; animation: rise .4s var(--ease) .8s both; }
+  .d-list { display: none; }
+  .d-li { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--d-s1); box-shadow: 0 0 0 1px var(--d-line); margin-bottom: 8px; }
+  .d-li .grow { flex: 1; min-width: 0; }
+  .d-li small { display: block; color: var(--d-ink3); }
+  @container (max-width: 600px) {
+    .d-bar { grid-template-columns: 1fr auto; }
+    .d-nav { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; overflow-x: auto; }
+    .d-nv { min-height: 44px; }
+    .d-body { padding: 8px 16px 80px; }
+    .d-hero { font-size: 24px; }
+    .d-canvas { display: none; }
+    .d-list { display: block; }
+    .d-btn { min-height: 44px; }
+  }
+</style>
+</head>
+<body data-namoo-design-preview data-variance="7" data-motion="5" data-density="6">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-dash" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-rss" viewBox="0 0 24 24"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0l1.58 6.14a2 2 0 0 0 1.44 1.44l6.14 1.58a.5.5 0 0 1 0 .96l-6.14 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><path d="M2.59 17.41A2 2 0 0 0 2 18.83V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.17a2 2 0 0 0 1.41-.59l.82-.82a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-lang" viewBox="0 0 24 24"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.38 3.62a1 1 0 0 1 3 3L7.37 18.64a2 2 0 0 1-.85.5l-2.87.84a.5.5 0 0 1-.62-.62l.84-2.87a2 2 0 0 1 .5-.85z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 13H8"/><path d="M16 17H8"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></symbol>
+  <symbol id="i-cmd" viewBox="0 0 24 24"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/></symbol>
+</svg>
+
+<header class="intro">
+  <h1>管理后台重构 · 第二轮 · 四个方向</h1>
+  <p>这一轮以 Linear 的产品界面工艺为标杆（分层表面、细线边框、大字号层级、单一强调色、键盘优先），强调色换成 Namoo 图标里的深绿和米色，不照搬 Linear 的紫色和版面。每个方向都加了你要的三样：图标导航和头像/站点图标徽章、大字号和强层级、质感和微动效（进入页面时的渐入、悬停抬起、开关和抽屉的过渡）。规则不变：后台独立为 /admin，模型只能拉取后选择，站点 Key 只写不读。图中人名首字母、数字、时间和 Key 后 4 位都是示例。第一轮存档在 round1/index.html。</p>
+</header>
+<main class="grid">
+
+<!-- ======================= A ======================= -->
+<div class="option opt-a">
+  <div class="opt-title"><b>A</b><span>精修现状</span></div>
+  <p class="opt-thesis">结构不动：大标题、横向标签、上下排列的面板。但每个细节按现代产品的工艺重做：胶囊式图标标签、大号数字卡、头像与站点图标叠放、模型用可点选的芯片、悬停时轻微抬起。浅色。</p>
+  <article data-design-option="A" data-design-name="精修现状" data-baseline="true" data-structure-archetype="incumbent-shell">
+    <div class="screen-label">概览</div>
+    <div class="screen"><div class="a anim">
+      <div class="a-top">
+        <div><div class="a-eyebrow">管理后台</div><h3>概览</h3><p>站点运行状态和需要你处理的事。</p></div>
+        <div class="a-actions"><span class="a-btn"><svg class="ic sm"><use href="#i-search"/></svg>搜索 ⌘K</span><span class="a-btn"><svg class="ic sm"><use href="#i-back"/></svg>返回阅读器</span></div>
+      </div>
+      <nav class="a-tabs">
+        <span class="a-tab on"><svg class="ic sm"><use href="#i-dash"/></svg>概览</span>
+        <span class="a-tab"><svg class="ic sm"><use href="#i-shield"/></svg>审核<span class="a-badge">2</span></span>
+        <span class="a-tab"><svg class="ic sm"><use href="#i-rss"/></svg>订阅源<span class="a-badge warn">3</span></span>
+        <span class="a-tab"><svg class="ic sm"><use href="#i-users"/></svg>用户</span>
+        <span class="a-tab"><svg class="ic sm"><use href="#i-spark"/></svg>AI</span>
+      </nav>
+      <div class="a-kpis">
+        <div class="a-kpi"><div class="a-kpi-h"><span class="a-chip"><svg class="ic sm"><use href="#i-shield"/></svg></span>待审投稿</div><b>2</b><small><span class="stack"><span class="av c1">L</span><span class="av c5">Z</span></span>最早 07:12</small></div>
+        <div class="a-kpi"><div class="a-kpi-h"><span class="a-chip"><svg class="ic sm"><use href="#i-rss"/></svg></span>抓取异常</div><b>3</b><small><span class="stack"><span class="fav c4">E</span><span class="fav c3">G</span><span class="fav c7">C</span></span>/ 56 个源</small></div>
+        <div class="a-kpi"><div class="a-kpi-h"><span class="a-chip"><svg class="ic sm"><use href="#i-spark"/></svg></span>站点 AI</div><b style="font-size:22px;margin:14px 0 8px">正常</b><small><span class="a-pill ok"><i></i>后台管理</span></small></div>
+        <div class="a-kpi"><div class="a-kpi-h"><span class="a-chip"><svg class="ic sm"><use href="#i-users"/></svg></span>注册用户</div><b>1</b><small><span class="av c6">A</span>停用 0</small></div>
+      </div>
+      <div class="a-card">
+        <div class="a-card-h"><div><h4>需要处理</h4><p>处理完会自动消失。</p></div></div>
+        <div class="a-row"><span class="stack"><span class="av c1">L</span><span class="av c5">Z</span></span><div class="grow"><div class="t">2 条投稿等待审核</div><div class="m">example.com/post · example.org/essay</div></div><span class="a-pill warn"><i></i>待审</span><span class="a-btn pri">审核</span></div>
+        <div class="a-row"><span class="stack"><span class="fav c4">E</span><span class="fav c3">G</span><span class="fav c7">C</span></span><div class="grow"><div class="t">3 个订阅源连续抓取失败</div><div class="m">Every、Gwern Branwen、ChinAI Newsletter</div></div><span class="a-pill warn"><i></i>失败</span><span class="a-btn">查看</span></div>
+      </div>
+      <div class="a-card">
+        <div class="a-card-h"><div><h4>系统</h4></div></div>
+        <div class="a-sys"><span class="a-pill">版本化翻译 · canary</span><span class="a-pill">翻译队列 0</span><span class="a-pill">Onepage · 仅管理员</span><span class="a-pill ok"><i></i>Key 加密主密钥已设置</span></div>
+      </div>
+    </div></div>
+
+    <div class="screen-label">AI</div>
+    <div class="screen"><div class="a anim">
+      <div class="a-top">
+        <div><div class="a-eyebrow">管理后台</div><h3>站点 AI</h3><p>由站点付费，对所有读者生效。读者自带的 Key 在各自的「我的 AI」里。</p></div>
+        <div class="a-actions"><span class="a-btn pri"><svg class="ic sm"><use href="#i-plus"/></svg>添加供应商</span></div>
+      </div>
+      <nav class="a-tabs">
+        <span class="a-tab"><svg class="ic sm"><use href="#i-dash"/></svg>概览</span>
+        <span class="a-tab"><svg class="ic sm"><use href="#i-shield"/></svg>审核<span class="a-badge">2</span></span>
+        <span class="a-tab"><svg class="ic sm"><use href="#i-rss"/></svg>订阅源<span class="a-badge warn">3</span></span>
+        <span class="a-tab"><svg class="ic sm"><use href="#i-users"/></svg>用户</span>
+        <span class="a-tab on"><svg class="ic sm"><use href="#i-spark"/></svg>AI</span>
+      </nav>
+      <div class="a-card">
+        <div class="a-card-h"><div><h4>供应商</h4><p>先连接并拉取模型，下面的任务才能选用。</p></div></div>
+        <div class="a-row"><span class="a-logo c5">DS</span><div class="grow"><div class="t">DeepSeek</div><div class="m">OpenAI 兼容 · 1 个模型</div></div><span class="a-pill ok"><svg class="ic sm"><use href="#i-lock"/></svg>····a1b2</span><span class="a-btn">编辑</span></div>
+        <div class="a-row"><span class="a-logo c3">OR</span><div class="grow"><div class="t">OpenRouter</div><div class="m">OpenAI 兼容 · 启用 3 / 4 个模型</div></div><span class="a-pill ok"><svg class="ic sm"><use href="#i-lock"/></svg>····9f3c</span><span class="a-btn">收起</span></div>
+        <div class="a-open">
+          <div class="a-field"><span>Base URL</span><div class="a-sealed"><span class="mono grow">https://openrouter.ai/api/v1</span></div></div>
+          <div class="a-field"><span>API Key</span><div class="a-sealed"><svg class="ic sm"><use href="#i-lock"/></svg><span class="grow">已加密保存 ····9f3c · 08:30 验证通过</span><span class="a-btn">更换 Key</span></div></div>
+          <div class="a-field"><span>模型</span><div><div class="a-fetch"><svg class="ic sm"><use href="#i-refresh"/></svg>已拉取 4 个 · 2 分钟前 · 点芯片启用或停用</div></div></div>
+          <div class="a-field"><span></span><div class="a-mchips">
+            <span class="a-mchip on"><svg class="ic sm"><use href="#i-check"/></svg><span class="mono">anthropic/claude-sonnet-4</span></span>
+            <span class="a-mchip on"><svg class="ic sm"><use href="#i-check"/></svg><span class="mono">google/gemini-2.5-flash</span></span>
+            <span class="a-mchip on"><svg class="ic sm"><use href="#i-check"/></svg><span class="mono">openai/gpt-4o-mini</span></span>
+            <span class="a-mchip"><span class="mono">deepseek/deepseek-chat</span></span>
+          </div></div>
+        </div>
+      </div>
+      <div class="a-card">
+        <div class="a-card-h"><div><h4>任务模型</h4><p>只能从已启用的模型里选。</p></div></div>
+        <div class="a-route"><span class="lbl"><span class="a-chip"><svg class="ic sm"><use href="#i-spark"/></svg></span>默认</span><div class="a-sel"><span class="mini c5">DS</span><span class="mono grow">deepseek-v4-flash</span><svg class="ic sm"><use href="#i-down"/></svg></div></div>
+        <div class="a-route"><span class="lbl"><span class="a-chip"><svg class="ic sm"><use href="#i-lang"/></svg></span>全文翻译</span><div class="a-sel"><span class="mini c3">OR</span><span class="mono grow">google/gemini-2.5-flash</span><svg class="ic sm"><use href="#i-down"/></svg></div></div>
+        <div class="a-route"><span class="lbl"><span class="a-chip"><svg class="ic sm"><use href="#i-pen"/></svg></span>改写草稿</span><div class="a-sel"><span class="mini c3">OR</span><span class="mono grow">anthropic/claude-sonnet-4</span><svg class="ic sm"><use href="#i-down"/></svg></div></div>
+        <div class="a-route"><span class="lbl"><span class="a-chip"><svg class="ic sm"><use href="#i-file"/></svg></span>其余 4 个任务</span><div class="a-sel follow"><span class="grow">标题翻译、Onepage、文章对话、期刊摘要 · 跟随默认</span><svg class="ic sm"><use href="#i-down"/></svg></div></div>
+        <div class="a-foot"><span>2 项未保存</span><span class="a-btn pri">保存</span></div>
+      </div>
+    </div></div>
+  </article>
+  <section class="summary" data-design-structure="A">
+    <h5>结构</h5>
+    <ul>
+      <li>开头：小眉题加 30px 大标题，右上角搜索和返回阅读器。</li>
+      <li>主体：上下排列的面板；概览是四张大数字卡、需要处理、系统状态；AI 是供应商在上、任务模型在下。</li>
+      <li>导航：标题下方一条胶囊式图标标签，审核和订阅源带数字徽章。</li>
+      <li>结尾：每个面板底部显示未保存数和保存按钮。</li>
+      <li>手机端：标签横向滑动，数字卡两列，表单上下排，按钮不小于 44px。</li>
+    </ul>
+  </section>
+  <section class="summary" data-design-foundation="A">
+    <h5>系统</h5>
+    <ul>
+      <li>颜色：浅色中性底，Namoo 深绿做唯一强调色，琥珀色只表示需要处理。</li>
+      <li>字体：系统字体，标题 30px、字距收紧，数字卡 30px，模型 ID 用等宽。</li>
+      <li>形状与质感：12px 圆角卡片，细线边框加很淡的投影，悬停抬起 2px。</li>
+      <li>图标：线性图标，头像和站点图标叠放。</li>
+      <li>动效：进入页面时依次渐入，悬停抬起，芯片切换有过渡；系统设置「减少动态效果」时全部关闭。</li>
+    </ul>
+  </section>
+</div>
+
+<!-- ======================= B ======================= -->
+<div class="option opt-b">
+  <div class="opt-title"><b>B</b><span>Namoo 工作台</span></div>
+  <p class="opt-thesis">最接近 Linear 的产品形态：左侧图标侧栏分组并带计数，底部是你的头像；概览是收件箱，选中一条，右边滑出预览面板直接处理；AI 页是供应商列表加属性面板，模型用开关。深色、分层表面、⌘K 和 ⌘S 键盘操作。</p>
+  <article data-design-option="B" data-design-name="Namoo 工作台" data-structure-archetype="workbench">
+    <div class="screen-label">概览</div>
+    <div class="screen"><div class="b">
+      <aside class="b-side">
+        <div class="b-ws"><span class="logo">N</span>Namoo 管理<svg class="ic sm"><use href="#i-down"/></svg></div>
+        <div class="b-find"><svg class="ic sm"><use href="#i-search"/></svg>搜索<kbd>⌘K</kbd></div>
+        <div class="b-grp">处理</div>
+        <div class="b-nav on"><svg class="ic sm"><use href="#i-inbox"/></svg><span class="lbl">收件箱</span><span class="n warn">3</span></div>
+        <div class="b-nav"><svg class="ic sm"><use href="#i-shield"/></svg><span class="lbl">审核</span><span class="n">2</span></div>
+        <div class="b-nav"><svg class="ic sm"><use href="#i-rss"/></svg><span class="lbl">订阅源</span><span class="n warn">3</span></div>
+        <div class="b-grp">站点</div>
+        <div class="b-nav"><svg class="ic sm"><use href="#i-users"/></svg><span class="lbl">用户</span><span class="n">1</span></div>
+        <div class="b-nav"><svg class="ic sm"><use href="#i-spark"/></svg><span class="lbl">AI</span></div>
+        <div class="b-me"><span class="av c6">A</span><div class="grow">Admin<small>管理员</small></div><svg class="ic sm"><use href="#i-back"/></svg></div>
+      </aside>
+      <div class="b-main">
+        <div class="b-pane">
+          <div class="b-head"><h3>收件箱</h3><div class="b-filters"><span class="b-filter on">全部 3</span><span class="b-filter">已处理</span></div></div>
+          <div class="b-item sel"><span class="stack"><span class="av c1">L</span><span class="av c5">Z</span></span><div class="grow"><div class="t">2 条投稿等待审核</div><div class="m">example.com/post 等</div></div><span class="b-tag warn">待审</span><time>07:12</time></div>
+          <div class="b-item"><span class="stack"><span class="fav c4">E</span><span class="fav c3">G</span><span class="fav c7">C</span></span><div class="grow"><div class="t">3 个订阅源连续抓取失败</div><div class="m">Every 已失败 3 次</div></div><span class="b-tag err">失败</span><time>08:41</time></div>
+          <div class="b-item"><span class="b-plogo c3">OR</span><div class="grow"><div class="t">OpenRouter 有 1 个在用模型已下架</div><div class="m">影响：改写草稿</div></div><span class="b-tag warn">需处理</span><time>08:30</time></div>
+          <div class="b-item"><span class="av c6">A</span><div class="grow"><div class="t">用户与账号无异常</div><div class="m">注册 1 · 停用 0</div></div><span class="b-tag ok">正常</span><time>08:00</time></div>
+        </div>
+        <aside class="b-peek">
+          <h4>2 条投稿等待审核</h4>
+          <div class="b-sub"><div class="who"><span class="av c1">L</span>lin<small>07:12</small></div><div class="url mono">example.com/post</div><div class="b-acts"><span class="b-btn pri"><svg class="ic sm"><use href="#i-check"/></svg>批准</span><span class="b-btn">拒绝</span></div></div>
+          <div class="b-sub"><div class="who"><span class="av c5">Z</span>zhou<small>08:12</small></div><div class="url mono">example.org/essay</div><div class="b-acts"><span class="b-btn pri"><svg class="ic sm"><use href="#i-check"/></svg>批准</span><span class="b-btn">拒绝</span></div></div>
+        </aside>
+      </div>
+    </div></div>
+
+    <div class="screen-label">AI</div>
+    <div class="screen"><div class="b">
+      <aside class="b-side">
+        <div class="b-ws"><span class="logo">N</span>Namoo 管理<svg class="ic sm"><use href="#i-down"/></svg></div>
+        <div class="b-find"><svg class="ic sm"><use href="#i-search"/></svg>搜索<kbd>⌘K</kbd></div>
+        <div class="b-grp">处理</div>
+        <div class="b-nav"><svg class="ic sm"><use href="#i-inbox"/></svg><span class="lbl">收件箱</span><span class="n warn">3</span></div>
+        <div class="b-nav"><svg class="ic sm"><use href="#i-shield"/></svg><span class="lbl">审核</span><span class="n">2</span></div>
+        <div class="b-nav"><svg class="ic sm"><use href="#i-rss"/></svg><span class="lbl">订阅源</span><span class="n warn">3</span></div>
+        <div class="b-grp">站点</div>
+        <div class="b-nav"><svg class="ic sm"><use href="#i-users"/></svg><span class="lbl">用户</span><span class="n">1</span></div>
+        <div class="b-nav on"><svg class="ic sm"><use href="#i-spark"/></svg><span class="lbl">AI</span></div>
+        <div class="b-me"><span class="av c6">A</span><div class="grow">Admin<small>管理员</small></div><svg class="ic sm"><use href="#i-back"/></svg></div>
+      </aside>
+      <div class="b-pane">
+        <div class="b-head"><h3>站点 AI</h3><div class="b-seg"><span class="on">供应商</span><span>任务模型</span></div></div>
+        <div class="b-ai">
+          <div class="b-plist">
+            <div class="b-prov"><span class="b-plogo c5">DS</span><div>DeepSeek<small>1 个模型</small></div></div>
+            <div class="b-prov on"><span class="b-plogo c3">OR</span><div>OpenRouter<small>3 / 4 个模型</small></div></div>
+            <div class="b-prov add"><svg class="ic sm"><use href="#i-plus"/></svg>添加供应商</div>
+          </div>
+          <div class="b-det">
+            <div class="b-det-h"><span class="b-plogo c3">OR</span><h4>OpenRouter</h4><span class="b-tag ok">已连接</span></div>
+            <div class="b-props">
+              <div class="b-prop"><span>协议</span><span>OpenAI 兼容</span></div>
+              <div class="b-prop"><span>Base URL</span><span class="mono">https://openrouter.ai/api/v1</span></div>
+              <div class="b-prop"><span><svg class="ic sm"><use href="#i-key"/></svg>API Key</span><div class="b-key"><svg class="ic sm"><use href="#i-lock"/></svg><span class="grow mono">····9f3c · 08:30 验证通过</span><span class="b-btn">更换</span></div></div>
+            </div>
+            <div class="b-mh"><b>模型</b><span class="grow">已拉取 4 个 · 刚刚</span><span class="b-btn"><svg class="ic sm"><use href="#i-refresh"/></svg>重新拉取</span></div>
+            <div>
+              <div class="b-mrow"><span class="b-sw on"></span><span class="mono grow">anthropic/claude-sonnet-4</span><span class="b-tag">改写草稿</span></div>
+              <div class="b-mrow"><span class="b-sw on"></span><span class="mono grow">google/gemini-2.5-flash</span><span class="b-tag">全文翻译</span></div>
+              <div class="b-mrow"><span class="b-sw on"></span><span class="mono grow">openai/gpt-4o-mini</span></div>
+              <div class="b-mrow"><span class="b-sw"></span><span class="mono grow">deepseek/deepseek-chat</span></div>
+            </div>
+            <div class="b-save"><span>2 项改动未保存</span><span><span class="b-btn">撤销</span> <span class="b-btn pri">保存<kbd>⌘S</kbd></span></span></div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+  </article>
+  <section class="summary" data-design-structure="B">
+    <h5>结构</h5>
+    <ul>
+      <li>开头：没有页面大标题，侧栏顶部是工作区名和 ⌘K 搜索，进来就是收件箱。</li>
+      <li>主体：概览是收件箱列表加右侧预览面板，在预览里直接批准或拒绝；AI 是供应商列表加属性面板，「任务模型」用分段切换。</li>
+      <li>导航：左侧图标侧栏，分「处理」「站点」两组，带计数，底部是头像。</li>
+      <li>结尾：面板底部浮出「N 项改动未保存 · 撤销 · 保存 ⌘S」。</li>
+      <li>手机端：侧栏变成底部图标标签栏，预览面板落到列表下方，供应商列表变横向滑动。</li>
+    </ul>
+  </section>
+  <section class="summary" data-design-foundation="B">
+    <h5>系统</h5>
+    <ul>
+      <li>颜色：近黑的四级表面阶梯，提亮的 Namoo 绿做唯一强调色，琥珀和红只表示状态。</li>
+      <li>字体：系统字体 12.5px，标题收紧字距，ID、时间、快捷键用等宽。</li>
+      <li>形状与质感：8px 圆角，细线边框，面板顶部有极淡的高光边，不用投影。</li>
+      <li>图标：线性图标侧栏，头像、站点图标和供应商标识都用彩色小方块或圆点。</li>
+      <li>动效：预览面板从右侧滑入，开关有滑动过渡，保存栏延迟浮出；减少动效时全部关闭。</li>
+    </ul>
+  </section>
+</div>
+
+<!-- ======================= C ======================= -->
+<div class="option opt-c">
+  <div class="opt-title"><b>C</b><span>米色便当盒</span></div>
+  <p class="opt-thesis">更有温度：左侧是悬浮的圆角图标坞，概览用大小不一的「便当盒」卡片，最重要的一块用品牌深绿填满；AI 页是供应商卡片墙，点开后从右侧滑出半透明抽屉完成编辑。米色纸面，大圆角，大数字。</p>
+  <article data-design-option="C" data-design-name="米色便当盒" data-structure-archetype="bento-canvas">
+    <div class="screen-label">概览</div>
+    <div class="screen"><div class="c">
+      <nav class="c-dock"><div class="c-dock-in">
+        <span class="c-dk logo">N</span><span class="c-sep"></span>
+        <span class="c-dk on"><svg class="ic"><use href="#i-dash"/></svg></span>
+        <span class="c-dk"><svg class="ic"><use href="#i-shield"/></svg><sup></sup></span>
+        <span class="c-dk"><svg class="ic"><use href="#i-rss"/></svg><sup></sup></span>
+        <span class="c-dk"><svg class="ic"><use href="#i-users"/></svg></span>
+        <span class="c-dk"><svg class="ic"><use href="#i-spark"/></svg></span>
+        <span class="c-sep"></span>
+        <span class="c-dk"><svg class="ic"><use href="#i-back"/></svg></span>
+      </div></nav>
+      <div class="c-main anim">
+        <div class="c-date">11 月 30 日 · 周一</div>
+        <h3 class="c-hello">下午好，Admin。<br />有 <em>2 件事</em>等你处理。</h3>
+        <p class="c-lead">其余一切正常。</p>
+        <div class="c-bento">
+          <div class="c-tile big"><div class="c-tl"><svg class="ic sm"><use href="#i-shield"/></svg>待审投稿</div><div class="c-num">2</div><div class="c-sub"><span class="stack"><span class="av c1">L</span><span class="av c5">Z</span></span>最早一条提交于 07:12</div><span class="c-btn light">开始审核</span></div>
+          <div class="c-tile"><div class="c-tl"><svg class="ic sm"><use href="#i-rss"/></svg>抓取异常</div><div class="c-num">3</div><div class="c-sub"><span class="stack"><span class="fav c4">E</span><span class="fav c3">G</span><span class="fav c7">C</span></span>共 56 个源</div></div>
+          <div class="c-tile"><div class="c-tl"><svg class="ic sm"><use href="#i-spark"/></svg>站点 AI</div><div class="c-num" style="font-size:26px;letter-spacing:-.6px">正常</div><div class="c-sub"><span class="c-pill ok"><i></i>deepseek-v4-flash</span></div></div>
+          <div class="c-tile"><div class="c-tl"><svg class="ic sm"><use href="#i-users"/></svg>注册用户</div><div class="c-num">1</div><div class="c-sub"><span class="av c6">A</span>没有停用账号</div></div>
+          <div class="c-tile"><div class="c-tl"><svg class="ic sm"><use href="#i-lang"/></svg>翻译队列</div><div class="c-num">0</div><div class="c-sub">版本化翻译 canary</div></div>
+          <div class="c-tile wide"><span class="c-tl">系统</span><span class="c-pill">Onepage · 仅管理员</span><span class="c-pill ok"><i></i>Key 加密主密钥已设置</span><span class="c-pill">服务启动于 08:00</span></div>
+        </div>
+      </div>
+    </div></div>
+
+    <div class="screen-label">AI</div>
+    <div class="screen"><div class="c">
+      <nav class="c-dock"><div class="c-dock-in">
+        <span class="c-dk logo">N</span><span class="c-sep"></span>
+        <span class="c-dk"><svg class="ic"><use href="#i-dash"/></svg></span>
+        <span class="c-dk"><svg class="ic"><use href="#i-shield"/></svg><sup></sup></span>
+        <span class="c-dk"><svg class="ic"><use href="#i-rss"/></svg><sup></sup></span>
+        <span class="c-dk"><svg class="ic"><use href="#i-users"/></svg></span>
+        <span class="c-dk on"><svg class="ic"><use href="#i-spark"/></svg></span>
+        <span class="c-sep"></span>
+        <span class="c-dk"><svg class="ic"><use href="#i-back"/></svg></span>
+      </div></nav>
+      <div class="c-main">
+        <div class="c-date">站点 AI · 对所有读者生效</div>
+        <h3 class="c-hello">供应商</h3>
+        <p class="c-lead">点开一个供应商，连接、选模型、分配任务都在同一个抽屉里完成。</p>
+        <div class="c-provs">
+          <div class="c-prov"><span class="c-plogo c5">DS</span><b>DeepSeek</b><span class="c-pill ok"><i></i>1 个模型</span></div>
+          <div class="c-prov"><span class="c-plogo c3">OR</span><b>OpenRouter</b><span class="c-pill ok"><i></i>3 个模型</span></div>
+          <div class="c-prov dashed"><svg class="ic"><use href="#i-plus"/></svg>添加供应商</div>
+        </div>
+      </div>
+      <div class="c-scrim"></div>
+      <aside class="c-sheet">
+        <div class="c-sheet-h"><span class="c-plogo c3">OR</span><h4>OpenRouter</h4><span class="x"><svg class="ic sm"><use href="#i-x"/></svg></span></div>
+        <div class="c-sheet-b">
+          <div><div class="c-lab">API KEY</div><div class="c-sealed"><svg class="ic sm"><use href="#i-lock"/></svg><span class="grow">已加密保存 ····9f3c<br /><small style="color:var(--c-ink3)">08:30 验证通过 · 之后不能再查看</small></span><span class="c-btn">更换</span></div></div>
+          <div><div class="c-lab">模型 · 已拉取 4 个</div><div class="c-mods">
+            <span class="c-mod on"><svg class="ic sm"><use href="#i-check"/></svg><span class="mono">claude-sonnet-4</span></span>
+            <span class="c-mod on"><svg class="ic sm"><use href="#i-check"/></svg><span class="mono">gemini-2.5-flash</span></span>
+            <span class="c-mod on"><svg class="ic sm"><use href="#i-check"/></svg><span class="mono">gpt-4o-mini</span></span>
+            <span class="c-mod"><span class="mono">deepseek-chat</span></span>
+          </div></div>
+          <div><div class="c-lab">用于这些任务</div><div class="c-uses">
+            <div class="c-use"><svg class="ic sm"><use href="#i-lang"/></svg><span class="grow">全文翻译</span><span class="mono">gemini-2.5-flash</span></div>
+            <div class="c-use"><svg class="ic sm"><use href="#i-pen"/></svg><span class="grow">改写草稿</span><span class="mono">claude-sonnet-4</span></div>
+          </div></div>
+        </div>
+        <div class="c-sheet-f"><span class="c-btn">取消</span><span class="c-btn pri">保存</span></div>
+      </aside>
+    </div></div>
+  </article>
+  <section class="summary" data-design-structure="C">
+    <h5>结构</h5>
+    <ul>
+      <li>开头：日期小字加两行问候大标题，直接说出有几件事要处理。</li>
+      <li>主体：概览是大小不一的便当盒卡片，最紧急的一块最大并用品牌绿填满；AI 是供应商卡片墙，编辑在右侧抽屉里完成。</li>
+      <li>导航：左侧悬浮圆角图标坞，有待办的分区带小圆点。</li>
+      <li>结尾：抽屉底部固定「取消 / 保存」。</li>
+      <li>手机端：图标坞移到底部居中悬浮，卡片两列，抽屉变成从底部升起的面板。</li>
+    </ul>
+  </section>
+  <section class="summary" data-design-foundation="C">
+    <h5>系统</h5>
+    <ul>
+      <li>颜色：取自 Namoo 图标的米色做底，品牌深绿做强调和主卡片底色，赭色表示待办。</li>
+      <li>字体：问候标题 32px、数字 44px，字距收紧；正文系统字体 13px。</li>
+      <li>形状与质感：18px 大圆角，柔和暖色投影，抽屉用半透明磨砂。</li>
+      <li>图标：悬浮图标坞，头像、站点图标叠放，模型用胶囊芯片。</li>
+      <li>动效：卡片依次渐入，悬停抬起 3px，图标坞放大，抽屉滑入；减少动效时全部关闭。</li>
+    </ul>
+  </section>
+</div>
+
+<!-- ======================= D ======================= -->
+<div class="option opt-d">
+  <div class="opt-title"><b>D</b><span>路由图谱</span></div>
+  <p class="opt-thesis">顶部居中的胶囊导航；概览用一句大字告诉你今天要做什么，下面是带状态节点的时间线；AI 页把「任务 → 模型」画成连线图，一眼看出每个任务用的是哪个模型，点任务节点弹出模型选择。石墨深色，绿色连线。</p>
+  <article data-design-option="D" data-design-name="路由图谱" data-structure-archetype="map-diagram">
+    <div class="screen-label">概览</div>
+    <div class="screen"><div class="d">
+      <div class="d-bar">
+        <div class="d-brand"><span class="logo">N</span>Namoo</div>
+        <nav class="d-nav"><span class="d-nv on"><svg class="ic sm"><use href="#i-dash"/></svg>概览</span><span class="d-nv"><svg class="ic sm"><use href="#i-shield"/></svg>审核<b>2</b></span><span class="d-nv"><svg class="ic sm"><use href="#i-rss"/></svg>订阅源<b>3</b></span><span class="d-nv"><svg class="ic sm"><use href="#i-users"/></svg>用户</span><span class="d-nv"><svg class="ic sm"><use href="#i-spark"/></svg>AI</span></nav>
+        <div class="d-right"><span class="d-k"><svg class="ic sm"><use href="#i-cmd"/></svg><kbd>K</kbd></span><span class="av c6">A</span></div>
+      </div>
+      <div class="d-body anim">
+        <h3 class="d-hero">今天有 <a>2 条投稿</a>和 <a>3 个失败的订阅源</a>需要你处理。<span>站点 AI 和用户都正常。</span></h3>
+        <p class="d-sub">11 月 30 日 · 按时间倒序</p>
+        <div class="d-tl">
+          <div class="d-ev err"><span class="fav c4">E</span><div class="grow">Every 抓取失败<div class="m">已连续 3 次 · 同时失败的还有 Gwern Branwen、ChinAI Newsletter</div></div><time>08:41</time><span class="d-btn">查看</span></div>
+          <div class="d-ev todo"><span class="fav c3">OR</span><div class="grow">OpenRouter 模型列表已刷新<div class="m">4 个模型，1 个在用模型已下架</div></div><time>08:30</time><span class="d-btn">处理</span></div>
+          <div class="d-ev todo"><span class="av c5">Z</span><div class="grow">新投稿等待审核<div class="m mono">example.org/essay</div></div><time>08:12</time><span class="d-btn pri">审核</span></div>
+          <div class="d-ev ok"><span class="fav c6">N</span><div class="grow">服务启动<div class="m">版本化翻译 canary · Onepage 仅管理员 · Key 加密主密钥已设置</div></div><time>08:00</time></div>
+        </div>
+      </div>
+    </div></div>
+
+    <div class="screen-label">AI</div>
+    <div class="screen"><div class="d">
+      <div class="d-bar">
+        <div class="d-brand"><span class="logo">N</span>Namoo</div>
+        <nav class="d-nav"><span class="d-nv"><svg class="ic sm"><use href="#i-dash"/></svg>概览</span><span class="d-nv"><svg class="ic sm"><use href="#i-shield"/></svg>审核<b>2</b></span><span class="d-nv"><svg class="ic sm"><use href="#i-rss"/></svg>订阅源<b>3</b></span><span class="d-nv"><svg class="ic sm"><use href="#i-users"/></svg>用户</span><span class="d-nv on"><svg class="ic sm"><use href="#i-spark"/></svg>AI</span></nav>
+        <div class="d-right"><span class="d-k"><svg class="ic sm"><use href="#i-cmd"/></svg><kbd>K</kbd></span><span class="av c6">A</span></div>
+      </div>
+      <div class="d-body" style="padding-bottom:84px">
+        <div class="d-ai-h"><div><h3>任务 → 模型</h3><p>实线是单独指定，虚线是跟随默认。点任务换模型。</p></div><span class="d-btn"><svg class="ic sm"><use href="#i-plus"/></svg>供应商</span></div>
+        <div class="d-canvas">
+          <svg class="wires" viewBox="0 0 100 318" preserveAspectRatio="none" aria-hidden="true">
+            <path class="on" d="M30 17 C 46 17, 46 49, 62 49" />
+            <path class="follow" d="M30 61 C 46 61, 46 49, 62 49" />
+            <path class="on" d="M30 105 C 46 105, 46 185, 62 185" />
+            <path class="on" d="M30 149 C 46 149, 46 140, 62 140" />
+            <path class="follow" d="M30 193 C 46 193, 46 49, 62 49" />
+            <path class="follow" d="M30 237 C 46 237, 46 49, 62 49" />
+            <path class="follow" d="M30 281 C 46 281, 46 49, 62 49" />
+          </svg>
+          <div class="d-col tasks">
+            <div class="d-node def"><svg class="ic sm"><use href="#i-spark"/></svg><b>默认</b></div>
+            <div class="d-node"><svg class="ic sm"><use href="#i-file"/></svg>标题翻译<span class="tag">跟随</span></div>
+            <div class="d-node"><svg class="ic sm"><use href="#i-lang"/></svg>全文翻译</div>
+            <div class="d-node sel"><svg class="ic sm"><use href="#i-pen"/></svg>改写草稿</div>
+            <div class="d-node"><svg class="ic sm"><use href="#i-file"/></svg>Onepage<span class="tag">跟随</span></div>
+            <div class="d-node"><svg class="ic sm"><use href="#i-chat"/></svg>文章对话<span class="tag">跟随</span></div>
+            <div class="d-node"><svg class="ic sm"><use href="#i-book"/></svg>期刊摘要<span class="tag">跟随</span></div>
+          </div>
+          <div class="d-col models">
+            <div class="d-ph"><span class="lg c5">DS</span>DeepSeek<small>····a1b2</small></div>
+            <div class="d-node"><span class="mono">deepseek-v4-flash</span></div>
+            <div class="d-ph" style="margin-top:22px"><span class="lg c3">OR</span>OpenRouter<small>····9f3c</small></div>
+            <div class="d-node"><span class="mono">anthropic/claude-sonnet-4</span></div>
+            <div class="d-node" style="margin-top:6px"><span class="mono">google/gemini-2.5-flash</span></div>
+            <div class="d-node off" style="margin-top:6px"><span class="mono">openai/gpt-4o-mini</span><span class="tag">未分配</span></div>
+          </div>
+          <div class="d-pop">
+            <h5>改写草稿使用</h5>
+            <div class="d-opt on"><span class="mono">anthropic/claude-sonnet-4</span><svg class="ic sm"><use href="#i-check"/></svg></div>
+            <div class="d-opt"><span class="mono">google/gemini-2.5-flash</span></div>
+            <div class="d-opt"><span class="mono">openai/gpt-4o-mini</span></div>
+            <div class="d-opt"><span class="mono">deepseek-v4-flash</span></div>
+            <div class="d-opt">跟随默认</div>
+          </div>
+        </div>
+        <div class="d-list">
+          <div class="d-li"><svg class="ic sm"><use href="#i-spark"/></svg><div class="grow"><b>默认</b><small class="mono">DeepSeek · deepseek-v4-flash</small></div><svg class="ic sm"><use href="#i-down"/></svg></div>
+          <div class="d-li"><svg class="ic sm"><use href="#i-lang"/></svg><div class="grow">全文翻译<small class="mono">OpenRouter · google/gemini-2.5-flash</small></div><svg class="ic sm"><use href="#i-down"/></svg></div>
+          <div class="d-li"><svg class="ic sm"><use href="#i-pen"/></svg><div class="grow">改写草稿<small class="mono">OpenRouter · anthropic/claude-sonnet-4</small></div><svg class="ic sm"><use href="#i-down"/></svg></div>
+          <div class="d-li"><svg class="ic sm"><use href="#i-file"/></svg><div class="grow">其余 4 个任务<small>跟随默认</small></div><svg class="ic sm"><use href="#i-down"/></svg></div>
+        </div>
+      </div>
+      <div class="d-float"><span>2 项未保存</span><span class="d-btn">撤销</span><span class="d-btn pri">保存</span></div>
+    </div></div>
+  </article>
+  <section class="summary" data-design-structure="D">
+    <h5>结构</h5>
+    <ul>
+      <li>开头：顶部一行，左边品牌，中间胶囊导航，右边 ⌘K 和头像；概览第一句大字直接说今天要做什么，其中的关键词就是链接。</li>
+      <li>主体：概览是带彩色状态节点的时间线，每条可直接处理；AI 是「任务 → 模型」连线图，实线单独指定、虚线跟随默认。</li>
+      <li>导航：顶部居中的胶囊导航，带待办数，加 ⌘K 命令面板。</li>
+      <li>结尾：底部居中悬浮「2 项未保存 · 撤销 · 保存」胶囊。</li>
+      <li>手机端：导航换到第二行横向滑动，连线图变成任务列表，每行一个合并下拉。</li>
+    </ul>
+  </section>
+  <section class="summary" data-design-foundation="D">
+    <h5>系统</h5>
+    <ul>
+      <li>颜色：石墨深色，顶部有很淡的光晕，Namoo 绿用于连线、选中和主按钮，琥珀和红只表示状态。</li>
+      <li>字体：概览大字 30px、AI 标题 26px，字距收紧；模型 ID 用等宽。</li>
+      <li>形状与质感：10–12px 圆角节点，选中有绿色光圈，弹层和底部胶囊用磨砂玻璃。</li>
+      <li>图标：每个任务一个图标，供应商用彩色标识，时间线节点按状态着色。</li>
+      <li>动效：连线依次画出，弹层和保存胶囊延迟浮出，时间线悬停右移；减少动效时全部关闭。</li>
+    </ul>
+  </section>
+</div>
+
+</main>
+</body>
+</html>

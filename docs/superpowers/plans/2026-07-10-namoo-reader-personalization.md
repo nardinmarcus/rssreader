@@ -1,6 +1,8 @@
 # Namoo Reader 个性化实施计划
 
 **依据：** `docs/superpowers/specs/2026-07-10-namoo-reader-personalization-design.md`
+**状态：** 已完成并部署；正文保留 2026-07-10 的实施基线
+**实施提交：** `90eabc1`
 
 ## 实施原则
 
@@ -234,7 +236,9 @@ NAMOO_READER_DATA_DIR="$(mktemp -d)" node scripts/refresh-worker.js --kind=refre
 **验证：**
 
 ```bash
-node --check server.js lib/*.js scripts/*.js public/app.js
+node --check server.js
+find lib scripts -type f -name '*.js' -print0 | xargs -0 -n1 node --check
+node --check public/app.js
 npm test
 npm audit --omit=dev
 docker compose config

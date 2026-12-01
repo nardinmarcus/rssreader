@@ -86,6 +86,49 @@ async function adminCookie(baseUrl) {
   return String(result.response.headers.get('set-cookie') || '').split(';')[0];
 }
 
+async function memberCookie(baseUrl) {
+  const result = await jsonRequest(baseUrl, '/api/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'member@example.com',
+      password: 'test-password-123',
+      displayName: 'Onepage reader',
+    }),
+  });
+  assert.equal(result.response.status, 200, JSON.stringify(result.body));
+  assert.equal(result.body.user.role, 'user');
+  return String(result.response.headers.get('set-cookie') || '').split(';')[0];
+}
+
+for (const mode of ['off', 'admin', 'all']) {
+  test(`Onepage ${mode} rollout enforces anonymous, member and admin access`, { timeout: 30000 }, async () => {
+    const dataDir = createTempDataDir(`onepage-api-access-${mode}-`);
+    let server;
+    try {
+      server = await startServer(dataDir, { ONEPAGE_MODE: mode });
+      const member = await memberCookie(server.baseUrl);
+      const admin = await adminCookie(server.baseUrl);
+      for (const [role, cookie] of [['anonymous', ''], ['user', member], ['admin', admin]]) {
+        const headers = cookie ? { Cookie: cookie } : {};
+        const enabled = role !== 'anonymous' && (mode === 'all' || (mode === 'admin' && role === 'admin'));
+        const me = await jsonRequest(server.baseUrl, '/api/me', { headers });
+        assert.equal(me.body.siteAi.onepageMode, mode);
+        assert.equal(me.body.siteAi.onepageEnabled, enabled, `${mode}/${role} metadata`);
+        for (const pathname of ['/api/entry/missing-entry/onepage', '/api/onepages/missing-onepage/publish']) {
+          const result = await jsonRequest(server.baseUrl, pathname, { method: 'POST', headers });
+          // Allowed callers reach the missing-resource check without an AI call or a write.
+          const expected = role === 'anonymous' ? 401 : enabled ? 404 : 403;
+          assert.equal(result.response.status, expected, `${mode}/${role} ${pathname}`);
+        }
+      }
+    } finally {
+      await stopServer(server);
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+}
+
 function seedCache(dataDir, entryId) {
   const paragraph = 'Reliable agents are evaluated on real tasks, recovery paths, and complete task outcomes. '.repeat(12);
   seedCacheFixture(dataDir, {
@@ -165,7 +208,7 @@ test('Onepage generation is limited to 20 requests per user per day', { timeout:
   }
 });
 
-test('Onepage API keeps previews private until explicit publication and survives restart', { timeout: 30000 }, async () => {
+test('ordinary members can generate private Onepages, explicitly publish and read them after restart', { timeout: 30000 }, async () => {
   const dataDir = createTempDataDir('onepage-api-');
   const entryId = 'onepage-api-entry';
   const capturePath = path.join(dataDir, 'onepage-request.json');
@@ -178,7 +221,7 @@ test('Onepage API keeps previews private until explicit publication and survives
       NODE_OPTIONS: `--require=${preloadPath}`,
       MOCK_ONEPAGE_CAPTURE_PATH: capturePath,
     });
-    const cookie = await adminCookie(server.baseUrl);
+    const cookie = await memberCookie(server.baseUrl);
     const me = await jsonRequest(server.baseUrl, '/api/me', { headers: { Cookie: cookie } });
     assert.equal(me.body.siteAi.onepageMode, 'all');
     assert.equal(me.body.siteAi.onepageEnabled, true);

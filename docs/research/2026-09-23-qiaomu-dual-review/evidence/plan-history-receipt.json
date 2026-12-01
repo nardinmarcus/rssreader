@@ -1,0 +1,63 @@
+{
+  "at": "2026-09-23T16:09:23.415121+00:00",
+  "verificationMethod": "coordinator independently parsed downloaded XML; feed URLs and HTTP results from Grok public-directory investigation",
+  "feeds": [
+    {
+      "feedUrl": "https://feed.xyzfm.space/dk4yh3pkpjp3",
+      "title": "张小珺Jùn｜商业访谈录",
+      "channelLink": "https://www.xiaoyuzhoufm.com/podcast/626b46ea9cbbf0451cf5a962?utm_source=rss",
+      "bytes": 1492099,
+      "sha256": "c6747e32954579a7a7d8d73309e41b1bf7b14c7c6cdb6eadd91d018aabe9ba80",
+      "itemCount": 156,
+      "oldest": "2022-04-29T03:30:56+00:00",
+      "newest": "2026-09-03T00:00:00+00:00",
+      "audioEnclosureCount": 156,
+      "pageDeclaredTotal": 156
+    },
+    {
+      "feedUrl": "https://feed.xyzfm.space/evgg6xle9rdc",
+      "title": "42章经",
+      "channelLink": "https://www.xiaoyuzhoufm.com/podcast/648b0b641c48983391a63f98?utm_source=rss",
+      "bytes": 687656,
+      "sha256": "64ff6df61890fd764b5cf511bad3cacda92ebdb3fa365a1d6352669d8934a6c1",
+      "itemCount": 70,
+      "oldest": "2023-07-29T16:47:31+00:00",
+      "newest": "2026-08-29T13:00:00+00:00",
+      "audioEnclosureCount": 70,
+      "pageDeclaredTotal": 70
+    },
+    {
+      "feedUrl": "https://feeds.fireside.fm/latetalk/rss",
+      "title": "晚点聊 LateTalk",
+      "channelLink": "https://podcast.latepost.com",
+      "bytes": 2996704,
+      "sha256": "e06d7dc33de80f87a64da3ec124e5d023648af22de478b8bddb284690bf9a66b",
+      "itemCount": 180,
+      "oldest": "2021-11-11T15:00:00+08:00",
+      "newest": "2026-09-02T07:30:00+08:00",
+      "audioEnclosureCount": 180,
+      "pageDeclaredTotal": 181
+    },
+    {
+      "feedUrl": "https://proxy.wavpub.com/caffebreve.xml",
+      "title": "半拿铁 | 商业沉浮录",
+      "channelLink": "https://www.ximalaya.com/album/60629838",
+      "bytes": 5388275,
+      "sha256": "ffaf3a93ebcc746886fbae505c913ca0922d639e4f92d103d2f3c50766014925",
+      "itemCount": 235,
+      "oldest": "2022-03-24T14:30:35+08:00",
+      "newest": "2026-09-23T20:00:00+08:00",
+      "audioEnclosureCount": 235,
+      "pageDeclaredTotal": 238
+    }
+  ],
+  "audioPlaybackVerified": false,
+  "pageTotalIsCompletenessProof": false,
+  "wavpubLicense": "https://wav.pub/copyright/podcast-license-v2",
+  "knownConstraints": [
+    "WavPub enclosure URL must be preserved; no audio mirroring",
+    "Half Latte feed exceeds existing 5 MiB RSS cap",
+    "Cross-provider episode identity not fully mapped",
+    "Wechat sample feeds expose 10 recent items; no verified older public path"
+  ]
+}

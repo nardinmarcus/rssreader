@@ -1,6 +1,9 @@
 node_modules/
 .DS_Store
 .superpowers/
+.design-extract/
+.archify/
+.impeccable/
 .env
 .env.local
 .env.*
@@ -10,3 +13,4 @@ data/state.json
 data/qmreader.sqlite*
 data/*.png
 data/*.log
+design-packs/*/references/
