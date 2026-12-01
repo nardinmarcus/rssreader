@@ -284,7 +284,10 @@
 
 **验证：**
 
-    node --check server.js lib/store.js lib/fetcher.js public/app.js
+    node --check server.js
+    node --check lib/store.js
+    node --check lib/fetcher.js
+    node --check public/app.js
     npm test
     git diff --check
 
@@ -319,5 +322,5 @@
 - 存储、治理事务和管理 API 提交为 `ce007e3`；用户管理工作台、响应式布局和弹窗边界提交为 `841c08f`。
 - 自动化测试 326/326 通过；资源哈希、语法和差异检查通过。真实浏览器完成桌面、390px 移动端、投稿分页、权限路由、转义和三类确认框验收。
 - 生产迁移前后均为 2 个用户、1 个管理员、1098 篇文章，管理员密码摘要不变；新增审计表初始 0 行，SQLite `quick_check=ok`。
-- 当前生产镜像为 `sha256:5b5252a32d7eb48f81a035d0b744fc3bdbad6e11a28361765c2d90ce3db91af3`；备份位于 `/opt/rssreader-backups/user-management-20260715T085942Z`，上一镜像保留为 `rssreader-namoo-reader:rollback-user-management-20260715T085942Z`。
+- 用户管理于 2026-07-15 部署时使用镜像 `sha256:5b5252a32d7eb48f81a035d0b744fc3bdbad6e11a28361765c2d90ce3db91af3`；备份位于 `/opt/rssreader-backups/user-management-20260715T085942Z`，上一镜像保留为 `rssreader-namoo-reader:rollback-user-management-20260715T085942Z`。
 - 生产 `.env` 中的引导密码已不是当前账号密码，因此没有重置管理员密码。管理员认证 GET 验收改在精确生产镜像与生产数据库快照组成的隔离容器完成；线上只执行匿名授权、静态资源、健康、SQLite 和数据事实的只读验证。

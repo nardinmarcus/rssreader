@@ -717,7 +717,7 @@
 
 # Onepage implementation plan
 
-> Implementation and the admin-only production canary are complete. Promotion to all signed-in users remains a separate approval gate.
+> Implementation, the admin-only production canary, and promotion to all signed-in users are complete. Production uses `ONEPAGE_MODE=all` as of 2026-09-20; anonymous generation remains denied and previews stay private until explicitly published.
 
 ## Product scope
 
@@ -800,7 +800,7 @@
 
 - [x] Add published Onepage items to the asset directory, My Space, contributor pages, reactions, RSS, sitemap, and social metadata.
 - [x] Add the local rollout gate `ONEPAGE_MODE=off|admin|all` (default `off`) and verify fixtures, provenance, mobile layout, stale behavior, and restart persistence locally.
-- [ ] Promote to signed-in users only after the canary passes and production logs show no job, migration, or authorization errors.
+- [x] Promote to signed-in users only after the canary passes and production logs show no job, migration, or authorization errors.
 
 ### Phase 4 — release candidate and deployment gate
 
@@ -839,6 +839,15 @@
 - Deployed the admin-only canary to production image `sha256:21d4518024bd...` with `ONEPAGE_MODE=admin`. The six approved sources refreshed 56 entries without source errors; after restart SQLite reports `quick_check=ok`, 0 foreign-key violations, 1 private Onepage, and 0 public Onepages.
 - The real DeepSeek canary exposed and fixed two production-only contract boundaries: Onepage now reserves 4,500 output tokens without changing other AI calls, and one contract-invalid response receives one validation-guided retry before failing closed. The final private canary survived restart, contains no images, and remains anonymous 404; it was not published.
 - Production desktop and 390px browser checks pass with no horizontal overflow, console errors, or private-Onepage leakage. The rollback package is `/opt/rssreader-backups/onepage-20260714T170142Z`; Comic and every image-generation/media-storage integration remain intentionally absent.
+
+### Signed-in rollout — 2026-09-20
+
+- User authorized promotion from `admin` to `all` after checking the canary and production logs. Preflight found 35 persisted Onepages (15 private, 20 public), with zero Onepage error, SQLite/migration error, or fatal markers in the available last-24-hour container logs (119 lines).
+- Added anonymous/member/admin access coverage for `off`, `admin`, and `all`, including generation and publication endpoints. The HTTP lifecycle regression now uses an ordinary member, not an administrator. All 24 Onepage tests pass, including private-to-public publication, restart persistence, and the 20-request daily limit.
+- A real browser against an isolated fixture and mock provider verified ordinary-member generation, private rendering, anonymous private-read 404, explicit publication followed by anonymous read 200, and a 390px layout without horizontal overflow. No synthetic users, generated content, or publication actions were added to production.
+- Backed up SQLite and configuration at `/opt/rssreader-backups/onepage-all-20260920T152523Z`; the consistent backup passed `quick_check=ok` and zero foreign-key violations. Only `/opt/rssreader/.env` changed (`ONEPAGE_MODE=admin` → `all`). Recreated only `namoo-reader` once, without a build or pull, using the existing image override.
+- Production retains source revision `a7f5bf60a0afcfcca9152c7d99f36de0bb7aa2a5` and image `sha256:82e67565df973e6b940a84b01780fb8a5a866221b5acf7cce3092b230db77a36`. Container `898c4f52f31c3adc57dc9cd4d9772b99c714ccfda45e8a44b12a2223a7fee9b1` is running with restart count 0. Onepage rows, user identities/password hashes/roles, and Source preferences match their pre-rollout digests; live SQLite passes `quick_check` and foreign-key checks, with no Onepage/SQLite/fatal log markers after activation.
+- Public `/`, `/api/me`, and `/api/sources` return 200. `/api/me` reports `onepageMode=all` and `onepageEnabled=false` for anonymous visitors; anonymous generation remains 401. Production browser checks confirm the new mode, 100 rendered article cards, clean page-error output, and no horizontal overflow at 390px. Authenticated generation/publication was verified only in the isolated fixture, not by mutating a production account.
 
 ---
 

@@ -23,7 +23,7 @@ Include:
 
 ## Secret Handling
 
-- Keep `.env`, `.env.local`, runtime SQLite files, cache files, logs, and screenshots out of Git.
+- Keep `.env`, `.env.local`, runtime SQLite files, cache files, logs, and screenshots containing secrets or private/runtime data out of Git.
 - The repository intentionally ships only `.env.example` with empty key values.
 - Server-side provider keys are loaded from environment variables or env files.
 - User-supplied AI keys are stored in browser localStorage and are sent only to the Namoo Reader backend for provider calls.

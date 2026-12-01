@@ -1,6 +1,7 @@
 node_modules/
 .DS_Store
 .superpowers/
+.design-extract/
 .env
 .env.local
 .env.*

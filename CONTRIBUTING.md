@@ -14,7 +14,7 @@ Namoo Reader is primarily maintained for 大月 Namoo's AI reading and creation 
 ## Before You Open A PR
 
 1. Keep changes scoped. Avoid unrelated refactors.
-2. Do not commit `.env`, API keys, SQLite files, cache files, logs, screenshots, or `node_modules`.
+2. Do not commit `.env`, API keys, SQLite files, cache files, logs, screenshots containing private/runtime data, unreviewed local QA captures, or `node_modules`.
 3. Run the relevant checks:
 
 ```bash

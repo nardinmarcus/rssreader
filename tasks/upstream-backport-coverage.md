@@ -21,7 +21,7 @@ Strategy: backport observable capabilities onto the Namoo architecture. Do not u
 | `.env.example` | Add fetch concurrency only; retain Namoo defaults and blank analytics configuration. | Environment diff and startup smoke test. |
 | `README.md` | Rewrite relevant security/moderation documentation in the Namoo public-first README; never accept upstream branding. | Brand scan and README review. |
 | `lib/background-jobs.js` | Backport bounded source concurrency and failure persistence; retain local hydration and SQLite reads. | Background-job tests plus hydration regressions. |
-| `lib/deepseek.js` | Backport retry/output validation, refusal/short-result persistence guards, and the DeepSeek lock; retain Namoo prompts/providers. Defer the larger structured-translation/resource-preservation pipeline. | Translation, request ownership, and prompt tests. |
+| `lib/deepseek.js` | Backport retry/output validation, refusal/short-result persistence guards, and the DeepSeek lock; retain Namoo prompts/providers. The larger structured-translation/resource-preservation pipeline was deferred from this baseline and completed separately in `7abc822`. | Translation, request ownership, and prompt tests. |
 | `lib/fetcher.js` | Backport public-network safety, decoding, retry/cache-write safety, and moderation operations; retain local source catalog/preferences and SQLite query paths. | Fetcher security tests, empty-cache source-of-truth test, TLDR/original-content tests. |
 | `lib/request-ai-config.js` | Adapt upstream helper: no browser key returns no caller overrides; BYOK preserves caller-owned config. | Request ownership tests. |
 | `lib/store.js` | Add moderation schema/functions and disabled-user checks; retain local data dir, projections, preferences, and bootstrap semantics. | Idempotent migration, auth/moderation tests, password restart test. |
@@ -52,7 +52,7 @@ Strategy: backport observable capabilities onto the Namoo architecture. Do not u
 - [x] Bounded response reads, safe favicon handling, and Node 22-compatible charset decoding.
 - [x] Concurrent refresh with persisted failure state and projection-safe cache writes.
 - [x] Truncated, interrupted, refused, and pathologically short AI output rejection before persistence.
-- [ ] Full structured translation coverage, HTML resource preservation/sanitization, and stale-hash invalidation. Intentionally deferred as a separate high-scope backport.
+- [ ] Full structured translation coverage, HTML resource preservation/sanitization, and stale-hash invalidation. Intentionally deferred from this backport ledger; completed separately in `7abc822`.
 - [x] Server-funded AI ignores all caller routing/tuning headers.
 - [x] DeepSeek uses its official endpoint and V4 Flash only; BYOK custom providers remain available.
 
