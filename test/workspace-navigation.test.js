@@ -90,6 +90,8 @@ function productionFixture() {
     wechatContentScopeLabel: () => '', wechatHistoryCoverageLabel: () => '', sourceCoverageNoticeLabel: () => '',
     toast: message => f.order.push(message), openAuth: () => f.order.push('login'),
     normalizeDashboardTab: x => x, setDashboardTab: x => { state.dashboardTab = x; },
+    isAdminDashboardTab: () => false, personalDashboardTab: x => x, dashboardPathMatches: () => true,
+    dashboardTitleFor: () => '我的空间 · Namoo Reader',
     dashboardUrlFor: () => '/me', renderProfileEditor() {}, loadNotifications() {}, renderMyAssetTabs() {}, renderMyAssets() {},
   } };
 }

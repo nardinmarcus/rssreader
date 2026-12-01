@@ -1235,6 +1235,8 @@ function mountWithApp(browser) {
     window: root, document: root.document, history: root.history, state,
     $: selector => root.document.querySelector(selector),
     api: async () => ({}), normalizeDashboardTab: x => x,
+    isAdminDashboardTab: () => false, personalDashboardTab: x => x, dashboardPathMatches: () => true,
+    dashboardTitleFor: () => '我的空间 · Namoo Reader',
     setDashboardTab: tab => { state.dashboardTab = tab; }, dashboardUrlFor: () => '/me',
     renderProfileEditor() {}, loadNotifications() {}, renderMyAssetTabs() {}, renderMyAssets() {},
     openAuth() {}, updateListTitle() {}, renderSidebar() {},
