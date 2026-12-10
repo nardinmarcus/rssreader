@@ -1336,3 +1336,127 @@ test('a stuck retry_wait Weekly blocked by conflicting evidence self-heals on th
     db.close();
   }
 });
+
+const WEEKLY_INPUT_DEADLINE_AT = Date.parse('2026-08-12T16:00:00.000Z');
+
+function serverPeriodicalSafeLog() {
+  const source = fs.readFileSync(path.join(projectDir, 'server.js'), 'utf8');
+  const literal = source.match(/^const PERIODICAL_WORKER_SAFE_LOG = (\/.*\/);$/m)[1];
+  return new Function(`return ${literal}`)();
+}
+
+test('Weekly input waits retry every 5 minutes until the deadline, then fail as expired without revival', async () => {
+  const db = fixtureDatabase();
+  try {
+    const logs = [];
+    const periodicals = createPeriodicalsModule({ db, mode: 'shadow', logger: line => logs.push(line) });
+    seedFrozenDaily(db, { periodKey: '2026-07-27', volumeNo: 1 });
+    DAILY_KEYS.forEach((periodKey, index) => {
+      if (index !== 2) seedFrozenDaily(db, { periodKey, volumeNo: index + 2 });
+    });
+    const safeLog = serverPeriodicalSafeLog();
+
+    const scheduled = periodicals.syncWeeklyRollup({ now: WEEKLY_BUILD_AT, trigger: 'deadline-test' });
+    assert.equal(scheduled.job.status, 'retry_wait');
+    assert.equal(scheduled.job.nextRetryAt, WEEKLY_BUILD_AT + 5 * 60 * 1000);
+    assert.match(logs.at(-1), / state=retry_wait durationMs=0 inputs=periodical:daily:2026-08-05:missing$/);
+    assert.equal(safeLog.test(logs.at(-1)), true);
+
+    const beforeDeadline = WEEKLY_INPUT_DEADLINE_AT - 1;
+    const retried = await periodicals.runNextBuild({ now: beforeDeadline });
+    assert.equal(retried.status, 'retry_wait');
+    assert.equal(retried.errorCode, 'ERR_PERIODICAL_WEEKLY_INPUTS_PENDING');
+    assert.equal(retried.nextRetryAt, beforeDeadline + 5 * 60 * 1000);
+    assert.equal(retried.completedAt, null);
+    assert.match(logs.at(-1), / state=retry_wait durationMs=\d+ inputs=periodical:daily:2026-08-05:missing$/);
+
+    const expiredAt = retried.nextRetryAt;
+    const expired = await periodicals.runNextBuild({ now: expiredAt });
+    assert.equal(expired.id, scheduled.job.id);
+    assert.equal(expired.status, 'failed');
+    assert.equal(expired.errorCode, 'ERR_PERIODICAL_WEEKLY_INPUTS_EXPIRED');
+    assert.equal(expired.nextRetryAt, null);
+    assert.equal(expired.completedAt, expiredAt);
+    assert.match(logs.at(-1), / state=failed durationMs=\d+ inputs=periodical:daily:2026-08-05:missing$/);
+    assert.equal(safeLog.test(logs.at(-1)), true);
+
+    const resync = periodicals.syncWeeklyRollup({ now: expiredAt + 1, trigger: 'after-expiry' });
+    assert.equal(resync.action, 'noop');
+    assert.equal(resync.job.id, scheduled.job.id);
+    assert.equal(resync.job.status, 'failed');
+    assert.equal(resync.job.errorCode, 'ERR_PERIODICAL_WEEKLY_INPUTS_EXPIRED');
+    assert.equal(resync.job.attemptCount, expired.attemptCount);
+    assert.equal(await periodicals.runNextBuild({ now: expiredAt + 2 * DAY_MS }), null);
+    assert.equal(periodicals.hasActiveBuildJobs(), false);
+    assert.deepEqual(
+      periodicals.getAdminStatus({ now: expiredAt + 2 }).jobs.errorsByCode,
+      { ERR_PERIODICAL_WEEKLY_INPUTS_EXPIRED: 1 },
+    );
+
+    seedFrozenDaily(db, { periodKey: DAILY_KEYS[2], volumeNo: 4 });
+    const repaired = periodicals.syncWeeklyRollup({ now: expiredAt + 3, trigger: 'daily-repaired' });
+    assert.equal(repaired.action, 'queued');
+    assert.notEqual(repaired.job.id, scheduled.job.id);
+    assert.equal((await periodicals.runNextBuild({ now: expiredAt + 4 })).status, 'succeeded');
+    assert.equal(periodicals.getIssue({ cadence: 'weekly', periodKey: '2026-W32' }).issue.status, 'frozen');
+    assert.equal(periodicals.getBuildJob(scheduled.job.id).status, 'failed');
+  } finally {
+    db.close();
+  }
+});
+
+test('Weekly sync past the deadline fails invalid input immediately and expires each changed invalid input', async () => {
+  const db = fixtureDatabase();
+  try {
+    const logs = [];
+    const periodicals = createPeriodicalsModule({ db, mode: 'shadow', logger: line => logs.push(line) });
+    seedFrozenDaily(db, { periodKey: '2026-07-27', volumeNo: 1 });
+    DAILY_KEYS.forEach((periodKey, index) => {
+      if (index >= 2) seedFrozenDaily(db, { periodKey, volumeNo: index + 2 });
+    });
+
+    const late = periodicals.syncWeeklyRollup({ now: WEEKLY_INPUT_DEADLINE_AT, trigger: 'late-sweep' });
+    assert.equal(late.action, 'failed');
+    assert.equal(late.job.status, 'failed');
+    assert.equal(late.job.errorCode, 'ERR_PERIODICAL_WEEKLY_INPUTS_EXPIRED');
+    assert.equal(late.job.nextRetryAt, null);
+    assert.equal(late.job.completedAt, WEEKLY_INPUT_DEADLINE_AT);
+    assert.match(
+      logs.at(-1),
+      / state=failed durationMs=0 inputs=periodical:daily:2026-08-03:missing,periodical:daily:2026-08-04:missing$/,
+    );
+    assert.equal(periodicals.syncWeeklyRollup({ now: WEEKLY_INPUT_DEADLINE_AT + 1 }).action, 'noop');
+    assert.equal(await periodicals.runNextBuild({ now: WEEKLY_INPUT_DEADLINE_AT + 2 }), null);
+
+    seedFrozenDaily(db, { periodKey: DAILY_KEYS[0], volumeNo: 2 });
+    const stillInvalid = periodicals.syncWeeklyRollup({ now: WEEKLY_INPUT_DEADLINE_AT + 3 });
+    assert.equal(stillInvalid.action, 'failed');
+    assert.notEqual(stillInvalid.job.id, late.job.id);
+    assert.equal(stillInvalid.job.errorCode, 'ERR_PERIODICAL_WEEKLY_INPUTS_EXPIRED');
+    assert.equal(await periodicals.runNextBuild({ now: WEEKLY_INPUT_DEADLINE_AT + 4 }), null);
+
+    seedFrozenDaily(db, { periodKey: DAILY_KEYS[1], volumeNo: 3 });
+    const valid = periodicals.syncWeeklyRollup({ now: WEEKLY_INPUT_DEADLINE_AT + 5 });
+    assert.equal(valid.action, 'queued');
+    assert.equal((await periodicals.runNextBuild({ now: WEEKLY_INPUT_DEADLINE_AT + 6 })).status, 'succeeded');
+  } finally {
+    db.close();
+  }
+});
+
+test('rollup input reasons in build logs are capped at five pairs plus a count', async () => {
+  const db = fixtureDatabase();
+  try {
+    const logs = [];
+    const periodicals = createPeriodicalsModule({ db, mode: 'shadow', logger: line => logs.push(line) });
+    seedFrozenDaily(db, { periodKey: '2026-07-27', volumeNo: 1 });
+    periodicals.syncWeeklyRollup({ now: WEEKLY_BUILD_AT, trigger: 'all-missing' });
+    assert.match(
+      logs.at(-1),
+      / inputs=periodical:daily:2026-08-03:missing,periodical:daily:2026-08-04:missing,periodical:daily:2026-08-05:missing,periodical:daily:2026-08-06:missing,periodical:daily:2026-08-07:missing,\+2$/,
+    );
+    assert.equal(serverPeriodicalSafeLog().test(logs.at(-1)), true);
+  } finally {
+    db.close();
+  }
+});
