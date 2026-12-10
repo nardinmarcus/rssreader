@@ -13019,9 +13019,13 @@ $('#annotation-surface-filter').onchange = (e) => {
 $$('[data-context-panel]').forEach(btn => {
   btn.onclick = () => setContextPanel(btn.dataset.contextPanel, { expand: true });
 });
-$('#context-close').onclick = () => {
+$('#context-close').onclick = (e) => {
   state.agentSessionExpanded = false;
+  const hadFocus = document.activeElement === e.currentTarget;
   setAgentCollapsed(true, { persist: contextPreferenceAppliesAtCurrentViewport() });
+  // The two pane toggles replace each other in place; keep keyboard focus on the visible one.
+  const opener = $('#agent-open');
+  if (hadFocus && opener && !opener.classList.contains('hidden')) opener.focus();
 };
 const articleInfoBody = $('#article-info-body');
 if (articleInfoBody) {
@@ -13241,7 +13245,12 @@ if (agentClose) agentClose.onclick = () => {
   state.agentSessionExpanded = false;
   setAgentCollapsed(true, { persist: contextPreferenceAppliesAtCurrentViewport() });
 };
-$('#agent-open').onclick = () => setContextPanel(state.contextPanel, { expand: true });
+$('#agent-open').onclick = (e) => {
+  const hadFocus = document.activeElement === e.currentTarget;
+  setContextPanel(state.contextPanel, { expand: true });
+  const closer = $('#context-close');
+  if (hadFocus && closer && closer.getClientRects().length) closer.focus();
+};
 const agentCopyThread = $('#agent-copy-thread');
 if (agentCopyThread) agentCopyThread.onclick = copyAgentThread;
 $('#agent-settings').onclick = () => openAiConfigModal('settings');

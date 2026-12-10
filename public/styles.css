@@ -12775,11 +12775,7 @@ body[data-periodicals-mode="off"] .periodicals-open {
 }
 
 /* Header: flat text tabs on the reader top bar's 50px line. */
-/* The header reserves the same scrollbar gutter as the reader pane, so 收起 lands exactly
-   where 展开 sat even with always-on scrollbars. */
 #app #agent-pane .context-tabs {
-  overflow: hidden;
-  scrollbar-gutter: stable;
   align-items: center;
   gap: 2px;
   min-height: 50px;
@@ -12867,7 +12863,7 @@ body[data-periodicals-mode="off"] .periodicals-open {
   border-radius: 8px;
   background: var(--fr-field);
 }
-#app #agent-pane .agent-msg-action { color: var(--fr-text-3); box-shadow: none; }
+#app #agent-pane .agent-msg-action { border-radius: 6px; color: var(--fr-text-3); box-shadow: none; opacity: 1; }
 #app #agent-pane .agent-msg-action:hover { background: var(--fr-hover); color: var(--fr-text); }
 #app #agent-pane .agent-msg-helpful {
   border-color: var(--fr-line);
@@ -12920,7 +12916,7 @@ body[data-periodicals-mode="off"] .periodicals-open {
   font-weight: 500;
 }
 #app #agent-pane .agent-prompt:not(:disabled):hover { background: var(--fr-active); color: var(--fr-text); }
-#app #agent-pane .agent-prompt:disabled { color: var(--fr-text-3); }
+#app #agent-pane .agent-prompt:disabled { color: var(--fr-text-3); opacity: 0.82; }
 #app #agent-pane .agent-prompt-manage {
   border: 0;
   border-radius: 6px;
@@ -12965,7 +12961,7 @@ body[data-periodicals-mode="off"] .periodicals-open {
   color: var(--fr-accent);
 }
 #app #agent-pane #agent-send:not(:disabled):hover { background: var(--fr-accent-soft); }
-#app #agent-pane #agent-send:disabled { color: var(--fr-text-3); }
+#app #agent-pane #agent-send:disabled { color: var(--fr-text-3); opacity: 0.82; }
 
 #app #agent-pane .annotation-side-head { padding: 12px 12px 10px; border-bottom: 1px solid var(--fr-line); }
 #app #agent-pane .annotation-side-kicker { color: var(--fr-text); font-weight: 600; }
@@ -12994,15 +12990,15 @@ body[data-periodicals-mode="off"] .periodicals-open {
   padding-bottom: 10px;
   border-bottom: 1px solid var(--fr-line);
 }
-#app #reader .reader-section-actions .ghost-btn:not(.primary),
+#app #reader :is(.reader-section-actions, .annotation-head-tools, .comment-head-tools) .ghost-btn:not(.primary),
 #app #reader .reader-section-actions .asset-helpful-btn,
-#app #reader .reader-section-actions select {
+#app #reader :is(.reader-section-actions, .annotation-head-tools, .comment-head-tools) select {
   border-color: var(--fr-line);
   background-color: transparent;
   box-shadow: none;
   color: var(--fr-text-2);
 }
-#app #reader .reader-section-actions .ghost-btn:not(.primary):hover,
+#app #reader :is(.reader-section-actions, .annotation-head-tools, .comment-head-tools) .ghost-btn:not(.primary):hover,
 #app #reader .reader-section-actions .asset-helpful-btn:hover { background-color: var(--fr-hover); color: var(--fr-text); }
 #app #reader .reader-section-actions .asset-helpful-btn[aria-pressed="true"] {
   border-color: transparent;
@@ -13024,4 +13020,33 @@ body[data-periodicals-mode="off"] .periodicals-open {
 /* Phones: the top bar's divider would wrap into a full-width grey bar under the tabs. */
 @media (max-width: 860px) {
   #app #reader-pane .reader-topbar .reader-topbar-divider { display: none; }
+}
+
+/* Desktop only: the AI pane header reserves the reader pane's scrollbar gutter, so 收起 AI 侧栏
+   lands exactly where 展开 AI 侧栏 sat with always-on scrollbars. The other fixed rows reserve it
+   too, matching the message list's own scrollbar, so the pane keeps one right edge. */
+@media (min-width: 861px) {
+  #app #agent-pane :is(.context-tabs, .agent-head, .agent-prompts, .agent-form, .annotation-side-head) {
+    overflow: hidden;
+    scrollbar-gutter: stable;
+  }
+}
+/* Phones: the AI pane's header controls get real touch targets. */
+@media (max-width: 860px) {
+  #app #agent-pane .context-tab { height: 36px; min-height: 36px; }
+  #app #agent-pane .context-close { width: 40px; min-width: 40px; height: 40px; min-height: 40px; }
+  #app #agent-pane .agent-prompt-manage { width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
+}
+/* The column width follows the reader's measure setting, not the per-language measure, so the
+   title and left edge stay put when switching between 原文 and Chinese tabs; only the body
+   text keeps its language-adjusted measure inside the column. */
+@media (min-width: 861px) {
+  #app.reading .reader,
+  #app.reading.agent-collapsed:not(.reader-immersive) .reader,
+  #app.reading.left-collapsed:not(.reader-immersive) .reader,
+  #app.reading.left-collapsed.agent-collapsed:not(.reader-immersive) .reader,
+  #app.reader-immersive .reader {
+    width: min(calc(var(--reader-measure-setting) + 128px), calc(100% - 48px));
+    max-width: calc(var(--reader-measure-setting) + 128px);
+  }
 }

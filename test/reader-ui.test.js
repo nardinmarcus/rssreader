@@ -435,8 +435,11 @@ test('article AI expansion is session-scoped and feeds layout normalization', ()
   assert.match(closeReader, /state\.agentSessionExpanded\s*=\s*false/);
   assert.match(
     app,
-    /\$\('#context-close'\)\.onclick\s*=\s*\(\)\s*=>\s*\{\s*state\.agentSessionExpanded\s*=\s*false/,
+    /\$\('#context-close'\)\.onclick\s*=\s*\(\s*e?\s*\)\s*=>\s*\{\s*state\.agentSessionExpanded\s*=\s*false/,
   );
+  // The two pane toggles replace each other in place, so keyboard focus moves to the visible one.
+  assert.match(app, /\$\('#context-close'\)\.onclick[\s\S]{0,500}?opener\.focus\(\)/);
+  assert.match(app, /\$\('#agent-open'\)\.onclick[\s\S]{0,300}?closer\.focus\(\)/);
 
   const normalizeLayout = sourceForFunction(app, 'normalizeReaderWorkbenchLayout');
   assert.match(
