@@ -12901,7 +12901,7 @@ body[data-periodicals-mode="off"] .periodicals-open {
    phones keep one swipeable line that fades out before the "…" button. */
 #app #agent-pane .agent-prompts {
   align-items: flex-start;
-  padding: 10px 12px 0;
+  padding: 10px 12px 4px;
   border-top: 1px solid var(--fr-line);
 }
 #app #agent-pane .agent-prompt {
@@ -12942,7 +12942,7 @@ body[data-periodicals-mode="off"] .periodicals-open {
 }
 
 /* Composer: one soft field; focus draws a 1px accent line, not a glow. */
-#app #agent-pane .agent-form { padding: 10px 12px 12px; border-top: 0; }
+#app #agent-pane .agent-form { padding: 6px 12px 12px; border-top: 0; }
 #app #agent-pane .agent-composer {
   border: 1px solid transparent;
   border-radius: 8px;
@@ -13006,6 +13006,7 @@ body[data-periodicals-mode="off"] .periodicals-open {
   color: var(--fr-accent);
 }
 #app #reader .ghost-btn.primary { box-shadow: none; }
+#app #reader #reader-comments .ghost-btn:not(.primary) { box-shadow: none; }
 #app #reader :is(#reader-rewrite-panel, #reader-translation) > .reader-section-head { align-items: flex-start; }
 #app #reader :is(#reader-rewrite-panel, #reader-translation) > .reader-section-head > span:first-child {
   flex: none;
@@ -13026,6 +13027,7 @@ body[data-periodicals-mode="off"] .periodicals-open {
    lands exactly where 展开 AI 侧栏 sat with always-on scrollbars. The other fixed rows reserve it
    too, matching the message list's own scrollbar, so the pane keeps one right edge. */
 @media (min-width: 861px) {
+  #app #agent-pane .agent-messages { overflow-y: auto; scrollbar-gutter: stable; }
   #app #agent-pane :is(.context-tabs, .agent-head, .agent-prompts, .agent-form, .annotation-side-head) {
     overflow: hidden;
     scrollbar-gutter: stable;
@@ -13035,7 +13037,8 @@ body[data-periodicals-mode="off"] .periodicals-open {
 @media (max-width: 860px) {
   #app #agent-pane .context-tab { height: 36px; min-height: 36px; }
   #app #agent-pane .context-close { width: 40px; min-width: 40px; height: 40px; min-height: 40px; }
-  #app #agent-pane .agent-prompt-manage { width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
+  #app #agent-pane .agent-prompt-manage,
+  #app #agent-pane .agent-head-actions .icon-btn { width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
 }
 /* The column width follows the reader's measure setting, not the per-language measure, so the
    title and left edge stay put when switching between 原文 and Chinese tabs; only the body
