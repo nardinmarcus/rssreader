@@ -4786,7 +4786,7 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
   margin: 0;
   padding: 8px 12px 12px;
   border-top: 1px solid var(--border-subtle, var(--border));
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -13063,5 +13063,58 @@ body[data-periodicals-mode="off"] .periodicals-open {
   #app.reader-immersive .reader {
     width: min(calc(var(--reader-measure-setting) + 128px), calc(100% - 48px));
     max-width: calc(var(--reader-measure-setting) + 128px);
+  }
+}
+/* My Space flat pass: header links and section tabs drop the old raised-button shadow, and the
+   section tabs lose their boxed container, so the page reads as one flat surface. */
+#my-dashboard-page .my-assets-header-actions .ghost-btn { box-shadow: none; }
+#my-dashboard-page .dashboard-tab-group {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  gap: 4px;
+}
+#my-dashboard-page .dashboard-tab {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+}
+#my-dashboard-page .dashboard-tab:hover { background: var(--bg-2); color: var(--text-0); }
+#my-dashboard-page .dashboard-tab.active {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: none;
+}
+/* The AI settings action bar is an opaque strip under one hairline; no fog shadow over the form. */
+.ai-form-actions {
+  background: var(--surface);
+  box-shadow: none;
+}
+.ai-side-head .ghost-btn { flex: none; box-shadow: none; }
+/* Phones (我的 AI): the profile list shows every profile and the page scrolls, instead of a
+   220px box that clips the second profile; the sync note is a quiet line under the list; the
+   four actions share one compact row. */
+@media (max-width: 720px) {
+  #my-dashboard-page .dashboard-ai-mount .ai-profile-side {
+    max-height: none;
+    background: transparent;
+  }
+  #my-dashboard-page .dashboard-ai-mount .ai-profile-list { overflow: visible; padding-bottom: 4px; }
+  #my-dashboard-page .dashboard-ai-mount .ai-sync-status { border-top: 0; padding: 0 20px 12px; color: var(--text-2); font-size: 12px; }
+  .ai-form-actions {
+    display: flex;
+    gap: 6px;
+    padding: 10px 12px 12px;
+    margin-inline: -18px;
+  }
+  .ai-form-actions .ghost-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    width: auto;
+    padding-inline: 4px;
+    font-size: 13px;
+    white-space: nowrap;
   }
 }
