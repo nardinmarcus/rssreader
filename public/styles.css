@@ -12418,6 +12418,7 @@ body[data-periodicals-mode="off"] .periodicals-open {
 }
 #app #reader-pane .reader-topbar .reader-action-pill:is([aria-pressed="true"], .active) { color: var(--fr-accent); }
 #app #reader-pane .reader-topbar #reader-star.starred { color: var(--fr-warn); }
+#app #reader-pane .reader-topbar #reader-unread.active { color: var(--fr-accent); }
 #app #reader-pane .reader-topbar :is(.reader-immersive-toggle[aria-pressed="true"], .reader-prefs-toggle[aria-expanded="true"]) {
   background: var(--fr-active);
   color: var(--fr-text);
@@ -12730,6 +12731,13 @@ body[data-periodicals-mode="off"] .periodicals-open {
 /* "返回" is the primary way out of an article below 980px: full 44px touch height. */
 @media (max-width: 980px) {
   #app #reader-pane .reader-topbar .reader-back.reader-back { min-height: 44px; height: 44px; }
+}
+/* Phones: back + eight tools share row one, so "返回" folds to its arrow (name kept in aria-label). */
+@media (max-width: 480px) {
+  #app #reader-pane .reader-topbar .reader-back.reader-back { width: 40px; min-width: 40px; padding: 0; justify-content: center; }
+  #app #reader-pane .reader-topbar .reader-back .reader-back-label { display: none; }
+  #app #reader-pane .reader-topbar :is(.reader-toolbar-icon, .reader-action-pill, .context-open-btn) { width: 34px; min-width: 34px; }
+  #app #reader-pane .reader-topbar .reader-toolbar-main { gap: 0; }
 }
 /* Font sliders share the row instead of a fixed 150px that overflows the field at 390px. */
 @media (max-width: 860px) {

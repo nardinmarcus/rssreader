@@ -861,6 +861,7 @@ const state = {
   view: 'all',            // all | starred | history | assets | contributors
   listSort: 'latest',     // latest | hot
   unreadOnly: false,
+  unreadScope: null,      // { all|article|news|podcast: entry ids on each tab's first page }
   filterSource: null,
   filterCategory: null,
   assetFilter: null,
@@ -2247,10 +2248,38 @@ async function loadEntries() {
   }
   if (entryListParams().toString() !== requestKey) return false;
   resetSourceHistoryState('');
-  if (categoryCacheKey) categoryEntryCache.set(categoryCacheKey, entries);
+  if (categoryCacheKey) {
+    categoryEntryCache.set(categoryCacheKey, entries);
+    if (state.unreadScope) state.unreadScope[categoryCacheKey] = entries.map(entry => entry.id);
+  }
   state.entries = entries;
   state.entriesLoadState = 'ready';
   return true;
+}
+
+async function loadUnreadScope() {
+  try {
+    const data = await api('/api/entries/unread-scope');
+    const categories = data && data.categories && typeof data.categories === 'object' ? data.categories : {};
+    state.unreadScope = Object.fromEntries(['all', 'article', 'news', 'podcast'].map(category => [
+      category,
+      Array.isArray(categories[category]) ? categories[category].map(String) : [],
+    ]));
+    renderSidebar();
+  } catch {
+    // Counts are decorative; the sidebar keeps working without them.
+  }
+}
+
+function unreadScopeCount(category) {
+  const ids = state.unreadScope && state.unreadScope[category];
+  if (!Array.isArray(ids)) return null;
+  return ids.reduce((total, id) => total + (state.read.has(id) ? 0 : 1), 0);
+}
+
+function formatUnreadCount(count) {
+  if (!count) return '';
+  return count > 99 ? '99+' : String(count);
 }
 
 async function loadMoreEntries(button) {
@@ -2482,6 +2511,14 @@ function renderReaderStatsUi() {
     starBtn.setAttribute('aria-label', `${starred ? '取消收藏' : '收藏这篇文章'}，当前 ${favoriteText || '0'} 个收藏`);
     starBtn.innerHTML = readerActionPillHtml('star', favoriteText || '0', starred ? '已收藏' : '收藏');
   }
+  const unreadBtn = $('#reader-unread');
+  if (unreadBtn) {
+    const unread = Boolean(entry && !state.read.has(entry.id));
+    unreadBtn.classList.toggle('active', unread);
+    unreadBtn.setAttribute('aria-pressed', unread ? 'true' : 'false');
+    unreadBtn.title = unread ? '标为已读 (M)' : '标为未读 (M)';
+    unreadBtn.setAttribute('aria-label', unread ? '标为已读' : '标为未读');
+  }
   const likeBtn = $('#reader-like');
   if (likeBtn) {
     likeBtn.classList.toggle('active', stats.reactionByMe === 'like');
@@ -2707,27 +2744,22 @@ function renderSidebar() {
     wrap.appendChild(row);
   }
 
-  const typeCounts = {
-    all: allSources.length,
-    article: groups.article.length,
-    news: groups.news.length,
-    podcast: groups.podcast.length,
-  };
   $$('.sidebar-type-btn[data-sidebar-category]').forEach(btn => {
     const category = normalizeSidebarCategory(btn.dataset.sidebarCategory);
     const active = category === activeCategory;
-    const count = typeCounts[category] || 0;
+    const unread = unreadScopeCount(category);
+    const unreadText = formatUnreadCount(unread);
     const label = category === 'all' ? '全部' : CATEGORY_LABELS[category];
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', active ? 'true' : 'false');
-    btn.setAttribute('aria-label', sourcesReady ? `${label}，${count} 个订阅源` : label);
+    btn.setAttribute('aria-label', unread === null ? label : `${label}，${unread ? `${unreadText} 篇未读` : '没有未读'}`);
     btn.removeAttribute('title');
-    btn.dataset.tipLabel = category === 'all' ? '全部订阅源' : `${label}订阅源`;
-    btn.dataset.tipCount = sourcesReady ? String(count) : '';
+    btn.dataset.tipLabel = label;
+    btn.dataset.tipCount = unread === null ? '' : unread ? `${unreadText} 未读` : '无未读';
     const countEl = $(`#count-type-${category}`);
-    if (countEl) countEl.textContent = sourcesReady ? String(count) : '';
+    if (countEl) countEl.textContent = unreadText;
   });
-  $('#count-starred').textContent = String(state.starred.size);
+  $('#count-starred').textContent = state.starred.size ? String(state.starred.size) : '';
   const starredView = $('.view-btn[data-view="starred"]');
   if (starredView) {
     starredView.dataset.tipCount = String(state.starred.size);
@@ -11131,7 +11163,7 @@ function reload({ keepReader = false, clearUrl = true, syncUrl = false } = {}) {
 
 async function reloadContent({ keepReader = false, clearUrl = true, syncUrl = false, navigation: owner } = {}) {
   if (syncUrl) syncListUrl();
-  const requests = [loadEntries()];
+  const requests = [loadEntries(), loadUnreadScope()];
   if (!state.contributors.length || state.view === 'contributors') requests.push(loadContributors());
   const results = await Promise.all(requests);
   if (!owner.isCurrent() || results[0] === false) return false;
@@ -12814,6 +12846,16 @@ $('#mark-read-btn').onclick = async () => {
   }
   toast(ids.length ? `${scope}中的可见文章已标为已读` : '当前没有需要标记的文章');
 };
+$('#reader-unread').onclick = () => {
+  const e = state.activeEntry;
+  if (!e) return;
+  const nextRead = !state.read.has(e.id);
+  nextRead ? state.read.add(e.id) : state.read.delete(e.id);
+  persist();
+  renderEntryStateUi();
+  syncEntryState(e.id, { read: nextRead });
+  toast(nextRead ? '已标为已读' : '已标为未读');
+};
 $('#reader-star').onclick = () => {
   const e = state.activeEntry;
   if (!e) return;
@@ -13814,6 +13856,9 @@ document.addEventListener('keydown', (e) => {
   if (key === 's') {
     e.preventDefault();
     $('#reader-star')?.click();
+  } else if (key === 'm') {
+    e.preventDefault();
+    $('#reader-unread')?.click();
   } else if (key === 'l') {
     e.preventDefault();
     setReaderReaction('like');
@@ -13928,6 +13973,7 @@ $$('.modal').forEach(watchModalFocus);
       markInitialLoadFailed(offlineError);
       throw offlineError;
     }
+    loadUnreadScope();
     const [, data, entriesLoaded] = await Promise.all([
       loadMe(),
       loadSources(),

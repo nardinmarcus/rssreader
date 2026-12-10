@@ -111,7 +111,10 @@ test('counts stay blank rather than reading zero while their data is still loadi
   const syncListCount = app.slice(app.indexOf('function syncListCount('), app.indexOf('\n}', app.indexOf('function syncListCount(')));
   assert.match(syncListCount, /state\.entriesLoadState === 'loading'/);
   assert.equal((app.match(/\n  syncListCount\(\);/g) || []).length, 2);
-  assert.match(app, /countEl\.textContent = sourcesReady \? String\(count\) : '';/);
+  // Sidebar tiles show unread counts: blank until the unread scope loads, and blank at zero.
+  assert.match(app, /if \(!Array\.isArray\(ids\)\) return null;/);
+  assert.match(app, /function formatUnreadCount\(count\) \{\s*if \(!count\) return '';/);
+  assert.match(app, /countEl\.textContent = unreadText;/);
 });
 
 test('the first paint and a failed first load both route through the shared list states', () => {

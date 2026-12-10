@@ -458,6 +458,7 @@ test('reload without a reader clears article AI context before normalizing layou
     result: undefined,
     state,
     loadEntries: async () => {},
+    loadUnreadScope: async () => {},
     loadContributors: async () => {},
     updateListTitle: () => {},
     renderList: () => {},
