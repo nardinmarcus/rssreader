@@ -4743,6 +4743,15 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
   min-height: 0;
   overflow: hidden;
 }
+.ai-config-box.is-adding {
+  width: min(860px, calc(100vw - 48px));
+}
+.ai-config-box.is-adding .ai-config-content {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ai-config-box.is-adding .ai-profile-side {
+  display: none;
+}
 .ai-profile-side {
   min-height: 0;
   border-right: 1px solid var(--border);

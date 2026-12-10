@@ -991,6 +991,8 @@ const state = {
   onepageAiProfileId: '',
   editingAiProfileId: '',
   aiConfigReason: '',
+  aiDraftProfile: null,
+  aiDraftOpenedModal: false,
   pendingAiAction: '',
   pendingAgentText: '',
   pendingSubmitLink: null,
@@ -11890,6 +11892,7 @@ function closeAdminPage() {
 }
 
 function getEditingAiProfile() {
+  if (state.aiDraftProfile && state.aiDraftProfile.id === state.editingAiProfileId) return state.aiDraftProfile;
   return state.aiProfiles.find(profile => profile.id === state.editingAiProfileId)
     || currentAiProfile();
 }
@@ -12077,6 +12080,7 @@ function renderAiSettings() {
     alert.classList.toggle('hidden', !text);
   }
   $('#ai-delete-profile').disabled = state.aiProfiles.length <= 1;
+  $('#ai-delete-profile').classList.toggle('hidden', Boolean(state.aiDraftProfile));
   updateAgentControls();
 }
 
@@ -12141,8 +12145,15 @@ function saveAiProfileFromForm({ silent = false } = {}) {
   if (state.aiConfigReason) setAiProfileForPurpose(state.aiConfigReason, profile.id);
   state.editingAiProfileId = profile.id;
   persistAiProfiles();
+  const finishedDraft = Boolean(state.aiDraftProfile);
+  const draftOpenedModal = state.aiDraftOpenedModal;
+  if (finishedDraft) setAiDraftMode(null);
   renderAiSettings();
-  if (!silent) toast('AI 配置已保存');
+  if (!silent) toast(finishedDraft ? 'AI 配置已新增' : 'AI 配置已保存');
+  if (finishedDraft && draftOpenedModal && !state.pendingAiAction) {
+    closeAiConfigModal();
+    return profile;
+  }
   const reasonConfig = state.aiConfigReason ? aiConfigForPurpose(state.aiConfigReason) : currentAiConfig();
   if (hasUsableAiConfig(reasonConfig) && state.pendingAiAction) {
     closeAiConfigModal();
@@ -12159,17 +12170,48 @@ function setAiTemplatesExpanded(expanded) {
   list.hidden = !expanded;
 }
 
+const AI_CONFIG_MODAL_COPY = {
+  edit: {
+    title: 'AI 模型配置',
+    desc: '站点默认 AI 由服务器统一管理并供自动草稿复用；个人 API Key 仅作为可选覆盖。',
+  },
+  add: {
+    title: '新增 AI 配置',
+    desc: '选择模板或手动填写，保存后才会加入配置列表；API Key 只保存在当前浏览器。',
+  },
+};
+
+// A draft profile lives only in state until saved, so closing the add dialog discards it.
+function setAiDraftMode(draft, { openedModal = false } = {}) {
+  state.aiDraftProfile = draft || null;
+  state.aiDraftOpenedModal = Boolean(draft) && openedModal;
+  if (!draft && !state.aiProfiles.some(item => item.id === state.editingAiProfileId)) {
+    state.editingAiProfileId = currentAiProfile().id;
+  }
+  const copy = draft ? AI_CONFIG_MODAL_COPY.add : AI_CONFIG_MODAL_COPY.edit;
+  $('.ai-config-box')?.classList.toggle('is-adding', Boolean(draft));
+  $('#ai-config-title').textContent = copy.title;
+  $('#ai-config-desc').textContent = copy.desc;
+}
+
 function addAiProfile() {
-  const profile = createProfileFromPreset(DEFAULT_AI_PRESET_ID, {
+  if (!requireAuth('login')) {
+    toast('登录后可以配置自己的 API Key');
+    return;
+  }
+  const draft = createProfileFromPreset(DEFAULT_AI_PRESET_ID, {
     name: `DeepSeek ${state.aiProfiles.length + 1}`,
     isDefault: state.aiProfiles.length === 0,
   });
-  state.aiProfiles = ensureSingleDefault([...state.aiProfiles, profile]);
-  state.activeAiProfileId = profile.id;
-  state.editingAiProfileId = profile.id;
-  persistAiProfiles();
+  const modal = $('#ai-config-modal');
+  const openedModal = modal.classList.contains('hidden');
+  setAiDraftMode(draft, { openedModal });
+  state.editingAiProfileId = draft.id;
+  mountAiConfigPanel('modal');
   setAiTemplatesExpanded(true);
   renderAiSettings();
+  modal.classList.remove('hidden');
+  setTimeout(() => $('#ai-api-key')?.focus(), 30);
 }
 
 async function deleteAiProfile() {
@@ -12202,6 +12244,7 @@ function openAiConfigModal(reason = '', pendingAction = '', pendingText = '') {
   state.aiConfigReason = reason;
   state.pendingAiAction = pendingAction || '';
   state.pendingAgentText = pendingText || '';
+  setAiDraftMode(null);
   mountAiConfigPanel('modal');
   renderAiSettings();
   $('#ai-config-modal').classList.remove('hidden');
@@ -12216,6 +12259,7 @@ function openAiConfigModal(reason = '', pendingAction = '', pendingText = '') {
 function closeAiConfigModal() {
   $('#ai-config-modal').classList.add('hidden');
   state.aiConfigReason = '';
+  setAiDraftMode(null);
   if (state.workspacePage === 'dashboard' && state.dashboardTab === 'reading') {
     mountAiConfigPanel('dashboard');
   }
@@ -13634,10 +13678,14 @@ document.addEventListener('keydown', (e) => {
       setThemeMenuOpen(false, { restoreFocus: true });
       return;
     }
+    if (!$('#ai-config-modal').classList.contains('hidden')) {
+      e.preventDefault();
+      closeAiConfigModal();
+      return;
+    }
     if (state.readerImmersive) setReaderImmersive(false);
     setReaderPrefsOpen(false);
     document.getElementById('app').classList.remove('reading');
-    $('#ai-config-modal').classList.add('hidden');
     $('#submit-link-modal').classList.add('hidden');
     $('#agent-prompt-modal').classList.add('hidden');
     hideArticleLinkMenu();
