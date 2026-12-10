@@ -151,7 +151,7 @@ function seedFrozenDaily(db, {
         summaryExcerpt: item.summary,
         contentHash: item.contentHash,
         effectivePublishedAt: item.publishedAt,
-        timestampFallback: false,
+        timestampFallback: Boolean(item.timestampFallback),
         isPrimary: evidenceOrder === 0,
         displayOrder: evidenceOrder,
       };
@@ -2204,5 +2204,59 @@ test('concurrent Monthly scheduling keeps one job and cadence-local stable volum
     }
   } finally {
     fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('Monthly keeps the earliest Frozen Daily snapshot when one Entry is frozen into several Dailies', async () => {
+  const db = fixtureDatabase();
+  try {
+    const periodicals = createPeriodicalsModule({ db, mode: 'shadow', logger: () => {} });
+    const dailyKeys = naturalMonthKeys('2026-02');
+    const fallbackPublishedAt = shanghaiDayStart(dailyKeys[10]) + (20 * 60 * 60 * 1000);
+    const realPublishedAt = shanghaiDayStart(dailyKeys[11]) + (2 * 60 * 60 * 1000);
+    const duplicateEvidence = (publishedAt, timestampFallback) => ({
+      entryId: 'openai-gilbert-tobin',
+      sourceId: 'openai-news',
+      sourceName: 'OpenAI News',
+      title: 'OpenAI 与 Gilbert + Tobin 合作',
+      titleZh: null,
+      link: 'https://openai.example/gilbert-tobin',
+      summary: 'OpenAI 与 Gilbert + Tobin 宣布合作。',
+      contentHash: 'gilbert-tobin-content',
+      publishedAt,
+      timestampFallback,
+    });
+    dailyKeys.forEach((periodKey, index) => seedFrozenDaily(db, {
+      periodKey,
+      volumeNo: index + 1,
+      events: index === 10 || index === 11 ? [{
+        key: 'gilbert-tobin',
+        title: 'OpenAI 与 Gilbert + Tobin 合作',
+        score: 80,
+        evidence: [index === 10
+          ? duplicateEvidence(fallbackPublishedAt, true)
+          : duplicateEvidence(realPublishedAt, false)],
+      }] : [],
+    }));
+
+    const buildAt = Date.parse('2026-02-28T16:00:00.000Z');
+    const scheduled = periodicals.syncMonthlyRollup({ now: buildAt, trigger: 'duplicate-entry-test' });
+    assert.equal(scheduled.action, 'queued');
+    assert.equal((await periodicals.runNextBuild({ now: buildAt + 1 })).status, 'succeeded');
+
+    const monthly = periodicals.getIssue({ cadence: 'monthly', periodKey: '2026-02' });
+    assert.equal(monthly.issue.status, 'frozen');
+    assert.equal(monthly.events.length, 1);
+    assert.deepEqual(
+      monthly.events[0].cluster.inputDailyEvents.map(item => item.dailyIssueId),
+      [`periodical:daily:${dailyKeys[10]}`],
+    );
+    assert.equal(monthly.events[0].score.occurrenceDays.daysPresent, 1);
+    assert.equal(monthly.evidence.length, 1);
+    assert.equal(monthly.evidence[0].entryId, 'openai-gilbert-tobin');
+    assert.equal(monthly.evidence[0].effectivePublishedAt, fallbackPublishedAt);
+    assert.equal(monthly.evidence[0].timestampFallback, true);
+  } finally {
+    db.close();
   }
 });
