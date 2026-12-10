@@ -3064,6 +3064,31 @@ app.get('/api/me', (req, res) => {
   res.json({ user: req.user || null, siteAi: siteAiMetadata(req.user) });
 });
 
+// Personal AI profile metadata follows the account; API keys stay on each device
+// and are rejected by the store. Request bodies on these routes are never logged.
+const aiProfileSyncRateLimit = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 60,
+  message: 'AI 配置同步过于频繁，请稍后再试',
+  key: req => req.user && req.user.id || req.ip || req.socket.remoteAddress,
+});
+
+app.get('/api/me/ai-profiles', requireLogin, aiProfileSyncRateLimit, (req, res) => {
+  try {
+    res.json(store.aiProfiles.snapshot(req.user.id, req.query.since));
+  } catch (e) {
+    sendError(res, e, 'ai profile sync failed');
+  }
+});
+
+app.post('/api/me/ai-profiles/sync', requireLogin, aiProfileSyncRateLimit, (req, res) => {
+  try {
+    res.json(store.aiProfiles.sync(req.user.id, req.body || {}));
+  } catch (e) {
+    sendError(res, e, 'ai profile sync failed');
+  }
+});
+
 app.patch('/api/me/profile', requireLogin, (req, res) => {
   try {
     const user = store.updateUserProfile(req.user.id, {

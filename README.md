@@ -41,7 +41,7 @@ ADMIN_NAME=Namoo
 > [!IMPORTANT]
 > **Data:** runtime state lives under `./data` (SQLite `data/qmreader.sqlite`, optional `raw/` snapshots). Do not commit `.env`, SQLite/WAL, caches, or logs.
 > **Network:** the app fetches public feeds and, when configured, calls your AI provider over HTTPS. Submitted links do no DNS/HTTP/AI work until an admin approves them.
-> **AI keys:** server keys stay in env. User BYOK keys live in browser `localStorage` and are sent only to this backend for provider calls. Use only on trusted devices.
+> **AI keys:** server keys stay in env. User BYOK keys live only in browser `localStorage` and are sent only to this backend for provider calls. Use only on trusted devices. For signed-in users, profile names, providers, Base URLs, models, and tuning sync across devices through the account (`/api/me/ai-profiles`); keys never do, so each new device only needs its key re-entered.
 
 ### Docker Compose
 
@@ -150,7 +150,7 @@ Final voice and lived detail stay with the human author.
 | `shadow` | Write immutable docs + raw evidence; translations still use legacy response, schema-1 versions stored for integrity |
 | `all` | All server-AI translations use V2 jobs and immutable versions |
 
-BYOK always stays on the synchronous legacy path. Keys, endpoints, and tuning must not enter jobs, SQLite, or logs.
+BYOK always stays on the synchronous legacy path. BYOK keys must not enter jobs, SQLite, or logs, and a BYOK request's endpoint and tuning must not be copied into jobs or logs. (Account-synced profile metadata, without keys, lives in `user_ai_profiles`.)
 
 Before flipping modes: stop the container, backup `.env`, SQLite/WAL, and `raw/`. After switching, verify the pipeline read-only:
 

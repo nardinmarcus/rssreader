@@ -41,7 +41,7 @@ ADMIN_NAME=大月 Namoo
 > [!IMPORTANT]
 > **数据：** 运行时状态在 `./data`（SQLite `data/qmreader.sqlite`，可选 `raw/` 快照）。不要把 `.env`、SQLite/WAL、缓存和日志提交进 Git。
 > **网络：** 会抓取公开信息源；配置 AI 后会向供应商发起 HTTPS 请求。用户投稿在管理员批准前不会做 DNS、HTTP 或 AI 访问。
-> **密钥：** 站点 AI 密钥只放服务端环境变量。用户自带密钥（BYOK）保存在浏览器 `localStorage`，仅经本后端转发调用，请只在可信设备上使用。
+> **密钥：** 站点 AI 密钥只放服务端环境变量。用户自带密钥（BYOK）只保存在浏览器 `localStorage`，仅经本后端转发调用，请只在可信设备上使用。登录用户的配置名、服务商、Base URL、模型和调参会跟账号在设备间同步（`/api/me/ai-profiles`），密钥不同步，新设备只需补填密钥。
 
 ### Docker Compose
 
@@ -143,7 +143,7 @@ docker compose logs -f namoo-reader
 | `shadow` | 写不可变文档与 raw 证据；翻译仍返回旧响应，同时落 schema-1 版本做完整性验证 |
 | `all` | 所有站点 AI 翻译走 V2 任务与不可变版本 |
 
-BYOK 始终走同步旧路径；密钥、endpoint 与调参不得进入任务、SQLite 或日志。
+BYOK 始终走同步旧路径；BYOK 密钥不得进入任务、SQLite 或日志，单次 BYOK 请求的 endpoint 与调参不得写入任务或日志。（跟账号同步的配置元数据不含密钥，存于 `user_ai_profiles`。）
 
 切换模式前：停容器，完整备份 `.env`、SQLite/WAL 与 `raw/`。切换后用只读模式校验：
 
