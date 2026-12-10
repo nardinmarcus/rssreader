@@ -249,3 +249,26 @@ test('first sync lets exact ids claim first and folds keys and default flags fro
   eq(plan.profiles.map(item => [item.id, item.apiKey, item.isDefault]), [['srv-1', 'sk-from-b', true]]);
   eq(plan.remap, { 'loc-a': 'srv-1', 'loc-b': 'srv-1' });
 });
+
+test('slots pointing at a profile kept local by the limit are not sent', () => {
+  const app = createContext();
+  const shadow = app.emptyAiSyncShadow();
+  for (let i = 0; i < 50; i++) shadow.profiles[`k${i}`] = { sig: app.aiProfileSyncSignature(profile(`k${i}`)), revision: i + 1, updatedAt: 2000 };
+  const profiles = [...Array.from({ length: 50 }, (_, i) => profile(`k${i}`)), profile('n1', { isDefault: true })];
+  const { selectionChanges, skipped } = app.diffAiProfileSync({
+    profiles, slots: { default: 'n1', agent: 'n1', translation: 'k3' }, shadow, now: 9000,
+  });
+  assert.equal(skipped, 1);
+  eq(selectionChanges.map(change => [change.slot, change.profileId]), [['translation', 'k3']]);
+});
+
+test('an exact local id keeps its own key even when a duplicate comes first', () => {
+  const app = createContext();
+  const server = [{ ...profile('srv-1', { baseUrl: 'https://same.example/v1', model: 'm' }), apiKey: undefined, deletedAt: null }];
+  const local = [
+    profile('loc-a', { baseUrl: 'https://same.example/v1', model: 'm', apiKey: 'sk-from-loc-a' }),
+    profile('srv-1', { baseUrl: 'https://same.example/v1', model: 'm', apiKey: 'sk-exact' }),
+  ];
+  const plan = app.planFirstAiProfileSync(local, server);
+  eq(plan.profiles.map(item => [item.id, item.apiKey]), [['srv-1', 'sk-exact']]);
+});

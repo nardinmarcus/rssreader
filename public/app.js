@@ -2076,12 +2076,13 @@ function diffAiProfileSync({ profiles, slots, shadow, now }) {
     else profileChanges.push({ id, deleted: true, updatedAt: now, baseRevision: known.revision });
   }
   let skipped = 0;
+  const uploaded = new Set();
   for (const profile of profiles) {
     const known = shadow.profiles[profile.id];
     if (!isSyncableAiProfile(profile) || (!known && isSeedAiProfile(profile))) continue;
     if (known && known.sig === aiProfileSyncSignature(profile)) continue;
     if (!known && live >= AI_SYNC_MAX_LIVE_PROFILES) { skipped += 1; continue; }
-    if (!known) live += 1;
+    if (!known) { live += 1; uploaded.add(profile.id); }
     const edited = Number(profile.updatedAt) > 0 ? Number(profile.updatedAt) : now;
     profileChanges.push({
       ...aiProfileSyncPayload(profile),
@@ -2089,9 +2090,13 @@ function diffAiProfileSync({ profiles, slots, shadow, now }) {
       baseRevision: known ? known.revision : 0,
     });
   }
+  // A slot pointing at a profile that stays local (over the limit) is left
+  // alone: sending it would only come back as "no selection".
+  const onServer = id => id === SITE_AI_PROFILE_ID || uploaded.has(id) || (localIds.has(id) && Boolean(shadow.profiles[id]));
   const selectionChanges = [];
   for (const slot of AI_SYNC_SLOTS) {
     const value = slots[slot] || null;
+    if (value && !onServer(value)) continue;
     const known = shadow.selections[slot];
     if (known ? known.profileId === value : value === null) continue;
     selectionChanges.push({ slot, profileId: value, updatedAt: now, baseRevision: known ? known.revision : 0 });
@@ -2149,13 +2154,14 @@ function planFirstAiProfileSync(localProfiles, serverProfiles) {
     if (profile.isDefault) target.isDefault = true;
   };
   for (const profile of localProfiles) {
-    if (exact.has(profile.id)) {
-      if (keptById.has(profile.id)) { fold(keptById.get(profile.id), profile); continue; }
-      const copy = { ...profile };
-      keptById.set(copy.id, copy);
-      kept.push(copy);
-      continue;
-    }
+    if (!exact.has(profile.id)) continue;
+    if (keptById.has(profile.id)) { fold(keptById.get(profile.id), profile); continue; }
+    const copy = { ...profile };
+    keptById.set(copy.id, copy);
+    kept.push(copy);
+  }
+  for (const profile of localProfiles) {
+    if (exact.has(profile.id)) continue;
     if (live.length && isSeedAiProfile(profile)) { remap[profile.id] = null; continue; }
     const match = byFingerprint.get(aiProfileFingerprint(profile));
     if (!match) { kept.push(profile); continue; }
@@ -2243,7 +2249,10 @@ function settleAiProfilesAfterSync(scope) {
 // The settings panel can be mounted in the modal or in 我的空间; refresh whichever is on screen.
 function refreshVisibleAiProfileList() {
   const list = $('#ai-profile-list');
-  if (list && list.getClientRects().length) renderAiProfileList();
+  if (!list || !list.getClientRects().length) return;
+  renderAiProfileList();
+  const deleteButton = $('#ai-delete-profile');
+  if (deleteButton) deleteButton.disabled = state.aiProfiles.length <= 1;
 }
 
 function renderAiSyncStatus() {

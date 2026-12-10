@@ -234,3 +234,18 @@ test('a losing change gets the winning row back even when it is older than since
   assert.equal(slot.results[0].status, 'stale');
   assert.equal(slot.selections.length, 1);
 });
+
+test('a profile deleted and revived in one batch keeps the selections pointing at it', () => {
+  const { store, tick } = createStore();
+  store.sync('u1', { profiles: [profile()], selections: [{ slot: 'agent', profileId: 'ai-1', updatedAt: T0 - 10 }] });
+  const at = tick();
+  store.sync('u1', {
+    profiles: [
+      { id: 'ai-1', deleted: true, updatedAt: at, baseRevision: 1 },
+      profile({ updatedAt: at, baseRevision: 3 }),
+    ],
+  });
+  const snap = store.snapshot('u1');
+  assert.equal(snap.profiles[0].deletedAt, null);
+  assert.equal(snap.selections.find(item => item.slot === 'agent').profileId, 'ai-1');
+});
