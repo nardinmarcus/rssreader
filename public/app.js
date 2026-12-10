@@ -157,7 +157,13 @@ const LUCIDE_DEFAULT_ATTRS = {
   'aria-hidden': 'true',
 };
 const ICON_FALLBACK_GLYPHS = {
-  'library': '▥',
+  'view-all': '▦',
+  'view-article': '▤',
+  'view-news': '▤',
+  'view-podcast': '◉',
+  'view-starred': '★',
+  'view-periodicals': '▥',
+  'forward': '↗',
   'panel-left': '◧',
   'panel-right': '◨',
   'panel-left-close': '‹',
