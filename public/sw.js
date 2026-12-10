@@ -2,7 +2,7 @@
  * Precaches the minimal reading shell only. APIs and non-shell assets stay network-only.
  * Bump SHELL_CACHE (and versioned asset URLs below) whenever shell files change.
  */
-const SHELL_CACHE = 'namoo-shell-v1-bee98c5fc60a-fc9fb02c7629-155a40f466a1-e7cb6d98f823-f106fe8f26dc';
+const SHELL_CACHE = 'namoo-shell-v1-c6193aa112da-fc9fb02c7629-155a40f466a1-d9a6f5481092-f106fe8f26dc';
 const SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',
@@ -10,10 +10,10 @@ const SHELL_ASSETS = [
   '/apple-touch-icon.png',
   '/icon-192.png',
   '/icon-512.png',
-  '/styles.css?v=e7cb6d98f823',
+  '/styles.css?v=d9a6f5481092',
   '/lucide-icons.js?v=f106fe8f26dc',
   '/workspace-navigation.js?v=155a40f466a1',
-  '/app.js?v=bee98c5fc60a',
+  '/app.js?v=c6193aa112da',
   '/periodicals.js?v=fc9fb02c7629',
 ];
 

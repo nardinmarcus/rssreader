@@ -12744,3 +12744,312 @@ body[data-periodicals-mode="off"] .periodicals-open {
   #app #reader-pane .reader-preferences .reader-pref-label { min-width: 0; }
   #app #reader-pane .reader-preferences .reader-pref-label input[type="range"] { flex: 1 1 0; width: auto; min-width: 0; max-width: 150px; }
 }
+
+/* ============ AI companion pane + asset panels: Folo shell alignment ============
+   The right pane joins the --fr-* palette: one canvas, hairline separators, no shadows,
+   Namoo green as the only accent. Visual only; markup and behaviour are unchanged. */
+#app #agent-pane {
+  --accent: var(--fr-accent);
+  --accent-soft: var(--fr-accent-soft);
+  --brand-logo-fg: var(--fr-on-accent);
+  --text-0: var(--fr-text);
+  --text-1: var(--fr-text-2);
+  --text-2: var(--fr-text-3);
+  --text-3: var(--fr-text-3);
+  --border: var(--fr-line);
+  --border-subtle: var(--fr-line);
+  --bg-0: var(--fr-canvas);
+  --bg-1: var(--fr-canvas);
+  --bg-2: var(--fr-field);
+  --bg-3: var(--fr-thumb);
+  --surface: var(--fr-canvas);
+  background: var(--fr-canvas);
+  border-left: 1px solid var(--fr-line);
+  box-shadow: none;
+  color: var(--fr-text);
+}
+#app #agent-pane :is(.context-panel, .agent-head, .agent-messages, .agent-prompts, .agent-form,
+  .agent-context-strip, .annotation-side-panel, .annotation-side-head) {
+  background: var(--fr-canvas);
+  box-shadow: none;
+}
+
+/* Header: flat text tabs on the reader top bar's 50px line. */
+#app #agent-pane .context-tabs {
+  align-items: center;
+  gap: 2px;
+  min-height: 50px;
+  padding: 8px 12px 8px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--fr-line);
+  background: var(--fr-canvas);
+  box-shadow: none;
+}
+#app #agent-pane .context-tab {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--fr-text-3);
+  font-size: 13px;
+  font-weight: 500;
+}
+#app #agent-pane .context-tab:hover { background: var(--fr-hover); color: var(--fr-text); }
+#app #agent-pane .context-tab.active { background: var(--fr-active); color: var(--fr-text); font-weight: 600; }
+#app #agent-pane .context-tab strong {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fr-text-3);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+#app #agent-pane .context-close,
+#app #agent-pane .agent-head-actions .icon-btn,
+#app #agent-pane .annotation-side-head .icon-btn {
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--fr-text-3);
+}
+#app #agent-pane .context-close { margin-left: auto; }
+#app #agent-pane :is(.context-close, .agent-head-actions .icon-btn, .annotation-side-head .icon-btn):hover {
+  background: var(--fr-hover);
+  color: var(--fr-text);
+}
+
+/* Model row: a quiet field, no frame. */
+#app #agent-pane .agent-head {
+  min-height: 0;
+  padding: 8px 12px 8px 10px;
+  border-bottom: 1px solid var(--fr-line);
+}
+#app #agent-pane .agent-profile-select {
+  height: 30px;
+  min-height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background-color: var(--fr-field);
+  box-shadow: none;
+  color: var(--fr-text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+#app #agent-pane .agent-profile-select:hover { color: var(--fr-text); }
+
+/* Messages sit on the canvas; only the reader's own question gets a soft field. */
+#app #agent-pane .agent-messages { padding: 14px 12px; background: var(--fr-canvas); }
+#app #agent-pane .agent-msg-role { color: var(--fr-text-3); font-weight: 500; }
+#app #agent-pane .agent-msg-body {
+  border: 0;
+  box-shadow: none;
+  color: var(--fr-text);
+}
+#app #agent-pane .agent-msg.assistant .agent-msg-body {
+  padding: 0;
+  background: transparent;
+}
+#app #agent-pane .agent-msg.user .agent-msg-body {
+  border-radius: 8px;
+  background: var(--fr-field);
+}
+#app #agent-pane .agent-msg-action { border-radius: 6px; color: var(--fr-text-3); box-shadow: none; opacity: 1; }
+#app #agent-pane .agent-msg-action:hover { background: var(--fr-hover); color: var(--fr-text); }
+#app #agent-pane .agent-msg-helpful {
+  border-color: var(--fr-line);
+  background: transparent;
+  box-shadow: none;
+  color: var(--fr-text-3);
+}
+#app #agent-pane .agent-msg-helpful[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--fr-accent-soft);
+  color: var(--fr-accent);
+}
+#app #agent-pane .agent-empty-mark {
+  border: 0;
+  background: var(--fr-field);
+  box-shadow: none;
+  color: var(--fr-text-2);
+}
+#app #agent-pane .agent-empty-state strong { color: var(--fr-text); }
+#app #agent-pane .agent-empty-state p { color: var(--fr-text-3); }
+#app #agent-pane .agent-context-chip {
+  border: 0;
+  background: var(--fr-field);
+  box-shadow: none;
+}
+#app #agent-pane .agent-inline-context-card {
+  border: 0;
+  border-left: 2px solid var(--fr-accent);
+  border-radius: 0 6px 6px 0;
+  background: var(--fr-field);
+  box-shadow: none;
+}
+
+/* Quick prompts: borderless chips. Desktop wraps so no chip hides under "…";
+   phones keep one swipeable line that fades out before the "…" button. */
+#app #agent-pane .agent-prompts {
+  align-items: flex-start;
+  padding: 10px 12px 4px;
+  border-top: 1px solid var(--fr-line);
+}
+#app #agent-pane .agent-prompt {
+  min-height: 26px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fr-field);
+  box-shadow: none;
+  color: var(--fr-text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+#app #agent-pane .agent-prompt:not(:disabled):hover { background: var(--fr-active); color: var(--fr-text); }
+#app #agent-pane .agent-prompt:disabled { color: var(--fr-text-3); opacity: 0.82; }
+#app #agent-pane .agent-prompt-manage {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--fr-text-3);
+}
+#app #agent-pane .agent-prompt-manage:hover { background: var(--fr-hover); color: var(--fr-text); }
+@media (min-width: 861px) {
+  #app #agent-pane .agent-prompt-row {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    overflow: visible;
+    mask-image: none;
+  }
+  #app #agent-pane .agent-prompt-manage { align-self: flex-end; }
+}
+@media (max-width: 860px) {
+  #app #agent-pane .agent-prompt-row {
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%);
+    padding-right: 20px;
+  }
+}
+
+/* Composer: one soft field; focus draws a 1px accent line, not a glow. */
+#app #agent-pane .agent-form { padding: 6px 12px 12px; border-top: 0; }
+#app #agent-pane .agent-composer {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--fr-field);
+  box-shadow: none;
+}
+#app #agent-pane .agent-composer:focus-within { border-color: var(--fr-accent); box-shadow: none; }
+#app #agent-pane #agent-input { background: transparent; color: var(--fr-text); }
+#app #agent-pane #agent-input:focus-visible { outline: 0; }
+#app #agent-pane #agent-input::placeholder { color: var(--fr-text-3); }
+#app #agent-pane #agent-send {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--fr-accent);
+}
+#app #agent-pane #agent-send:not(:disabled):hover { background: var(--fr-accent-soft); }
+#app #agent-pane #agent-send:disabled { color: var(--fr-text-3); opacity: 0.82; }
+
+#app #agent-pane .annotation-side-head { padding: 12px 12px 10px; border-bottom: 1px solid var(--fr-line); }
+#app #agent-pane .annotation-side-kicker { color: var(--fr-text); font-weight: 600; }
+
+/* Asset panels (草稿, 翻译) and the discussion sections under every tab: no card frame.
+   They share the article's left edge; a hairline above each section separates them. */
+#app #reader :is(#reader-rewrite-panel, .reader-translation, .reader-annotations, .reader-comments) {
+  margin-top: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#app #reader :is(#reader-annotations, #reader-comments) {
+  margin-top: 40px;
+  padding-top: 14px;
+  border-top: 1px solid var(--fr-line);
+}
+#app #reader :is(#reader-rewrite-panel, .reader-translation, .reader-annotations, .reader-comments) > .reader-section-head {
+  color: var(--fr-text-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+#app #reader :is(#reader-rewrite-panel, .reader-translation) > .reader-section-head {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--fr-line);
+}
+#app #reader :is(.reader-section-actions, .annotation-head-tools, .comment-head-tools) .ghost-btn:not(.primary),
+#app #reader .reader-section-actions .asset-helpful-btn,
+#app #reader :is(.reader-section-actions, .annotation-head-tools, .comment-head-tools) select {
+  border-color: var(--fr-line);
+  background-color: transparent;
+  box-shadow: none;
+  color: var(--fr-text-2);
+}
+#app #reader :is(.reader-section-actions, .annotation-head-tools, .comment-head-tools) .ghost-btn:not(.primary):hover,
+#app #reader .reader-section-actions .asset-helpful-btn:hover { background-color: var(--fr-hover); color: var(--fr-text); }
+#app #reader .reader-section-actions .asset-helpful-btn[aria-pressed="true"] {
+  border-color: transparent;
+  background-color: var(--fr-accent-soft);
+  color: var(--fr-accent);
+}
+#app #reader .ghost-btn.primary { box-shadow: none; }
+#app #reader #reader-comments .ghost-btn:not(.primary) { box-shadow: none; }
+#app #reader :is(#reader-rewrite-panel, #reader-translation) > .reader-section-head { align-items: flex-start; }
+#app #reader :is(#reader-rewrite-panel, #reader-translation) > .reader-section-head > span:first-child {
+  flex: none;
+  padding-top: 7px;
+  white-space: nowrap;
+}
+#app #reader :is(#reader-rewrite-panel, #reader-translation) .reader-section-actions > :not(span) { flex: none; }
+#app #reader :is(#reader-rewrite-panel, #reader-translation) .reader-section-actions > span { flex: 0 1 auto; }
+/* Keep the column still when a short panel drops the scrollbar. */
+#app:not(.workspace-page-open) #reader-pane { scrollbar-gutter: stable; }
+
+/* Phones: the top bar's divider would wrap into a full-width grey bar under the tabs. */
+@media (max-width: 860px) {
+  #app #reader-pane .reader-topbar .reader-topbar-divider { display: none; }
+}
+
+/* Desktop only: the AI pane header reserves the reader pane's scrollbar gutter, so 收起 AI 侧栏
+   lands exactly where 展开 AI 侧栏 sat with always-on scrollbars. The other fixed rows reserve it
+   too, matching the message list's own scrollbar, so the pane keeps one right edge. */
+@media (min-width: 861px) {
+  #app #agent-pane .agent-messages { overflow-y: auto; scrollbar-gutter: stable; }
+  #app #agent-pane :is(.context-tabs, .agent-head, .agent-prompts, .agent-form, .annotation-side-head) {
+    overflow: hidden;
+    scrollbar-gutter: stable;
+  }
+}
+/* Phones: the AI pane's header controls get real touch targets. */
+@media (max-width: 860px) {
+  #app #agent-pane .context-tab { height: 36px; min-height: 36px; }
+  #app #agent-pane .context-close { width: 40px; min-width: 40px; height: 40px; min-height: 40px; }
+  #app #agent-pane .agent-prompt-manage,
+  #app #agent-pane .agent-head-actions .icon-btn { width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
+}
+/* The column width follows the reader's measure setting, not the per-language measure, so the
+   title and left edge stay put when switching between 原文 and Chinese tabs; only the body
+   text keeps its language-adjusted measure inside the column. */
+@media (min-width: 861px) {
+  #app.reading .reader,
+  #app.reading.agent-collapsed:not(.reader-immersive) .reader,
+  #app.reading.left-collapsed:not(.reader-immersive) .reader,
+  #app.reading.left-collapsed.agent-collapsed:not(.reader-immersive) .reader,
+  #app.reader-immersive .reader {
+    width: min(calc(var(--reader-measure-setting) + 128px), calc(100% - 48px));
+    max-width: calc(var(--reader-measure-setting) + 128px);
+  }
+}

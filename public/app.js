@@ -12437,14 +12437,14 @@ function setAgentCollapsed(collapsed, { persist: shouldPersist = true, auto = fa
   if (opener) {
     opener.classList.toggle('hidden', !next || !hasEntry);
     setElementIcon(opener, 'panel-right');
-    opener.title = '展开文章侧栏';
-    opener.setAttribute('aria-label', '展开文章侧栏');
+    opener.title = '展开 AI 侧栏';
+    opener.setAttribute('aria-label', '展开 AI 侧栏');
   }
   const closer = $('#context-close');
   if (closer) {
     setElementIcon(closer, 'panel-right');
-    closer.title = '收起右侧栏';
-    closer.setAttribute('aria-label', '收起右侧栏');
+    closer.title = '收起 AI 侧栏';
+    closer.setAttribute('aria-label', '收起 AI 侧栏');
   }
   if (!next && state.contextPaneWidth) setContextPaneWidth(state.contextPaneWidth, { persist: false });
   updateSeparatorMetrics();
@@ -13019,9 +13019,13 @@ $('#annotation-surface-filter').onchange = (e) => {
 $$('[data-context-panel]').forEach(btn => {
   btn.onclick = () => setContextPanel(btn.dataset.contextPanel, { expand: true });
 });
-$('#context-close').onclick = () => {
+$('#context-close').onclick = (e) => {
   state.agentSessionExpanded = false;
+  const hadFocus = document.activeElement === e.currentTarget;
   setAgentCollapsed(true, { persist: contextPreferenceAppliesAtCurrentViewport() });
+  // The two pane toggles replace each other in place; keep keyboard focus on the visible one.
+  const opener = $('#agent-open');
+  if (hadFocus && opener && !opener.classList.contains('hidden')) opener.focus();
 };
 const articleInfoBody = $('#article-info-body');
 if (articleInfoBody) {
@@ -13241,7 +13245,12 @@ if (agentClose) agentClose.onclick = () => {
   state.agentSessionExpanded = false;
   setAgentCollapsed(true, { persist: contextPreferenceAppliesAtCurrentViewport() });
 };
-$('#agent-open').onclick = () => setContextPanel(state.contextPanel, { expand: true });
+$('#agent-open').onclick = (e) => {
+  const hadFocus = document.activeElement === e.currentTarget;
+  setContextPanel(state.contextPanel, { expand: true });
+  const closer = $('#context-close');
+  if (hadFocus && closer && closer.getClientRects().length) closer.focus();
+};
 const agentCopyThread = $('#agent-copy-thread');
 if (agentCopyThread) agentCopyThread.onclick = copyAgentThread;
 $('#agent-settings').onclick = () => openAiConfigModal('settings');
