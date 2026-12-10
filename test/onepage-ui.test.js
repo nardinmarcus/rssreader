@@ -10,25 +10,25 @@ const app = fs.readFileSync(path.join(projectDir, 'public', 'app.js'), 'utf8');
 const styles = fs.readFileSync(path.join(projectDir, 'public', 'styles.css'), 'utf8');
 
 test('Onepage reader UI keeps preview and publication as separate actions', () => {
-  assert.match(html, /data-tab="onepage"[^>]*>Onepage/);
+  assert.match(html, /data-tab="onepage"[^>]*title="速览"[^>]*>[\s\S]*?class="reader-tab-label">速览</);
   assert.match(html, /id="reader-onepage"[^>]*>生成</);
   assert.match(html, /id="onepage-publish"[^>]*>发布</);
-  assert.match(app, /Onepage 已生成，仅自己可见/);
-  assert.match(app, /Onepage 已发布/);
+  assert.match(app, /速览已生成，仅自己可见/);
+  assert.match(app, /速览已发布/);
   assert.match(app, /visibility === 'private'/);
-  assert.match(app, /pendingAiAction === 'onepage'.*生成 Onepage 需要先保存一个可用的 AI 配置/s);
+  assert.match(app, /pendingAiAction === 'onepage'.*生成速览需要先保存一个可用的 AI 配置/s);
   assert.match(app, /function alignOnepagePanelToReaderTabs/);
   assert.match(app, /pane\.scrollTop > target.*pane\.scrollTop = target/s);
 });
 
 test('published Onepages expose native sharing with a copy-link fallback', () => {
-  assert.match(html, /id="onepage-copy"[^>]*title="复制 Onepage 内容"/);
+  assert.match(html, /id="onepage-copy"[^>]*title="复制速览内容"/);
   assert.match(html, /id="onepage-share"[^>]*>分享</);
   assert.match(app, /const share = \$\('#onepage-share'\)/);
   assert.match(app, /share\.classList\.toggle\('hidden', !canShare\)/);
   assert.match(app, /const canShare = Boolean\(hasContent && onepage\.visibility === 'public'\)/);
   assert.match(app, /navigator\.share\(shareData\)/);
-  assert.match(app, /copyText\(url, 'Onepage 链接已复制'\)/);
+  assert.match(app, /copyText\(url, '速览链接已复制'\)/);
   assert.match(app, /\$\('#onepage-share'\)\.onclick = shareOnepage/);
 });
 

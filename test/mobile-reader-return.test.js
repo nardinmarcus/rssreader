@@ -22,11 +22,11 @@ function returnHarness({ activeEntry, cards = [] }) {
 }
 
 test('the reader leads with a labelled return control ahead of the source strip', () => {
-  const row = html.match(/<div class="reader-kicker-row">([\s\S]*?)<div class="reader-meta-row">/);
-  assert.ok(row, 'expected the reader kicker row');
-  const button = row[1].match(/<button\b[^>]*\bid="reader-back"[^>]*>[\s\S]*?<\/button>/);
-  assert.ok(button, 'expected #reader-back inside the kicker row');
-  assert.ok(row[1].indexOf('id="reader-back"') < row[1].indexOf('id="reader-source"'));
+  const bar = html.match(/<div id="reader-topbar" class="reader-topbar">([\s\S]*?)<div class="reader-topbar-actions">/);
+  assert.ok(bar, 'expected the reader top bar');
+  const button = bar[1].match(/<button\b[^>]*\bid="reader-back"[^>]*>[\s\S]*?<\/button>/);
+  assert.ok(button, 'expected #reader-back to lead the reader top bar');
+  assert.ok(html.indexOf('id="reader-back"') < html.indexOf('id="reader-source"'));
   assert.match(button[0], /type="button"/);
   assert.match(button[0], /aria-label="返回文章列表"/);
   assert.match(button[0], /data-qm-icon="arrow-left"/);

@@ -126,7 +126,7 @@ test('the Onepage selector offers a follow-drafts option naming the draft profil
 });
 
 test('Onepage wiring uses its own purpose end to end', () => {
-  assert.match(html, /id="reader-onepage-panel"[\s\S]*?<select id="onepage-profile-select" class="ai-profile-select[^"]*"[^>]*aria-label="选择用于 Onepage 的模型"/);
+  assert.match(html, /id="reader-onepage-panel"[\s\S]*?<select id="onepage-profile-select" class="ai-profile-select[^"]*"[^>]*aria-label="选择用于速览的模型"/);
   assert.match(app, /openAiConfigModal\('onepage', 'onepage'\)/);
   assert.doesNotMatch(app, /openAiConfigModal\('rewrite', 'onepage'\)/);
   assert.match(app, /setAiProfileForPurpose\('onepage', e\.target\.value\)/);

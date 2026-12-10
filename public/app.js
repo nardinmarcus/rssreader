@@ -32,7 +32,7 @@ const themePreferenceMedia = typeof window.matchMedia === 'function'
   ? window.matchMedia('(prefers-color-scheme: dark)')
   : null;
 let themeMode = 'system';
-const READER_TABS = ['original', 'rewrite', 'onepage', 'translation'];
+const READER_TABS = ['original', 'translation', 'onepage', 'rewrite'];
 const DEFAULT_READER_OPEN_TAB = 'original';
 const READER_OPEN_TABS = ['original', 'rewrite'];
 const ASSET_FILTER_TYPES = ['translation', 'rewrite', 'onepage', 'annotations', 'comments', 'chat'];
@@ -47,7 +47,7 @@ const ADMIN_SECTIONS = {
   users: { title: '用户', subtitle: '查看注册账号、登录状态和投稿影响，并执行可审计的账号治理。' },
   'site-ai': { title: '站点 AI', subtitle: '由站点付费，对所有读者生效。读者自带的 Key 在各自的“我的 AI”里，不受这里影响。' },
 };
-const ASSET_FOCUS_LABELS = { translation: '中文翻译', rewrite: '创作草稿', onepage: 'Onepage', annotations: '划线点评', comments: '人工点评', chat: '文章对话' };
+const ASSET_FOCUS_LABELS = { translation: '中文翻译', rewrite: '创作草稿', onepage: '速览', annotations: '划线点评', comments: '人工点评', chat: '文章对话' };
 const ANNOTATION_SURFACE_LABELS = { original: '原文', rewrite: '创作草稿', translation: '中文翻译' };
 const ANNOTATION_SURFACES = Object.keys(ANNOTATION_SURFACE_LABELS);
 const ANNOTATION_DRAFT_HIGHLIGHT_NAME = 'annotation-draft';
@@ -157,6 +157,9 @@ const LUCIDE_DEFAULT_ATTRS = {
   'aria-hidden': 'true',
 };
 const ICON_FALLBACK_GLYPHS = {
+  'library': '▥',
+  'panel-left': '◧',
+  'panel-right': '◨',
   'panel-left-close': '‹',
   'panel-left-open': '›',
   'panel-right-close': '›',
@@ -664,7 +667,7 @@ function isPaperEntry(entry = state.activeEntry) {
 function rewriteUiCopy(entry = state.activeEntry) {
   if (isPaperEntry(entry)) {
     return {
-      tab: '论文草稿',
+      tab: '草稿',
       section: '论文创作草稿',
       asset: '论文创作草稿',
       action: '生成草稿',
@@ -684,7 +687,7 @@ function rewriteUiCopy(entry = state.activeEntry) {
     };
   }
   return {
-    tab: '创作草稿',
+    tab: '草稿',
     section: 'Namoo 创作草稿',
     asset: '创作草稿',
     action: '生成草稿',
@@ -707,7 +710,11 @@ function rewriteUiCopy(entry = state.activeEntry) {
 function updateRewriteUiLabels(entry = state.activeEntry) {
   const copy = rewriteUiCopy(entry);
   const tab = $('.reader-tab[data-tab="rewrite"]');
-  if (tab) tab.textContent = copy.tab;
+  if (tab) {
+    const tabLabel = tab.querySelector ? tab.querySelector('.reader-tab-label') : null;
+    if (tabLabel) tabLabel.textContent = copy.tab;
+    else tab.textContent = copy.tab;
+  }
   const section = $('#rewrite-section-label');
   if (section) section.textContent = copy.section;
   const emptyText = $('#rewrite-empty p');
@@ -972,7 +979,8 @@ const state = {
   agentCollapsed: true,
   agentAutoCollapsed: false,
   agentSessionExpanded: false,
-  sidebarCollapsed: storage.getItem('qm_sidebar_collapsed') === '1',
+  // The manual rail toggle is gone; the rail now comes only from width. Ignore any stored preference.
+  sidebarCollapsed: false,
   leftPreferenceCollapsed: storage.getItem('qm_left_collapsed') === '1',
   leftCollapsed: storage.getItem('qm_left_collapsed') === '1',
   leftAutoCollapsed: false,
@@ -1287,7 +1295,7 @@ function activeReaderCopyText(entry = state.activeEntry) {
   const versionLabel = state.readerTab === 'rewrite'
     ? rewriteUiCopy(entry).section
     : state.readerTab === 'onepage'
-      ? 'Onepage'
+      ? '速览'
     : state.readerTab === 'translation'
       ? '中文翻译'
       : '原文';
@@ -2485,7 +2493,7 @@ function readerActionPillHtml(icon, count, label) {
   return `
     ${lucideIcon(icon, { className: 'app-icon reader-action-symbol' })}
     <span class="reader-action-label">${escapeHtml(label)}</span>
-    <span class="reader-action-count">${escapeHtml(count)}</span>`;
+    <span class="reader-action-count${String(count) === '0' ? ' is-zero' : ''}">${escapeHtml(count)}</span>`;
 }
 
 function renderEntryStateUi() {
@@ -2620,14 +2628,6 @@ function renderSidebar() {
   const sourceHeadingLabel = activeCategory === 'all' ? '订阅源' : `${CATEGORY_LABELS[activeCategory]}订阅`;
   sourceHeading.innerHTML = `<strong>${escapeHtml(sourceHeadingLabel)}</strong><span>${sourcesReady ? list.length : ''}</span>`;
   sourceTools.appendChild(sourceHeading);
-  const discoveryOpen = document.createElement('button');
-  discoveryOpen.id = 'source-discovery-open';
-  discoveryOpen.className = 'ghost-btn source-discovery-open';
-  discoveryOpen.type = 'button';
-  discoveryOpen.setAttribute('aria-haspopup', 'dialog');
-  discoveryOpen.innerHTML = iconButtonLabel('rss', '发现', { labelClass: 'source-discovery-open-label' });
-  discoveryOpen.onclick = () => openSourceDiscovery();
-  sourceTools.appendChild(discoveryOpen);
   wrap.appendChild(sourceTools);
 
   if (!list.length) {
@@ -2695,7 +2695,7 @@ function renderSidebar() {
     btn.innerHTML = `${faviconHtml(s.siteUrl, s.name)}
       <span class="fname" title="${escapeHtml(s.name)}">${escapeHtml(s.name)}</span>
       ${s.status === 'error' ? '<span class="err-dot" title="抓取失败"></span>' : ''}
-      <span class="fcount" title="${total} 篇文章" aria-label="${total} 篇文章">${total}</span>`;
+      <span class="fcount${total ? '' : ' is-zero'}" title="${total} 篇文章" aria-label="${total} 篇文章">${total}</span>`;
     btn.onclick = () => selectSource(s.id);
     row.appendChild(btn);
     wrap.appendChild(row);
@@ -2715,13 +2715,18 @@ function renderSidebar() {
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', active ? 'true' : 'false');
     btn.setAttribute('aria-label', sourcesReady ? `${label}，${count} 个订阅源` : label);
-    btn.title = sourcesReady ? `${label} · ${count} 个订阅源` : label;
+    btn.removeAttribute('title');
+    btn.dataset.tipLabel = category === 'all' ? '全部订阅源' : `${label}订阅源`;
+    btn.dataset.tipCount = sourcesReady ? String(count) : '';
     const countEl = $(`#count-type-${category}`);
-    if (countEl) countEl.textContent = sourcesReady ? `${count}源` : '';
+    if (countEl) countEl.textContent = sourcesReady ? String(count) : '';
   });
-  $('#count-starred').textContent = state.starred.size || '';
-  $('#count-history').textContent = state.history.size || '';
-  $('#count-contributors').textContent = state.contributors.length || '';
+  $('#count-starred').textContent = String(state.starred.size);
+  const starredView = $('.view-btn[data-view="starred"]');
+  if (starredView) {
+    starredView.dataset.tipCount = String(state.starred.size);
+    starredView.setAttribute('aria-label', `收藏，${state.starred.size} 篇`);
+  }
   renderAssetDashboard();
   renderSidebarMore();
 
@@ -2966,7 +2971,7 @@ function entryAssetItems(entry) {
   const items = [];
   if (assets.translation) items.push({ type: 'translation', label: '中文翻译', count: 0, title: '查看中文翻译' });
   if (assets.rewrite) items.push({ type: 'rewrite', label: '创作草稿', count: 0, title: '查看创作草稿' });
-  if (assetCountForType(entry, 'onepage')) items.push({ type: 'onepage', label: 'Onepage', count: 0, title: '查看 Onepage' });
+  if (assetCountForType(entry, 'onepage')) items.push({ type: 'onepage', label: '速览', count: 0, title: '查看速览' });
   if (assets.annotations) items.push({ type: 'annotations', label: '划线点评', count: Number(assets.annotations) || 0, title: '查看划线点评' });
   if (assets.comments) items.push({ type: 'comments', label: '人工点评', count: Number(assets.comments) || 0, title: '查看人工点评' });
   if (assets.chatMessages) items.push({ type: 'chat', label: '文章对话', count: Number(assets.chatMessages) || 0, title: '查看文章对话' });
@@ -3016,7 +3021,7 @@ function assetBadgesHtml(entry, { interactive = false, copyable = false } = {}) 
 const ASSET_TYPE_LABELS = {
   translation: '中译',
   rewrite: '草稿',
-  onepage: 'Onepage',
+  onepage: '速览',
   annotations: '划线',
   comments: '点评',
   chat: '对话',
@@ -3025,7 +3030,7 @@ const ASSET_TYPE_LABELS = {
 const ASSET_DIRECTORY_LABELS = {
   translation: '中文翻译',
   rewrite: '创作草稿',
-  onepage: 'Onepage',
+  onepage: '速览',
   annotations: '划线点评',
   comments: '人工点评',
   chat: '文章对话',
@@ -3038,7 +3043,7 @@ function assetDirectoryLabel(type) {
 const ASSET_FILTERS = {
   translation: { label: '中译', count: entry => assetCountForType(entry, 'translation'), title: '查看有中文翻译的文章' },
   rewrite: { label: '草稿', count: entry => assetCountForType(entry, 'rewrite'), title: '查看有创作草稿的文章' },
-  onepage: { label: 'Onepage', count: entry => assetCountForType(entry, 'onepage'), title: '查看有 Onepage 的文章' },
+  onepage: { label: '速览', count: entry => assetCountForType(entry, 'onepage'), title: '查看有速览的文章' },
   annotations: { label: '划线', count: entry => assetCountForType(entry, 'annotations'), title: '查看有划线点评的文章' },
   comments: { label: '点评', count: entry => assetCountForType(entry, 'comments'), title: '查看有人工点评的文章' },
   chat: { label: '对话', count: entry => assetCountForType(entry, 'chat'), title: '查看有文章对话的文章' },
@@ -3840,7 +3845,7 @@ function renderReaderAssetSummary(entry = state.activeEntry) {
     const total = assetCountForType(entry, 'onepage');
     rows.push({
       type: 'onepage',
-      label: 'Onepage',
+      label: '速览',
       value: onepage ? assetMetaLine([total > 1 ? `${total} 条` : '', onepage.author, onepage.model, assetHelpfulMeta(onepage), formatAssetTime(onepage.publishedAt || onepage.createdAt)]) : (readerAssetPreviewMeta(entry, 'onepage', [total > 1 ? `${total} 条` : '']) || '正在加载详情'),
       preview: readerAssetPreview(entry, 'onepage', onepage && onepage.previewText),
     });
@@ -4163,21 +4168,24 @@ function requireAuth(mode = 'login') {
   return false;
 }
 
+// Link submission lives at the foot of the discovery dialog: one entry for finding and adding.
 function openSubmitLinkModal(prefill = {}) {
   const next = {
     url: String(prefill.url || '').trim(),
     note: String(prefill.note || '').trim(),
   };
+  openSourceDiscovery();
   $('#submit-link-url').value = next.url || '';
   $('#submit-link-note').value = next.note || '';
   $('#submit-link-submit').disabled = false;
-  $('#submit-link-submit').textContent = '提交';
-  $('#submit-link-modal').classList.remove('hidden');
-  setTimeout(() => (next.url ? $('#submit-link-note') : $('#submit-link-url')).focus(), 30);
+  $('#submit-link-submit').textContent = '提交审核';
+  setTimeout(() => (next.url ? $('#submit-link-note') : $('#submit-link-url')).focus(), 40);
 }
 
 function closeSubmitLinkModal() {
-  $('#submit-link-modal').classList.add('hidden');
+  $('#submit-link-url').value = '';
+  $('#submit-link-note').value = '';
+  closeSourceDiscovery();
 }
 
 /* ---------- Source discovery (read-only overlay) ---------- */
@@ -4337,12 +4345,6 @@ function wechatContentScopeLabel(entry) {
   if (entry.contentScope === 'feed-body') return '供给正文，完整性未验证';
   if (entry.contentScope === 'summary') return '仅摘要';
   return '内容范围未知';
-}
-
-function wechatHistoryCoverageLabel(entry) {
-  return String(entry && entry.platformIdentity || '').startsWith('wechat:')
-    ? '早于当前供给窗口的历史覆盖未知'
-    : '';
 }
 
 const BACKFILL_STATUS_LABELS = {
@@ -4683,6 +4685,14 @@ function closeSourceDiscovery(options = {}) {
   discoveryState.open = false;
   const modal = $('#source-discovery-modal');
   if (modal) modal.classList.add('hidden');
+  // A pasted link belongs to this visit only; reopening starts clean.
+  const search = $('#source-discovery-search');
+  const submitForm = $('#submit-link-form');
+  if (submitForm && submitForm.classList.contains('is-suggested')) {
+    if (search) search.value = '';
+    $('#submit-link-url').value = '';
+    submitForm.classList.remove('is-suggested');
+  }
   const opener = discoveryState.opener;
   discoveryState.opener = null;
   if (restoreFocus && opener && typeof opener.focus === 'function') opener.focus();
@@ -4719,7 +4729,7 @@ async function submitReaderLink() {
     toast('提交失败: ' + err.message, 5000);
   } finally {
     btn.disabled = false;
-    btn.textContent = '提交';
+    btn.textContent = '提交审核';
   }
 }
 
@@ -5020,7 +5030,8 @@ function renderList({ preserveScroll = false } = {}) {
     const unknownPublished = publishedLabel === '未知日期';
     const sourceName = src ? src.name : e.sourceId;
     const card = document.createElement('div');
-    card.className = 'entry-card' + (state.read.has(e.id) ? ' read' : '') + (state.activeEntry?.id === e.id ? ' active' : '');
+    const entryKind = ['article', 'news', 'podcast'].includes(src?.category) ? src.category : 'article';
+    card.className = `entry-card entry-card--${entryKind}` + (state.read.has(e.id) ? ' read' : '') + (state.activeEntry?.id === e.id ? ' active' : '');
     card.dataset.id = e.id;
     card.tabIndex = 0;
     card.setAttribute('role', 'button');
@@ -6800,8 +6811,8 @@ function renderOnepage(onepage) {
   if (!hasContent) {
     empty.classList.remove('hidden');
     empty.querySelector('p').textContent = canGenerate
-      ? '这篇文章还没有 Onepage。生成后先私有预览，再决定是否发布。'
-      : '这篇文章还没有公开 Onepage。';
+      ? '这篇文章还没有速览。生成后先私有预览，再决定是否发布。'
+      : '这篇文章还没有公开速览。';
     meta.textContent = '';
     meta.classList.add('hidden');
     return;
@@ -6854,7 +6865,7 @@ async function generateOnepage({ force = false } = {}) {
   }
   if (!requireAuth('login')) return;
   if (!onepageCanGenerate()) {
-    toast('Onepage 当前未对该账号开放');
+    toast('速览当前未对该账号开放');
     return;
   }
   const config = onepageAiConfig();
@@ -6880,13 +6891,13 @@ async function generateOnepage({ force = false } = {}) {
     if (data.entry) applyServerEntryUpdate(data.entry);
     renderOnepage(data.onepage);
     setReaderTab('onepage');
-    toast(data.cached ? '已显示现有 Onepage' : 'Onepage 已生成，仅自己可见');
+    toast(data.cached ? '已显示现有速览' : '速览已生成，仅自己可见');
   } catch (error) {
     if (!owner.isCurrent()) return;
     if (/API Key|未配置|Authentication|authentication|invalid_request_error|401/i.test(error.message)) {
       openAiConfigModal('onepage', 'onepage');
     }
-    toast('Onepage 生成失败: ' + error.message, 5000);
+    toast('速览生成失败: ' + error.message, 5000);
   } finally {
     if (!owner.isCurrent()) return;
     state.onepageGenerating = false;
@@ -6910,9 +6921,9 @@ async function publishOnepage() {
     updateEntryAssets(entry.id, entryAssetHelpfulPatch('onepage', data.onepage), { rerenderList: false });
     renderList();
     syncReaderUrl({ replace: true });
-    toast('Onepage 已发布');
+    toast('速览已发布');
   } catch (error) {
-    toast('Onepage 发布失败: ' + error.message, 5000);
+    toast('速览发布失败: ' + error.message, 5000);
   } finally {
     state.onepagePublishing = false;
     if (state.activeEntry?.id === entry.id) renderOnepage(state.onepage);
@@ -6920,7 +6931,7 @@ async function publishOnepage() {
 }
 
 function copyOnepageText() {
-  copyText(onepageText(), 'Onepage 已复制');
+  copyText(onepageText(), '速览已复制');
 }
 
 async function shareOnepage() {
@@ -6929,8 +6940,8 @@ async function shareOnepage() {
   if (!entry || !entryAssetHasContent('onepage', onepage) || onepage.visibility !== 'public') return;
   const url = readerAssetShareUrl('onepage', entry, onepage.id);
   const shareData = {
-    title: `${onepage.title || entry.titleZh || entry.title || 'Onepage'} · Onepage`,
-    text: onepage.previewText || 'Onepage',
+    title: `${onepage.title || entry.titleZh || entry.title || 'Namoo Reader'} · 速览`,
+    text: onepage.previewText || '速览',
     url,
   };
   if (typeof navigator.share === 'function') {
@@ -6941,7 +6952,7 @@ async function shareOnepage() {
       if (error && error.name === 'AbortError') return;
     }
   }
-  copyText(url, 'Onepage 链接已复制');
+  copyText(url, '速览链接已复制');
 }
 
 async function toggleEntryAssetHelpful(type) {
@@ -9428,7 +9439,7 @@ function renderAdminOverview() {
   const queue = translation.queued === null ? '' : ` · 队列 ${translation.queued}${translation.running ? ` · 运行 ${translation.running}` : ''}`;
   system.innerHTML = [
     `<span class="admin-pill">版本化翻译 · ${escapeHtml(translation.mode)}${escapeHtml(queue)}</span>`,
-    `<span class="admin-pill">Onepage · ${escapeHtml(adminModeLabel(onepage.mode, { off: '关闭', admin: '仅管理员', all: '所有读者' }))}</span>`,
+    `<span class="admin-pill">速览 · ${escapeHtml(adminModeLabel(onepage.mode, { off: '关闭', admin: '仅管理员', all: '所有读者' }))}</span>`,
     `<span class="admin-pill">期刊 · ${escapeHtml(adminModeLabel(periodicals.mode, { off: '关闭' }))}</span>`,
     `<span class="admin-pill ${siteAi.secretsKeyConfigured ? 'is-ok' : 'is-warn'}">Key 加密主密钥 · ${siteAi.secretsKeyConfigured ? '已设置' : '未设置'}</span>`,
   ].join('');
@@ -9737,7 +9748,7 @@ function userAssetDisplay(type, item) {
   if (type === 'likes') return { label: '点赞文章', body: item.summaryZh || item.summary || item.entry?.summaryZh || item.entry?.summary || '' };
   if (type === 'translation') return { label: '中文翻译', body: item.contentSnippet || item.summaryZh || '' };
   if (type === 'rewrite') return { label: '创作草稿', body: item.bodySnippet || '' };
-  if (type === 'onepage') return { label: 'Onepage', body: item.previewText || item.payload?.thesis?.text || '' };
+  if (type === 'onepage') return { label: '速览', body: item.previewText || item.payload?.thesis?.text || '' };
   if (type === 'annotations') return { label: `划线 · ${ANNOTATION_SURFACE_LABELS[item.surface] || '原文'}`, body: `「${item.quoteSnippet || item.quote || ''}」\n${item.bodySnippet || item.body || ''}` };
   if (type === 'chat') return { label: item.role === 'assistant' ? '回答' : '提问', body: item.content || item.contentSnippet || '' };
   return commentDisplayParts(item.body || item.bodySnippet || '');
@@ -9974,7 +9985,7 @@ function renderContributorAssets() {
   const helpfulAssets = Number(profile && profile.helpfulAssets) || 0;
   $('#contributor-title').textContent = profile ? `${profile.displayName} 的贡献主页` : '贡献主页';
   $('#contributor-subtitle').textContent = profile
-    ? `公开沉淀的翻译、创作草稿、Onepage、划线点评、点评、文章对话和点赞文章。${helpfulCount ? `获得 ${helpfulCount} 次有用反馈，覆盖 ${helpfulAssets} 条资产。` : ''}`
+    ? `公开沉淀的翻译、创作草稿、速览、划线点评、点评、文章对话和点赞文章。${helpfulCount ? `获得 ${helpfulCount} 次有用反馈，覆盖 ${helpfulAssets} 条资产。` : ''}`
     : '正在读取公开资产…';
   renderContributorProfile();
   if (rssLink) {
@@ -10835,16 +10846,19 @@ async function loadEntry(e, { tab = null, focus = null, aiAssetId = '', commentI
     || (src && src.category === 'podcast' && !/youtube\.com|youtu\.be/i.test(String(e.link || ''))),
   );
   const contentScopeLabel = wechatContentScopeLabel(e) || (isAudioPodcastEntry ? 'show notes · 非逐字稿' : '');
-  const historyCoverageLabel = (src && src.coverage ? sourceCoverageNoticeLabel(src) : '') || wechatHistoryCoverageLabel(e);
-  $('#reader-source').innerHTML = `${src ? faviconHtml(src.siteUrl, src.name, 14) : ''}<span>${escapeHtml(src ? src.name : '')}</span>${contentScopeLabel ? `<span class="reader-source-scope">${escapeHtml(contentScopeLabel)}</span>` : ''}${historyCoverageLabel ? `<span class="reader-source-history">${escapeHtml(historyCoverageLabel)}</span>` : ''}`;
+  $('#reader-source').innerHTML = `${src ? faviconHtml(src.siteUrl, src.name, 14) : ''}<span>${escapeHtml(src ? src.name : '')}</span>${contentScopeLabel ? `<span class="reader-source-scope">${escapeHtml(contentScopeLabel)}</span>` : ''}`;
   renderTitle(e);
   updateRewriteUiLabels(e);
   document.title = readerRouteTitle(e, requestedFocus);
   const publishedTs = Number(e.publishedTs) || Date.parse(e.published || '') || 0;
-  const publishedTime = publishedTs > 0 ? friendlyDateTime(publishedTs) : '未知日期';
+  const publishedTime = publishedTs > 0 ? friendlyDateTime(publishedTs) : '';
   $('#reader-meta').textContent = [e.author, publishedTime].filter(Boolean).join(' · ');
   const readerOpen = $('#reader-open');
-  if (readerOpen) readerOpen.href = e.link || '#';
+  if (readerOpen) {
+    const hasWebLink = /^https?:\/\//i.test(e.link || '');
+    readerOpen.href = hasWebLink ? e.link : '#';
+    readerOpen.classList.toggle('hidden', !hasWebLink);
+  }
   renderReaderStatsUi();
   $('#comment-input').value = '';
   state.editingCommentId = '';
@@ -10892,7 +10906,11 @@ async function loadEntry(e, { tab = null, focus = null, aiAssetId = '', commentI
     || String(e.platformIdentity || '').startsWith('xiaoyuzhou:'),
   );
   const originalTab = $('#reader-tab-original');
-  if (originalTab) originalTab.textContent = isShowNotesEntry ? '节目说明' : '原文';
+  if (originalTab) {
+    const tabLabel = originalTab.querySelector ? originalTab.querySelector('.reader-tab-label') : null;
+    if (tabLabel) tabLabel.textContent = (isShowNotesEntry ? '节目说明' : '原文');
+    else originalTab.textContent = (isShowNotesEntry ? '节目说明' : '原文');
+  }
 
   $('#reader-audio').innerHTML = typeof renderReaderAudioHtml === 'function'
     ? renderReaderAudioHtml(e, src)
@@ -10984,7 +11002,11 @@ function closeReaderFromRoute({ navigation = null } = {}) {
   $('#reader').classList.add('hidden');
   $('#reader-empty').classList.remove('hidden');
   const originalTab = $('#reader-tab-original');
-  if (originalTab) originalTab.textContent = '原文';
+  if (originalTab) {
+    const tabLabel = originalTab.querySelector ? originalTab.querySelector('.reader-tab-label') : null;
+    if (tabLabel) tabLabel.textContent = '原文';
+    else originalTab.textContent = '原文';
+  }
   renderAdminEntryControls();
   document.getElementById('app').classList.remove('reading');
   normalizeReaderWorkbenchLayout({ force: true });
@@ -11965,9 +11987,9 @@ function setAiProfileForPurpose(purpose, profileId) {
 }
 
 function aiAlertText() {
-  if (state.pendingAiAction === 'onepage') return '生成 Onepage 需要先保存一个可用的 AI 配置，保存后会继续当前文章。';
+  if (state.pendingAiAction === 'onepage') return '生成速览需要先保存一个可用的 AI 配置，保存后会继续当前文章。';
   if (state.aiConfigReason === 'translation') return '生成双语对照翻译需要先保存一个可用的 AI 配置。';
-  if (state.aiConfigReason === 'onepage') return '生成 Onepage 需要先保存一个可用的 AI 配置。';
+  if (state.aiConfigReason === 'onepage') return '生成速览需要先保存一个可用的 AI 配置。';
   if (state.aiConfigReason === 'rewrite') return '生成 Namoo 创作草稿需要先保存一个可用的 AI 配置，保存后会继续当前文章。';
   if (state.aiConfigReason === 'agent') return '文章对话需要先保存一个可用的 AI 配置，当前问题会保留。';
   return '';
@@ -12219,7 +12241,7 @@ async function deleteAiProfile() {
   if (!profile || state.aiProfiles.length <= 1) return;
   const ok = await showConfirmDialog({
     title: '删除 AI 配置',
-    message: `确定删除「${profile.name}」吗？使用这个配置的翻译、创作草稿、Onepage 和对话会切回默认配置。`,
+    message: `确定删除「${profile.name}」吗？使用这个配置的翻译、创作草稿、速览和对话会切回默认配置。`,
     confirmText: '删除',
     danger: true,
   });
@@ -12373,18 +12395,16 @@ function setAgentCollapsed(collapsed, { persist: shouldPersist = true, auto = fa
   $('#app').classList.toggle('agent-collapsed', next);
   if (next) $('#app').style.removeProperty('--agent-width');
   const hasEntry = Boolean(state.activeEntry);
-  const rail = $('#context-open-rail');
-  if (rail) rail.classList.toggle('hidden', !next || !hasEntry);
   const opener = $('#agent-open');
   if (opener) {
     opener.classList.toggle('hidden', !next || !hasEntry);
-    setElementIcon(opener, 'panel-right-open');
+    setElementIcon(opener, 'panel-right');
     opener.title = '展开文章侧栏';
     opener.setAttribute('aria-label', '展开文章侧栏');
   }
   const closer = $('#context-close');
   if (closer) {
-    setElementIcon(closer, 'panel-right-close');
+    setElementIcon(closer, 'panel-right');
     closer.title = '收起右侧栏';
     closer.setAttribute('aria-label', '收起右侧栏');
   }
@@ -12396,11 +12416,6 @@ function setSidebarCollapsed(collapsed) {
   state.sidebarCollapsed = collapsed;
   storage.setItem('qm_sidebar_collapsed', collapsed ? '1' : '0');
   $('#app').classList.toggle('sidebar-collapsed', collapsed);
-  const toggle = $('#sidebar-toggle');
-  setElementIcon(toggle, collapsed ? 'panel-left-open' : 'panel-left-close');
-  toggle.title = collapsed ? '展开左侧栏' : '收起左侧栏';
-  toggle.setAttribute('aria-label', toggle.title);
-  toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
   normalizeReaderWorkbenchLayout({ force: true });
   updateSeparatorMetrics();
 }
@@ -12409,7 +12424,7 @@ function renderLeftCollapseToggle() {
   const toggle = $('#left-collapse-toggle');
   if (!toggle) return;
   const effectivelyCollapsed = Boolean(state.leftCollapsed || (state.readerImmersive && state.activeEntry));
-  setElementIcon(toggle, effectivelyCollapsed ? 'panel-left-open' : 'panel-left-close');
+  setElementIcon(toggle, 'panel-left');
   toggle.title = effectivelyCollapsed ? '展开左侧' : '收起左侧';
   toggle.setAttribute('aria-label', toggle.title);
   toggle.setAttribute('aria-pressed', effectivelyCollapsed ? 'true' : 'false');
@@ -12684,7 +12699,6 @@ if (navMoreToggle) navMoreToggle.onclick = () => {
   storage.setItem('qm_sidebar_more_open', state.sidebarMoreOpen ? '1' : '0');
   renderSidebarMore();
 };
-$('#sidebar-toggle').onclick = () => setSidebarCollapsed(!state.sidebarCollapsed);
 const leftCollapseToggle = $('#left-collapse-toggle');
 if (leftCollapseToggle) {
   leftCollapseToggle.onclick = () => {
@@ -13482,7 +13496,77 @@ $('#agent-prompt-list').onclick = async (e) => {
   const del = e.target.closest('[data-agent-prompt-delete]');
   if (del) await deleteAgentPrompt(del.dataset.agentPromptDelete);
 };
-$('#reader-immersive').onclick = () => setReaderImmersive(!state.readerImmersive);
+const readerShare = $('#reader-share');
+if (readerShare) readerShare.onclick = async () => {
+  if (!state.activeEntry) return;
+  const url = location.href.split('#')[0];
+  const title = document.title;
+  if (navigator.share) {
+    try { await navigator.share({ title, url }); } catch (err) {
+      if (err && err.name !== 'AbortError') toast('分享失败: ' + err.message, 4000);
+    }
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast('文章链接已复制');
+  } catch {
+    toast('复制失败，请直接复制地址栏链接', 4000);
+  }
+};
+
+/* Sidebar view tooltips: the name and number behind each icon, shown on hover or keyboard focus. */
+(() => {
+  const tip = $('#sidebar-tip');
+  const sidebar = $('#sidebar');
+  if (!tip || !sidebar) return;
+  const targets = '.sidebar-type-btn[data-sidebar-category], .sidebar-secondary-nav .view-btn';
+  let timer = null;
+  let current = null;
+  const hide = () => {
+    clearTimeout(timer);
+    current = null;
+    tip.classList.add('hidden');
+  };
+  const show = (btn) => {
+    const count = btn.dataset.tipCount || '';
+    tip.querySelector('.sidebar-tip-label').textContent = btn.dataset.tipLabel || btn.getAttribute('aria-label') || '';
+    const countEl = tip.querySelector('.sidebar-tip-count');
+    countEl.textContent = count;
+    countEl.classList.toggle('hidden', !count);
+    tip.classList.remove('hidden');
+    const r = btn.getBoundingClientRect();
+    const t = tip.getBoundingClientRect();
+    const rail = sidebar.getBoundingClientRect().width < 180;
+    let left = rail ? r.right + 8 : r.left + (r.width - t.width) / 2;
+    const top = rail ? r.top + (r.height - t.height) / 2 : r.bottom + 6;
+    left = Math.max(8, Math.min(left, window.innerWidth - t.width - 8));
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(top)}px`;
+  };
+  sidebar.addEventListener('pointerover', (e) => {
+    if (e.pointerType === 'touch') return;
+    const btn = e.target.closest(targets);
+    if (!btn || btn === current) return;
+    current = btn;
+    clearTimeout(timer);
+    timer = setTimeout(() => show(btn), 120);
+  });
+  sidebar.addEventListener('pointerout', (e) => {
+    const btn = e.target.closest(targets);
+    if (btn && !btn.contains(e.relatedTarget)) hide();
+  });
+  sidebar.addEventListener('focusin', (e) => {
+    const btn = e.target.closest(targets);
+    if (btn && btn.matches(':focus-visible')) {
+      current = btn;
+      show(btn);
+    }
+  });
+  sidebar.addEventListener('focusout', hide);
+  sidebar.addEventListener('click', hide);
+  document.addEventListener('scroll', hide, true);
+})();
 $('#reader-back').onclick = backToEntryList;
 $('#reader-font-size-down').onclick = () => setReaderPref('fontSize', state.readerPrefs.fontSize - 1);
 $('#reader-font-size-up').onclick = () => setReaderPref('fontSize', state.readerPrefs.fontSize + 1);
@@ -13501,18 +13585,24 @@ $('#change-password-form').onsubmit = (e) => {
   e.preventDefault();
   submitChangePassword();
 };
-$('#submit-link-open').onclick = openSubmitLinkModal;
-$('#submit-link-close').onclick = closeSubmitLinkModal;
-$('#submit-link-modal').onclick = (e) => { if (e.target.id === 'submit-link-modal') closeSubmitLinkModal(); };
+$('#source-discovery-open').onclick = () => openSourceDiscovery();
 $('#source-discovery-close').onclick = () => closeSourceDiscovery();
 $('#source-discovery-modal').onclick = (e) => { if (e.target.id === 'source-discovery-modal') closeSourceDiscovery(); };
 $('#source-discovery-more').onclick = () => loadSourceCatalog({ reset: false });
 let discoverySearchTimer = null;
 $('#source-discovery-search').oninput = (e) => {
   clearTimeout(discoverySearchTimer);
+  const value = e.target.value.trim();
+  // A pasted link is not a catalog query: hand it to the submit form below the results.
+  const isLink = /^https?:\/\/\S+$/i.test(value);
+  $('#submit-link-form').classList.toggle('is-suggested', isLink);
+  if (isLink) {
+    $('#submit-link-url').value = value;
+    return;
+  }
   discoverySearchTimer = setTimeout(() => {
     if (!discoveryState.open) return;
-    discoveryState.query = e.target.value.trim();
+    discoveryState.query = value;
     loadSourceCatalog({ reset: true });
   }, 300);
 };
@@ -13686,7 +13776,6 @@ document.addEventListener('keydown', (e) => {
     if (state.readerImmersive) setReaderImmersive(false);
     setReaderPrefsOpen(false);
     document.getElementById('app').classList.remove('reading');
-    $('#submit-link-modal').classList.add('hidden');
     $('#agent-prompt-modal').classList.add('hidden');
     hideArticleLinkMenu();
     if (state.workspacePage === 'dashboard') closeMyCommentsModal();

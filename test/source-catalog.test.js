@@ -543,8 +543,12 @@ test('discovery overlay closes on Escape and restores focus to the opener', () =
   assert.match(index, /id="source-discovery-search"[^>]*aria-label="[^"]*"/);
   assert.match(index, /data-catalog-platform="wechat"/);
   assert.match(index, /data-catalog-platform="podcast"/);
-  assert.match(appSource, /discoveryOpen\.id = 'source-discovery-open'/, 'reading sidebar must expose the discovery entry');
-  assert.match(appSource, /discoveryOpen\.onclick = \(\) => openSourceDiscovery\(\)/);
+  const brand = index.slice(index.indexOf('<div class="brand">'), index.indexOf('<nav class="views"'));
+  assert.match(brand, /id="source-discovery-open"[^>]*aria-haspopup="dialog"/, 'the brand row owns the single find-and-add entry');
+  assert.match(appSource, /\$\('#source-discovery-open'\)\.onclick = \(\) => openSourceDiscovery\(\)/);
+  assert.doesNotMatch(index, /id="submit-link-modal"|id="submit-link-open"/, 'link submission must not keep a second entry');
+  const dialog = index.slice(index.indexOf('id="source-discovery-modal"'), index.indexOf('id="agent-prompt-modal"'));
+  assert.match(dialog, /<form id="submit-link-form"[\s\S]*id="submit-link-url"[\s\S]*id="submit-link-submit"/, 'link submission lives inside the discovery dialog');
 });
 
 test('discovery overlay styles cover mobile and follow theme variables', () => {
@@ -552,5 +556,5 @@ test('discovery overlay styles cover mobile and follow theme variables', () => {
   assert.match(stylesSource, /\.discovery-badge-offline/);
   const mobile = stylesSource.match(/@media \(max-width: 760px\)[\s\S]*?\n\}/);
   assert.ok(mobile, 'expected a mobile media query');
-  assert.match(stylesSource, /\.source-discovery-open/);
+  assert.match(stylesSource, /\.source-discovery-submit/);
 });

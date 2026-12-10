@@ -124,7 +124,7 @@ test('a healthy site says so instead of inventing work', () => {
   const elements = overviewContext(healthy);
   assert.match(elements['#admin-overview-todo'].innerHTML, /目前没有需要处理的事/);
   assert.match(elements['#admin-overview-kpis'].innerHTML, /后台管理/);
-  assert.match(elements['#admin-overview-system'].innerHTML, /Onepage · 仅管理员[\s\S]*Key 加密主密钥 · 已设置/);
+  assert.match(elements['#admin-overview-system'].innerHTML, /速览 · 仅管理员[\s\S]*Key 加密主密钥 · 已设置/);
 });
 
 test('My Space lets the AI form grow with the page instead of trapping it in a fixed inner scroll', () => {
