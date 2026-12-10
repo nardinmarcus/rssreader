@@ -718,7 +718,7 @@ test('one Monthly sync durably schedules every due month before the worker drain
   }
 });
 
-test('a permanently retrying oldest month does not starve later due months', async () => {
+test('an expired oldest month does not starve later due months', async () => {
   const db = fixtureDatabase();
   try {
     const periodicals = createPeriodicalsModule({ db, mode: 'shadow', logger: () => {} });
@@ -732,7 +732,7 @@ test('a permanently retrying oldest month does not starve later due months', asy
     assert.deepEqual(
       (scheduled.issues || [scheduled]).map(item => [item.periodKey, item.action]),
       [
-        ['2026-03', 'retry_wait'],
+        ['2026-03', 'failed'],
         ['2026-04', 'queued'],
         ['2026-05', 'queued'],
       ],
@@ -756,8 +756,8 @@ test('a permanently retrying oldest month does not starve later due months', asy
       FROM periodical_build_jobs
       WHERE issue_id = 'periodical:monthly:2026-03'
     `).get() }, {
-      status: 'retry_wait',
-      error_code: 'ERR_PERIODICAL_MONTHLY_INPUTS_PENDING',
+      status: 'failed',
+      error_code: 'ERR_PERIODICAL_MONTHLY_INPUTS_EXPIRED',
     });
   } finally {
     db.close();
@@ -1797,8 +1797,8 @@ test('a repaired old Monthly input chain creates a replacement job after month r
     `).all().map(row => ({ ...row })), [
       {
         period_key: '2026-05',
-        status: 'retry_wait',
-        error_code: 'ERR_PERIODICAL_MONTHLY_INPUTS_PENDING',
+        status: 'failed',
+        error_code: 'ERR_PERIODICAL_MONTHLY_INPUTS_EXPIRED',
       },
       {
         period_key: '2026-06',
@@ -2256,6 +2256,48 @@ test('Monthly keeps the earliest Frozen Daily snapshot when one Entry is frozen 
     assert.equal(monthly.evidence[0].entryId, 'openai-gilbert-tobin');
     assert.equal(monthly.evidence[0].effectivePublishedAt, fallbackPublishedAt);
     assert.equal(monthly.evidence[0].timestampFallback, true);
+  } finally {
+    db.close();
+  }
+});
+
+test('Monthly input waits fail as expired after the deadline, stay failed on resync, and rebuild when the input changes', async () => {
+  const db = fixtureDatabase();
+  try {
+    const logs = [];
+    const periodicals = createPeriodicalsModule({ db, mode: 'shadow', logger: line => logs.push(line) });
+    naturalMonthKeys('2026-04').forEach((periodKey, index) => {
+      if (periodKey !== '2026-04-15') seedFrozenDaily(db, { periodKey, volumeNo: index + 1 });
+    });
+    const monthEndAt = Date.parse('2026-04-30T16:00:00.000Z');
+    const deadlineAt = monthEndAt + 3 * DAY_MS;
+    const monthlyResult = result => (result.issues || [result])
+      .find(item => item.periodKey === '2026-04');
+
+    const pending = monthlyResult(periodicals.syncMonthlyRollup({ now: monthEndAt, trigger: 'deadline-test' }));
+    assert.equal(pending.action, 'retry_wait');
+    assert.equal(pending.job.nextRetryAt, monthEndAt + 5 * 60 * 1000);
+
+    const expired = await periodicals.runNextBuild({ now: deadlineAt });
+    assert.equal(expired.id, pending.job.id);
+    assert.equal(expired.status, 'failed');
+    assert.equal(expired.errorCode, 'ERR_PERIODICAL_MONTHLY_INPUTS_EXPIRED');
+    assert.equal(expired.nextRetryAt, null);
+    assert.equal(expired.completedAt, deadlineAt);
+    assert.match(logs.at(-1), / state=failed durationMs=\d+ inputs=periodical:daily:2026-04-15:missing$/);
+
+    const resync = monthlyResult(periodicals.syncMonthlyRollup({ now: deadlineAt + 1, trigger: 'after-expiry' }));
+    assert.equal(resync.action, 'noop');
+    assert.equal(resync.job.id, pending.job.id);
+    assert.equal(resync.job.status, 'failed');
+    assert.equal(await periodicals.runNextBuild({ now: deadlineAt + DAY_MS }), null);
+
+    seedFrozenDaily(db, { periodKey: '2026-04-15', volumeNo: 15 });
+    const repaired = monthlyResult(periodicals.syncMonthlyRollup({ now: deadlineAt + 2, trigger: 'daily-repaired' }));
+    assert.equal(repaired.action, 'queued');
+    assert.notEqual(repaired.job.id, pending.job.id);
+    assert.equal((await periodicals.runNextBuild({ now: deadlineAt + 3 })).status, 'succeeded');
+    assert.equal(periodicals.getIssue({ cadence: 'monthly', periodKey: '2026-04' }).issue.status, 'frozen');
   } finally {
     db.close();
   }
