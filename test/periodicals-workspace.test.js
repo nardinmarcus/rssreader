@@ -8,14 +8,16 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'),
 const styles = fs.readFileSync(path.join(__dirname, '..', 'public', 'styles.css'), 'utf8');
 const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
 
-test('periodical workspace has one gated header trigger without changing source navigation', () => {
+test('periodical workspace has one gated trigger beside starred in the sidebar view bar', () => {
   const $ = load(html);
   const trigger = $('#periodicals-open');
 
   assert.equal(trigger.length, 1);
-  assert.equal(trigger.parent().is('.brand'), true);
+  assert.equal(trigger.parent().is('.sidebar-secondary-nav'), true);
+  assert.equal(trigger.prev().attr('data-view'), 'starred');
   assert.equal(trigger.hasClass('hidden'), true);
-  assert.equal(trigger.text().trim(), '精选');
+  assert.equal(trigger.text().trim(), '期刊');
+  assert.equal(trigger.attr('aria-label'), '精选期刊');
   assert.equal(trigger.attr('aria-current'), undefined);
 
   assert.equal($('.sidebar-type-nav [data-sidebar-category]').length, 4);
@@ -25,9 +27,8 @@ test('periodical workspace has one gated header trigger without changing source 
   );
   assert.deepEqual(
     $('.sidebar-secondary-nav [data-view]').map((_, item) => $(item).attr('data-view')).get(),
-    ['starred', 'history', 'contributors'],
+    ['starred'],
   );
-  assert.equal($('.sidebar-type-nav, .sidebar-secondary-nav, #feed-groups').text().includes('精选'), false);
 
   assert.equal($('#entry-pane > #periodicals-nav.hidden').length, 1);
   assert.deepEqual(

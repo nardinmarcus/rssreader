@@ -200,7 +200,7 @@ test('Onepage generation is limited to 20 requests per user per day', { timeout:
     }
     const limited = await jsonRequest(server.baseUrl, `/api/entry/${entryId}/onepage`, options);
     assert.equal(limited.response.status, 429);
-    assert.match(limited.body.error, /今日 Onepage 生成次数已达上限/);
+    assert.match(limited.body.error, /今日速览生成次数已达上限/);
     assert.ok(Number(limited.response.headers.get('retry-after')) > 0);
   } finally {
     await stopServer(server);
@@ -289,7 +289,7 @@ test('ordinary members can generate private Onepages, explicitly publish and rea
     const contributorFeed = await fetch(`${server.baseUrl}/contributors/${contributorId}.xml`);
     assert.equal(contributorFeed.status, 200);
     const contributorFeedText = await contributorFeed.text();
-    assert.match(contributorFeedText, /当前订阅包含[^<]*Onepage/);
+    assert.match(contributorFeedText, /当前订阅包含[^<]*速览/);
     assert.match(contributorFeedText, new RegExp(onepageId));
     const feed = await fetch(`${server.baseUrl}/assets/onepage.xml`);
     assert.equal(feed.status, 200);

@@ -111,7 +111,7 @@ test('counts stay blank rather than reading zero while their data is still loadi
   const syncListCount = app.slice(app.indexOf('function syncListCount('), app.indexOf('\n}', app.indexOf('function syncListCount(')));
   assert.match(syncListCount, /state\.entriesLoadState === 'loading'/);
   assert.equal((app.match(/\n  syncListCount\(\);/g) || []).length, 2);
-  assert.match(app, /countEl\.textContent = sourcesReady \? `\$\{count\}源` : '';/);
+  assert.match(app, /countEl\.textContent = sourcesReady \? String\(count\) : '';/);
 });
 
 test('the first paint and a failed first load both route through the shared list states', () => {

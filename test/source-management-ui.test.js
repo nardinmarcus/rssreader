@@ -181,18 +181,10 @@ test('failed archive restore shows the safe reason and leaves the restore action
   assert.match(context.discoveryState.activationMessage, /^来源已恢复/);
 });
 
-test('article readers see WeChat history coverage as unknown rather than complete', () => {
-  const context = {};
-  vm.createContext(context);
-  vm.runInContext(extractFunction('wechatHistoryCoverageLabel'), context);
-  assert.equal(
-    context.wechatHistoryCoverageLabel({ platformIdentity: 'wechat:MzA1:mid-1:0' }),
-    '早于当前供给窗口的历史覆盖未知',
-  );
-  assert.equal(context.wechatHistoryCoverageLabel({ platformIdentity: 'rss:entry-1' }), '');
-  assert.match(app, /wechatHistoryCoverageLabel\(e\)/);
-  assert.match(app, /class="reader-source-history"/);
-  assert.match(styles, /\.reader-source-history/);
+test('source-level coverage stays with the source list, not in the article reader head', () => {
+  const openEntry = extractFunction('openEntry');
+  assert.doesNotMatch(openEntry, /reader-source-history|sourceCoverageNoticeLabel|HistoryCoverageLabel/);
+  assert.match(app, /notice\.className = 'source-coverage-banner'/);
 });
 
 test('managed source filters expose an accessible responsive search control', () => {

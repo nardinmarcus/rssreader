@@ -37,6 +37,31 @@ test('light tertiary text reaches 4.5:1 on every surface it is set on and stays 
   assert.ok(design.includes(`| Tertiary text \`--text-2\` | \`${light['--text-2']}\` |`));
 });
 
+test('reader-shell tertiary text reaches 4.5:1 on every reader surface, including hovered and selected rows', () => {
+  const mix = (rgb, alpha, base) => '#' + [1, 3, 5]
+    .map((index, channel) => Math.round(rgb[channel] * alpha + parseInt(base.slice(index, index + 2), 16) * (1 - alpha)).toString(16).padStart(2, '0'))
+    .join('');
+  for (const theme of ['light', 'dark']) {
+    const block = styles.match(new RegExp(`:root\\[data-theme="${theme}"\\] \\{([^}]*--fr-text-3[^}]*)\\}`));
+    assert.ok(block, `expected the ${theme} reader-shell token block`);
+    const tokens = Object.fromEntries([...block[1].matchAll(/(--fr-[a-z0-9-]+):\s*([^;]+);/g)].map(match => [match[1], match[2].trim()]));
+    const overlay = tokens['--fr-active'].match(/rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/);
+    assert.ok(overlay, `${theme}: --fr-active must be an rgba overlay`);
+    const rgb = overlay.slice(1, 4).map(Number);
+    const surfaces = {
+      side: tokens['--fr-side'],
+      canvas: tokens['--fr-canvas'],
+      field: tokens['--fr-field'],
+      'active row': mix(rgb, Number(overlay[4]), tokens['--fr-canvas']),
+      'active source': mix(rgb, Number(overlay[4]), tokens['--fr-side']),
+    };
+    for (const [name, surface] of Object.entries(surfaces)) {
+      const ratio = contrast(tokens['--fr-text-3'], surface);
+      assert.ok(ratio >= 4.5, `${theme} ${name} ${surface}: ${ratio.toFixed(2)}`);
+    }
+  }
+});
+
 test('functional interface text never drops below 11px', () => {
   const decorative = [
     '.onepage-source > span',
@@ -62,7 +87,7 @@ test('functional interface text never drops below 11px', () => {
 test('every overlay modal is announced as a labelled modal dialog', () => {
   const modals = [...html.matchAll(/<div id="([a-z-]+-modal)" class="modal hidden">\s*<div class="modal-box [^"]*"([^>]*)>([\s\S]*?)<\/header>/g)];
   assert.deepEqual(modals.map(match => match[1]), [
-    'auth-modal', 'submit-link-modal', 'source-discovery-modal', 'agent-prompt-modal', 'ai-config-modal',
+    'auth-modal', 'source-discovery-modal', 'agent-prompt-modal', 'ai-config-modal',
   ]);
   for (const [, id, attributes, header] of modals) {
     assert.match(attributes, /role="dialog"/, id);

@@ -128,11 +128,14 @@ test('sidebar uses subscription types as its primary navigation hierarchy', () =
   const views = html.slice(html.indexOf('<nav class="views"'), html.indexOf('<div id="asset-dashboard"'));
   const account = html.slice(html.indexOf('<div class="account-strip">'), html.indexOf('</aside>'));
 
-  assert.match(brand, /id="brand-home"[\s\S]*id="submit-link-open"[\s\S]*id="sidebar-toggle"/);
+  assert.match(brand, /id="brand-home"[\s\S]*id="source-discovery-open"/);
+  assert.doesNotMatch(html, /id="sidebar-toggle"|id="submit-link-open"/, 'one collapse control (reader top bar) and one add entry');
+  assert.match(views, /class="sidebar-secondary-nav"[\s\S]*data-view="starred"[\s\S]*id="periodicals-open"/);
   assert.doesNotMatch(html, /class="sidebar-actions"/);
   assert.match(views, /class="sidebar-type-nav"[\s\S]*data-sidebar-category="all"[\s\S]*data-sidebar-category="article"[\s\S]*data-sidebar-category="news"[\s\S]*data-sidebar-category="podcast"/);
   assert.doesNotMatch(views, /data-view="(?:all|unread|hot)"/);
-  assert.match(views, /class="sidebar-secondary-nav"[\s\S]*data-view="starred"[\s\S]*data-view="history"[\s\S]*data-view="contributors"/);
+  assert.match(views, /class="sidebar-secondary-nav"[\s\S]*data-view="starred"/);
+  assert.doesNotMatch(views, /data-view="(?:history|contributors)"/);
   assert.match(account, /id="account-info"[\s\S]*id="theme-toggle"[\s\S]*id="theme-menu"/);
   assert.match(styles, /\.sidebar-type-nav\s*\{/);
   assert.match(styles, /\.sidebar-secondary-nav\s*\{/);

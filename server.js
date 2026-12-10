@@ -120,8 +120,8 @@ const ASSET_DIRECTORY_META = {
     description: 'Namoo Reader 已沉淀围绕原文事实、创作角度和真人补充位生成的公开创作草稿目录。',
   },
   onepage: {
-    label: 'Onepage',
-    description: 'Namoo Reader 已沉淀基于稳定原文证据生成并由用户主动发布的 Onepage 目录。',
+    label: '速览',
+    description: 'Namoo Reader 已沉淀基于稳定原文证据生成并由用户主动发布的速览目录。',
   },
   comments: {
     label: '人工点评',
@@ -355,7 +355,7 @@ const submissionDailyRateLimit = createRateLimiter({
 const onepageDailyRateLimit = createRateLimiter({
   windowMs: 24 * HOUR_MS,
   max: 20,
-  message: '今日 Onepage 生成次数已达上限，请明天再试',
+  message: '今日速览生成次数已达上限，请明天再试',
   key: req => req.user && req.user.id || req.ip || req.socket.remoteAddress,
 });
 const originalContentRateLimit = createRateLimiter({
@@ -657,13 +657,13 @@ function assetDirectoryMeta(req) {
     if (q) {
       return {
         title: `${sortPrefix}公开资产搜索：${q} · Namoo Reader`,
-        description: `搜索“${q}”相关的公开资产，包含中文翻译、Namoo 创作草稿、Onepage、划线点评、人工点评和文章对话。${sortDescription}${searchSuffix}`,
+        description: `搜索“${q}”相关的公开资产，包含中文翻译、Namoo 创作草稿、速览、划线点评、人工点评和文章对话。${sortDescription}${searchSuffix}`,
       };
     }
     return {
       title: stats.assetCount ? `${sortPrefix}公开资产（${stats.assetCount} 条） · Namoo Reader` : `${sortPrefix}公开资产 · Namoo Reader`,
       description: stats.assetCount
-        ? `Namoo Reader 已沉淀 ${stats.assetCount} 条公开资产，覆盖 ${stats.entryCount} 篇文章，包括中文翻译、Namoo 创作草稿、Onepage、划线点评、人工点评和文章对话。${sortDescription}${latestSuffix}`
+        ? `Namoo Reader 已沉淀 ${stats.assetCount} 条公开资产，覆盖 ${stats.entryCount} 篇文章，包括中文翻译、Namoo 创作草稿、速览、划线点评、人工点评和文章对话。${sortDescription}${latestSuffix}`
         : DEFAULT_DESCRIPTION,
     };
   }
@@ -703,8 +703,8 @@ function contributorDirectoryMeta(req = null) {
     contributors,
     title: contributors.length ? `${sortTitle}（${contributors.length} 人） · Namoo Reader` : `${sortTitle} · Namoo Reader`,
     description: contributors.length
-      ? `Namoo Reader 有 ${contributors.length} 位用户沉淀了 ${totalAssets} 条公开翻译、创作草稿、Onepage、划线点评、点评和文章对话。${helpfulSuffix}${sortDescription}${latestAt ? `最新更新 ${formatShanghaiMinute(latestAt)}。` : ''}`
-      : '浏览在 Namoo Reader 沉淀过公开翻译、创作草稿、Onepage、划线点评、点评和文章对话的贡献榜。',
+      ? `Namoo Reader 有 ${contributors.length} 位用户沉淀了 ${totalAssets} 条公开翻译、创作草稿、速览、划线点评、点评和文章对话。${helpfulSuffix}${sortDescription}${latestAt ? `最新更新 ${formatShanghaiMinute(latestAt)}。` : ''}`
+      : '浏览在 Namoo Reader 沉淀过公开翻译、创作草稿、速览、划线点评、点评和文章对话的贡献榜。',
     latestAt,
   };
 }
@@ -771,7 +771,7 @@ function contributorPageMetaForId(id, { type = '', sort = 'latest' } = {}) {
   const description = typeMeta
     ? `${displayName} 在 Namoo Reader 沉淀了 ${visibleAssetCount} 条${typeMeta.label}资产。${helpfulSentence}${sortSentence}${typeLatestAt ? `最新更新 ${formatShanghaiMinute(typeLatestAt)}。` : ''}`
     : assetCount
-      ? `${displayName} 在 Namoo Reader 沉淀了 ${assetCount} 条公开资产，包括 ${translationCount} 条中文翻译、${rewriteCount} 条 Namoo 创作草稿、${onepageCount} 条 Onepage、${annotationCount} 条划线点评、${commentCount} 条人工点评和 ${chatCount} 条文章对话。${helpfulSentence}${sortSentence}${latestAt ? `最新更新 ${formatShanghaiMinute(latestAt)}。` : ''}`
+      ? `${displayName} 在 Namoo Reader 沉淀了 ${assetCount} 条公开资产，包括 ${translationCount} 条中文翻译、${rewriteCount} 条 Namoo 创作草稿、${onepageCount} 条速览、${annotationCount} 条划线点评、${commentCount} 条人工点评和 ${chatCount} 条文章对话。${helpfulSentence}${sortSentence}${latestAt ? `最新更新 ${formatShanghaiMinute(latestAt)}。` : ''}`
       : `${displayName} 的 Namoo Reader 个人主页。`;
   return {
     contributor: { ...contributor, displayName },
@@ -1826,7 +1826,7 @@ function renderContributorFeed(req, contributorPage) {
   return renderRssChannel({
     title: `${displayName} 的公开资产 · Namoo Reader`,
     link: contributorPageUrl(req, contributorPage.contributor.id),
-    description: `${contributorPage.description} 当前订阅包含该贡献主页的公开翻译、创作草稿、Onepage、划线点评、点评和文章对话。`,
+    description: `${contributorPage.description} 当前订阅包含该贡献主页的公开翻译、创作草稿、速览、划线点评、点评和文章对话。`,
     selfUrl: contributorFeedUrl(req, contributorPage.contributor.id),
     items,
   });
@@ -2244,7 +2244,7 @@ function onepageEnabledFor(user) {
 
 function requireOnepageAccess(req, res, next) {
   if (onepageEnabledFor(req.user)) return next();
-  return res.status(403).json({ error: 'Onepage 当前未对该账号开放' });
+  return res.status(403).json({ error: '速览当前未对该账号开放' });
 }
 
 function siteAiMetadata(user = null) {
@@ -4044,7 +4044,7 @@ app.post('/api/entry/:id/assets/:type/helpful', requireLogin, (req, res) => {
         type: 'asset_helpful',
         objectType: type,
         entryId: entry.id,
-        fallbackMessage: `有人觉得你的${type === 'translation' ? '中文翻译' : type === 'onepage' ? ' Onepage' : '创作草稿'}有用`,
+        fallbackMessage: `有人觉得你的${type === 'translation' ? '中文翻译' : type === 'onepage' ? '速览' : '创作草稿'}有用`,
       });
     }
     res.json({

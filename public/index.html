@@ -31,7 +31,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=8d2f8cbb4dc1" />
+  <link rel="stylesheet" href="/styles.css?v=893defde87b8" />
   <!-- social-meta:start -->
   <meta name="description" content="围绕 RSS 文章沉淀中文翻译、Namoo 创作草稿、人工点评和文章对话的公开阅读站。" />
   <link rel="canonical" href="https://rss.namooca.com/" />
@@ -55,27 +55,21 @@
           <img class="brand-logo" src="/favicon.svg" alt="" />
           <span class="brand-name">Namoo Reader</span>
         </button>
-        <button id="periodicals-open" class="periodicals-open brand-action hidden" type="button" title="精选期刊" aria-label="精选期刊">
-          <span class="periodicals-open-icon" data-qm-icon="book-open-text"></span>
-          <span class="periodicals-open-label">精选</span>
-        </button>
-        <button id="submit-link-open" class="submit-link-open sidebar-submit-link icon-btn" type="button" title="提交链接" aria-label="提交链接">
+        <button id="source-discovery-open" class="sidebar-submit-link icon-btn" type="button" title="发现与添加" aria-label="发现与添加订阅源" aria-haspopup="dialog">
           <span class="submit-icon" data-qm-icon="plus"></span>
         </button>
-        <button id="sidebar-toggle" class="icon-btn" type="button" title="收起左侧栏" aria-label="收起左侧栏" aria-controls="sidebar" aria-expanded="true"><span data-qm-icon="panel-left-close"></span></button>
       </div>
 
       <nav class="views" aria-label="内容视图">
         <div class="sidebar-type-nav" role="tablist" aria-label="订阅类型">
-          <button class="sidebar-type-btn active" type="button" data-sidebar-category="all" role="tab" aria-selected="true" aria-label="全部订阅源"><span class="sidebar-type-icon" data-qm-icon="rss"></span><span class="sidebar-type-meta"><span class="sidebar-type-label">全部</span><span class="sidebar-type-count" id="count-type-all"></span></span></button>
-          <button class="sidebar-type-btn" type="button" data-sidebar-category="article" role="tab" aria-selected="false" aria-label="文章订阅源"><span class="sidebar-type-icon" data-qm-icon="file-text"></span><span class="sidebar-type-meta"><span class="sidebar-type-label">文章</span><span class="sidebar-type-count" id="count-type-article"></span></span></button>
-          <button class="sidebar-type-btn" type="button" data-sidebar-category="news" role="tab" aria-selected="false" aria-label="资讯订阅源"><span class="sidebar-type-icon" data-qm-icon="newspaper"></span><span class="sidebar-type-meta"><span class="sidebar-type-label">资讯</span><span class="sidebar-type-count" id="count-type-news"></span></span></button>
-          <button class="sidebar-type-btn" type="button" data-sidebar-category="podcast" role="tab" aria-selected="false" aria-label="播客订阅源"><span class="sidebar-type-icon" data-qm-icon="podcast"></span><span class="sidebar-type-meta"><span class="sidebar-type-label">播客</span><span class="sidebar-type-count" id="count-type-podcast"></span></span></button>
+          <button class="sidebar-type-btn active" type="button" data-sidebar-category="all" role="tab" aria-selected="true" aria-label="全部订阅源"><span class="sidebar-type-icon" data-qm-icon="view-all"></span><span class="sidebar-type-meta"><span class="sidebar-type-label">全部</span><span class="sidebar-type-count" id="count-type-all"></span></span></button>
+          <button class="sidebar-type-btn" type="button" data-sidebar-category="article" role="tab" aria-selected="false" aria-label="文章订阅源"><span class="sidebar-type-icon" data-qm-icon="view-article"></span><span class="sidebar-type-meta"><span class="sidebar-type-label">文章</span><span class="sidebar-type-count" id="count-type-article"></span></span></button>
+          <button class="sidebar-type-btn" type="button" data-sidebar-category="news" role="tab" aria-selected="false" aria-label="资讯订阅源"><span class="sidebar-type-icon" data-qm-icon="view-news"></span><span class="sidebar-type-meta"><span class="sidebar-type-label">资讯</span><span class="sidebar-type-count" id="count-type-news"></span></span></button>
+          <button class="sidebar-type-btn" type="button" data-sidebar-category="podcast" role="tab" aria-selected="false" aria-label="播客订阅源"><span class="sidebar-type-icon" data-qm-icon="view-podcast"></span><span class="sidebar-type-meta"><span class="sidebar-type-label">播客</span><span class="sidebar-type-count" id="count-type-podcast"></span></span></button>
         </div>
         <div class="sidebar-secondary-nav" role="group" aria-label="个人视图">
-          <button class="view-btn" type="button" data-view="starred" aria-label="收藏"><span class="view-ico" data-qm-icon="star"></span><span class="view-label">收藏</span><span class="count" id="count-starred"></span></button>
-          <button class="view-btn" type="button" data-view="history" aria-label="历史"><span class="view-ico" data-qm-icon="history"></span><span class="view-label">历史</span><span class="count" id="count-history"></span></button>
-          <button class="view-btn" type="button" data-view="contributors" aria-label="贡献榜"><span class="view-ico" data-qm-icon="users"></span><span class="view-label">贡献榜</span><span class="count" id="count-contributors"></span></button>
+          <button class="view-btn" type="button" data-view="starred" aria-label="收藏" data-tip-label="收藏"><span class="view-ico" data-qm-icon="view-starred"></span><span class="view-label">收藏</span><span class="count" id="count-starred"></span></button>
+          <button id="periodicals-open" class="view-btn periodicals-open hidden" type="button" aria-label="精选期刊" data-tip-label="精选期刊"><span class="view-ico periodicals-open-icon" data-qm-icon="view-periodicals"></span><span class="view-label periodicals-open-label">期刊</span><span class="count" aria-hidden="true"></span></button>
         </div>
       </nav>
 
@@ -175,46 +169,38 @@
     </section>
 
     <div id="list-resizer" class="pane-resizer" role="separator" aria-orientation="vertical" aria-label="调整文章列表宽度" tabindex="0"></div>
-    <button id="left-collapse-toggle" class="icon-btn left-collapse-toggle" type="button" title="收起左侧" aria-label="收起左侧" aria-pressed="false">
-      <span data-qm-icon="panel-left-close"></span>
-    </button>
 
     <!-- ===== Reader ===== -->
     <section id="reader-pane">
-      <div id="reader-empty" class="reader-empty">
-        <div class="empty-logo">N</div>
-        <p>选择一篇文章开始阅读</p>
-      </div>
-      <article id="reader" class="reader hidden">
-        <header class="reader-head">
-          <div class="reader-kicker-row">
-            <button id="reader-back" class="ghost-btn reader-back" type="button" aria-label="返回文章列表"><span data-qm-icon="arrow-left"></span><span class="reader-back-label">返回</span></button>
-            <div class="reader-source" id="reader-source"></div>
-            <div class="reader-meta-row">
-              <div class="reader-meta" id="reader-meta"></div>
-              <span id="reader-view-count" class="reader-view-count"></span>
-            </div>
+      <div id="reader-topbar" class="reader-topbar">
+        <button id="reader-back" class="ghost-btn reader-back" type="button" aria-label="返回文章列表"><span data-qm-icon="arrow-left"></span><span class="reader-back-label">返回</span></button>
+        <button id="left-collapse-toggle" class="icon-btn left-collapse-toggle" type="button" title="收起左侧" aria-label="收起左侧" aria-pressed="false">
+          <span data-qm-icon="panel-left"></span>
+        </button>
+        <div class="reader-topbar-actions">
+          <div class="reader-tabs" role="tablist" aria-label="文章阅读模式">
+            <button id="reader-tab-original" class="reader-tab active" type="button" data-tab="original" role="tab" aria-selected="true" aria-controls="reader-original-panel" tabindex="0" title="原文"><span class="reader-tab-icon" data-qm-icon="file-text"></span><span class="reader-tab-label">原文</span></button>
+            <button id="reader-tab-translation" class="reader-tab" type="button" data-tab="translation" role="tab" aria-selected="false" aria-controls="reader-translation" tabindex="-1" title="中文翻译"><span class="reader-tab-icon" data-qm-icon="languages"></span><span class="reader-tab-label">翻译</span></button>
+            <button id="reader-tab-onepage" class="reader-tab" type="button" data-tab="onepage" role="tab" aria-selected="false" aria-controls="reader-onepage-panel" tabindex="-1" title="速览"><span class="reader-tab-icon" data-qm-icon="book-open-text"></span><span class="reader-tab-label">速览</span></button>
+            <button id="reader-tab-rewrite" class="reader-tab" type="button" data-tab="rewrite" role="tab" aria-selected="false" aria-controls="reader-rewrite-panel" tabindex="-1" title="创作草稿"><span class="reader-tab-icon" data-qm-icon="pencil"></span><span class="reader-tab-label">草稿</span></button>
           </div>
-          <div class="reader-title-row">
-            <div class="reader-title-copy">
-              <h1 id="reader-title"><a id="reader-title-link" class="reader-title-link" target="_blank" rel="noopener"></a></h1>
-              <div id="reader-title-zh" class="reader-title-zh hidden"><a id="reader-title-original-link" class="reader-title-link" target="_blank" rel="noopener"></a></div>
-            </div>
-          </div>
-          <div id="reader-assets" class="asset-badges reader-asset-badges hidden"></div>
-          <div id="reader-asset-summary" class="reader-asset-summary hidden"></div>
+          <span class="reader-topbar-divider" aria-hidden="true"></span>
           <div class="reader-toolbar">
             <div class="reader-toolbar-main">
-              <button id="reader-copy-link" class="ghost-btn reader-toolbar-icon" type="button" title="复制文章内容" aria-label="复制文章内容"><span data-qm-icon="file-text"></span><span class="button-label">复制文章内容</span></button>
               <button id="reader-star" class="reader-action-pill" type="button" aria-label="收藏这篇文章"></button>
               <button id="reader-like" class="reader-action-pill" type="button" aria-label="点赞这篇文章"></button>
+              <button id="reader-copy-link" class="ghost-btn reader-toolbar-icon" type="button" title="复制文章内容" aria-label="复制文章内容"><span data-qm-icon="copy"></span><span class="button-label">复制文章内容</span></button>
+              <button id="reader-share" class="ghost-btn reader-toolbar-icon" type="button" title="分享这篇文章" aria-label="分享这篇文章"><span data-qm-icon="forward"></span><span class="button-label">分享</span></button>
+              <a id="reader-open" class="ghost-btn reader-toolbar-icon" href="#" target="_blank" rel="noopener" title="在浏览器中打开原网页" aria-label="在浏览器中打开原网页"><span data-qm-icon="external-link"></span><span class="button-label">打开原网页</span></a>
               <button id="reader-prefs-toggle" class="ghost-btn reader-prefs-toggle reader-toolbar-icon" type="button" title="字体设置" aria-label="字体设置" aria-expanded="false"><span data-qm-icon="sliders-horizontal"></span><span class="button-label">字体设置</span></button>
-              <button id="reader-immersive" class="ghost-btn reader-immersive-toggle reader-toolbar-icon" type="button" aria-pressed="false" title="沉浸阅读" aria-label="沉浸阅读"><span data-qm-icon="maximize-2"></span><span class="button-label">沉浸阅读</span></button>
             </div>
             <div class="reader-toolbar-admin">
               <button id="reader-delete" class="ghost-btn danger reader-delete reader-toolbar-icon hidden" type="button" title="删除页面" aria-label="删除页面"><span data-qm-icon="trash-2"></span><span class="button-label">删除页面</span></button>
             </div>
           </div>
+          <button id="agent-open" class="agent-open context-open-btn hidden" type="button" title="展开文章侧栏" aria-label="展开文章侧栏">
+            <span class="agent-open-dot" data-qm-icon="panel-right"></span>
+          </button>
           <div id="reader-preferences" class="reader-preferences hidden" aria-label="字体设置">
             <div class="reader-pref-head">
               <strong>字体设置</strong>
@@ -248,14 +234,31 @@
               </label>
             </div>
           </div>
+        </div>
+      </div>
+      <div id="reader-empty" class="reader-empty">
+        <div class="empty-logo">N</div>
+        <p>选择一篇文章开始阅读</p>
+      </div>
+      <article id="reader" class="reader hidden">
+        <header class="reader-head">
+          <div class="reader-kicker-row">
+            <div class="reader-source" id="reader-source"></div>
+            <div class="reader-meta-row">
+              <div class="reader-meta" id="reader-meta"></div>
+              <span id="reader-view-count" class="reader-view-count"></span>
+            </div>
+          </div>
+          <div class="reader-title-row">
+            <div class="reader-title-copy">
+              <h1 id="reader-title"><a id="reader-title-link" class="reader-title-link" target="_blank" rel="noopener"></a></h1>
+              <div id="reader-title-zh" class="reader-title-zh hidden"><a id="reader-title-original-link" class="reader-title-link" target="_blank" rel="noopener"></a></div>
+            </div>
+          </div>
+          <div id="reader-assets" class="asset-badges reader-asset-badges hidden"></div>
+          <div id="reader-asset-summary" class="reader-asset-summary hidden"></div>
         </header>
         <div id="reader-audio"></div>
-        <div class="reader-tabs" role="tablist" aria-label="文章阅读模式">
-          <button id="reader-tab-original" class="reader-tab active" type="button" data-tab="original" role="tab" aria-selected="true" aria-controls="reader-original-panel" tabindex="0">原文</button>
-          <button id="reader-tab-rewrite" class="reader-tab" type="button" data-tab="rewrite" role="tab" aria-selected="false" aria-controls="reader-rewrite-panel" tabindex="-1">创作草稿</button>
-          <button id="reader-tab-onepage" class="reader-tab" type="button" data-tab="onepage" role="tab" aria-selected="false" aria-controls="reader-onepage-panel" tabindex="-1">Onepage</button>
-          <button id="reader-tab-translation" class="reader-tab" type="button" data-tab="translation" role="tab" aria-selected="false" aria-controls="reader-translation" tabindex="-1">中文翻译</button>
-        </div>
         <details id="reader-toc" class="reader-toc hidden">
           <summary>目录</summary>
           <nav id="reader-toc-list" aria-label="文章目录"></nav>
@@ -292,13 +295,13 @@
         <section id="reader-onepage-panel" class="reader-tab-panel onepage-panel hidden" role="tabpanel" aria-labelledby="reader-tab-onepage">
           <div class="reader-section-head onepage-section-head">
             <div class="onepage-section-title">
-              <span>Onepage</span>
+              <span>速览</span>
               <small>一页读懂 · 结论可追溯到原文</small>
             </div>
             <div class="reader-section-actions">
-              <select id="onepage-profile-select" class="ai-profile-select hidden" title="选择用于 Onepage 的模型" aria-label="选择用于 Onepage 的模型"></select>
+              <select id="onepage-profile-select" class="ai-profile-select hidden" title="选择用于速览的模型" aria-label="选择用于速览的模型"></select>
               <button id="onepage-helpful" class="asset-helpful-btn hidden" type="button" aria-pressed="false">有用</button>
-              <button id="onepage-copy" class="icon-btn reader-section-icon hidden" type="button" title="复制 Onepage 内容" aria-label="复制 Onepage 内容"><span data-qm-icon="copy"></span></button>
+              <button id="onepage-copy" class="icon-btn reader-section-icon hidden" type="button" title="复制速览内容" aria-label="复制速览内容"><span data-qm-icon="copy"></span></button>
               <button id="onepage-share" class="ghost-btn hidden" type="button">分享</button>
               <button id="onepage-publish" class="ghost-btn hidden" type="button">发布</button>
               <button id="reader-onepage" class="ghost-btn primary hidden" type="button">生成</button>
@@ -307,7 +310,7 @@
           <div id="onepage-meta" class="asset-meta-line hidden"></div>
           <div id="onepage-content" class="onepage-content"></div>
           <div id="onepage-empty" class="asset-empty hidden">
-            <p>这篇文章还没有 Onepage。</p>
+            <p>这篇文章还没有速览。</p>
           </div>
         </section>
         <section id="reader-translation" class="reader-translation reader-tab-panel annotation-surface-panel hidden" data-annotation-surface="translation" role="tabpanel" aria-labelledby="reader-tab-translation">
@@ -463,7 +466,7 @@
           <div class="my-asset-tabs" role="tablist" aria-label="我的资产类型">
             <button class="my-asset-tab active" type="button" data-my-asset-tab="translation">中译 <span id="my-translation-count">0</span></button>
             <button class="my-asset-tab" type="button" data-my-asset-tab="rewrite">草稿 <span id="my-rewrite-count">0</span></button>
-            <button class="my-asset-tab" type="button" data-my-asset-tab="onepage">Onepage <span id="my-onepage-count">0</span></button>
+            <button class="my-asset-tab" type="button" data-my-asset-tab="onepage">速览 <span id="my-onepage-count">0</span></button>
             <button class="my-asset-tab" type="button" data-my-asset-tab="annotations">划线 <span id="my-annotations-count">0</span></button>
             <button class="my-asset-tab" type="button" data-my-asset-tab="comments">点评 <span id="my-comments-count">0</span></button>
             <button class="my-asset-tab" type="button" data-my-asset-tab="chat">对话 <span id="my-chat-count">0</span></button>
@@ -695,14 +698,14 @@
           <div class="contributor-page-actions">
             <button id="contributor-follow" class="ghost-btn contributor-follow hidden" type="button">关注</button>
             <a id="contributor-rss-link" class="ghost-btn contributor-rss-link hidden" href="#" target="_blank" rel="noopener">RSS</a>
-            <button class="icon-btn" id="contributor-close" title="返回贡献榜" aria-label="返回贡献榜"><span data-qm-icon="arrow-left"></span></button>
+            <button class="icon-btn" id="contributor-close" title="返回阅读器" aria-label="返回阅读器"><span data-qm-icon="arrow-left"></span></button>
           </div>
         </header>
         <section id="contributor-profile" class="contributor-profile hidden"></section>
         <div class="my-asset-tabs" role="tablist" aria-label="贡献主页资产类型">
           <button class="my-asset-tab active" type="button" data-contributor-tab="translation">中译 <span id="contributor-translation-count">0</span></button>
           <button class="my-asset-tab" type="button" data-contributor-tab="rewrite">草稿 <span id="contributor-rewrite-count">0</span></button>
-          <button class="my-asset-tab" type="button" data-contributor-tab="onepage">Onepage <span id="contributor-onepage-count">0</span></button>
+          <button class="my-asset-tab" type="button" data-contributor-tab="onepage">速览 <span id="contributor-onepage-count">0</span></button>
           <button class="my-asset-tab" type="button" data-contributor-tab="annotations">划线 <span id="contributor-annotations-count">0</span></button>
           <button class="my-asset-tab" type="button" data-contributor-tab="comments">点评 <span id="contributor-comments-count">0</span></button>
           <button class="my-asset-tab" type="button" data-contributor-tab="chat">对话 <span id="contributor-chat-count">0</span></button>
@@ -772,11 +775,6 @@
     </aside>
   </div>
 
-  <div id="context-open-rail" class="context-open-rail hidden" aria-label="展开文章侧栏">
-    <button id="agent-open" class="agent-open context-open-btn hidden" type="button" title="展开文章侧栏" aria-label="展开文章侧栏">
-      <span class="agent-open-dot" data-qm-icon="panel-right-open"></span>
-    </button>
-  </div>
 
   <div id="auth-modal" class="modal hidden">
     <div class="modal-box auth-box" role="dialog" aria-modal="true" aria-labelledby="auth-title" tabindex="-1">
@@ -803,42 +801,19 @@
     </div>
   </div>
 
-  <div id="submit-link-modal" class="modal hidden">
-    <div class="modal-box submit-link-box" role="dialog" aria-modal="true" aria-labelledby="submit-link-title" tabindex="-1">
-      <header>
-        <div>
-          <h2 id="submit-link-title">提交链接</h2>
-          <p>先进入审核队列；通过后才会抓取、公开并参与 AI 处理。</p>
-        </div>
-        <button id="submit-link-close" class="icon-btn" aria-label="关闭提交链接"><span data-qm-icon="x"></span></button>
-      </header>
-      <form id="submit-link-form" class="submit-link-form">
-        <label>
-          <span>链接</span>
-          <input id="submit-link-url" type="url" placeholder="https://example.com/article" required />
-        </label>
-        <label>
-          <span>备注</span>
-          <textarea id="submit-link-note" rows="2" placeholder="为什么值得读"></textarea>
-        </label>
-        <div class="submit-link-actions">
-          <button id="submit-link-submit" class="ghost-btn primary" type="submit">提交</button>
-        </div>
-      </form>
-    </div>
-  </div>
+  <div id="sidebar-tip" class="sidebar-tip hidden" role="tooltip" aria-hidden="true"><span class="sidebar-tip-label"></span><span class="sidebar-tip-count"></span></div>
 
   <div id="source-discovery-modal" class="modal hidden">
     <div class="modal-box source-discovery-box" role="dialog" aria-modal="true" aria-labelledby="source-discovery-title" tabindex="-1">
       <header>
         <div>
-          <h2 id="source-discovery-title">发现来源</h2>
-          <p>浏览公众号目录与精选播客；读者可申请接入公众号，管理员审核通过后加入共享阅读。</p>
+          <h2 id="source-discovery-title">发现与添加</h2>
+          <p>搜索公众号目录与精选播客并申请接入；找不到时，在下方粘贴文章链接提交审核。</p>
         </div>
-        <button id="source-discovery-close" class="icon-btn" type="button" aria-label="关闭发现来源"><span data-qm-icon="x"></span></button>
+        <button id="source-discovery-close" class="icon-btn" type="button" aria-label="关闭发现与添加"><span data-qm-icon="x"></span></button>
       </header>
       <div class="source-discovery-toolbar">
-        <input id="source-discovery-search" type="search" placeholder="搜索公众号或播客" aria-label="搜索来源目录" autocomplete="off" />
+        <input id="source-discovery-search" type="search" placeholder="搜索公众号、播客，或粘贴链接" aria-label="搜索来源目录或粘贴链接" autocomplete="off" />
         <div class="source-discovery-platform" role="group" aria-label="按平台筛选">
           <button class="ghost-btn active" type="button" data-catalog-platform="" aria-pressed="true">全部</button>
           <button class="ghost-btn" type="button" data-catalog-platform="wechat" aria-pressed="false">公众号</button>
@@ -852,6 +827,23 @@
         <div id="source-discovery-empty" class="source-discovery-empty hidden"></div>
         <button id="source-discovery-more" class="ghost-btn source-discovery-more hidden" type="button">加载更多</button>
       </div>
+      <form id="submit-link-form" class="submit-link-form source-discovery-submit" aria-labelledby="submit-link-title">
+        <div class="source-discovery-submit-head">
+          <strong id="submit-link-title">没找到？提交一篇文章链接</strong>
+          <span>先进入审核队列，通过后才会抓取、公开并参与 AI 处理。</span>
+        </div>
+        <label>
+          <span>链接</span>
+          <input id="submit-link-url" type="url" placeholder="https://example.com/article" required />
+        </label>
+        <label>
+          <span>备注</span>
+          <textarea id="submit-link-note" rows="1" placeholder="为什么值得读（可选）"></textarea>
+        </label>
+        <div class="submit-link-actions">
+          <button id="submit-link-submit" class="ghost-btn primary" type="submit">提交审核</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -1018,9 +1010,9 @@
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <script src="/purify.min.js"></script>
-  <script src="/lucide-icons.js?v=169b64862d28"></script>
+  <script src="/lucide-icons.js?v=f106fe8f26dc"></script>
   <script src="/workspace-navigation.js?v=155a40f466a1"></script>
-  <script src="/app.js?v=f881c4a18522"></script>
+  <script src="/app.js?v=d62d8bb1b50c"></script>
   <script src="/periodicals.js?v=fc9fb02c7629"></script>
 </body>
 </html>
