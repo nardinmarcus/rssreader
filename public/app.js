@@ -12437,14 +12437,14 @@ function setAgentCollapsed(collapsed, { persist: shouldPersist = true, auto = fa
   if (opener) {
     opener.classList.toggle('hidden', !next || !hasEntry);
     setElementIcon(opener, 'panel-right');
-    opener.title = '展开文章侧栏';
-    opener.setAttribute('aria-label', '展开文章侧栏');
+    opener.title = '展开 AI 侧栏';
+    opener.setAttribute('aria-label', '展开 AI 侧栏');
   }
   const closer = $('#context-close');
   if (closer) {
     setElementIcon(closer, 'panel-right');
-    closer.title = '收起右侧栏';
-    closer.setAttribute('aria-label', '收起右侧栏');
+    closer.title = '收起 AI 侧栏';
+    closer.setAttribute('aria-label', '收起 AI 侧栏');
   }
   if (!next && state.contextPaneWidth) setContextPaneWidth(state.contextPaneWidth, { persist: false });
   updateSeparatorMetrics();
