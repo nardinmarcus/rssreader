@@ -821,7 +821,7 @@ function normalizeProfile(raw, index = 0) {
     isDefault: hasDefaultFlag ? Boolean(raw.isDefault || raw.is_default) : index === 0,
     createdAt: Number(raw && raw.createdAt) || Date.now(),
     updatedAt: Number(raw && raw.updatedAt) || Date.now(),
-    ...(raw && raw.origin === 'seed' ? { origin: 'seed' } : {}),
+    ...(raw && (raw.origin === 'seed' || raw.origin === 'user') ? { origin: raw.origin } : {}),
   };
 }
 
@@ -1974,7 +1974,7 @@ function persistAiProfiles() {
    every sync uploads whatever differs from it. */
 const AI_SYNC_SLOTS = ['default', 'translation', 'rewrite', 'agent', 'onepage'];
 const AI_SYNC_PROFILE_FIELDS = ['name', 'provider', 'providerName', 'providerType', 'providerCategory', 'apiKeyUrl', 'baseUrl', 'model', 'temperature', 'maxTokens'];
-const aiProfileSync = { timer: null, running: false, queued: false, applying: false, status: '' };
+const aiProfileSync = { timer: null, running: false, queued: false, applying: false, prompting: false, status: '', statusScope: '', skipped: 0 };
 
 function aiSyncStateKey(scope = aiScope()) {
   return `qm_ai_sync:${scope}`;
@@ -2001,7 +2001,8 @@ function aiProfileFingerprint(profile) {
 function isSeedAiProfile(profile) {
   if (!profile) return false;
   if (profile.origin === 'seed') return true;
-  if (String(profile.apiKey || '').trim()) return false;
+  if (profile.origin === 'user') return false;
+  if (String(profile.apiKey || '').trim() || profile.provider !== DEFAULT_AI_PRESET_ID) return false;
   const preset = AI_PROVIDER_MAP[profile.provider];
   return Boolean(preset
     && profile.name === preset.name
@@ -2010,11 +2011,27 @@ function isSeedAiProfile(profile) {
 }
 
 // Mirrors the server's limits in lib/ai-profile-store.js.
+const AI_SYNC_PROVIDER_TYPES = ['openai_compatible', 'anthropic_compatible'];
+const AI_SYNC_MAX_LIVE_PROFILES = 50;
+const AI_SYNC_MAX_CHANGES = 120;
+
+function safeHttpUrl(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(raw);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password ? raw : '';
+  } catch {
+    return '';
+  }
+}
+
 const AI_SYNC_TEXT_LIMITS = { name: 80, provider: 80, providerName: 80, providerCategory: 40, apiKeyUrl: 500, model: 200 };
 
 function isSyncableAiProfile(profile) {
   if (!profile || !/^[A-Za-z0-9_-]{1,96}$/.test(String(profile.id || ''))) return false;
   if (!String(profile.name || '').trim() || !String(profile.provider || '').trim() || !String(profile.model || '').trim()) return false;
+  if (!AI_SYNC_PROVIDER_TYPES.includes(String(profile.providerType || 'openai_compatible').trim())) return false;
   try {
     const url = new URL(normalizeBaseUrl(profile.baseUrl));
     return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password
@@ -2031,6 +2048,8 @@ function aiProfileSyncPayload(profile) {
     payload[field] = limit ? String(profile[field] ?? '').trim().slice(0, limit) : profile[field];
   }
   payload.baseUrl = normalizeBaseUrl(profile.baseUrl);
+  payload.apiKeyUrl = safeHttpUrl(payload.apiKeyUrl).slice(0, 500);
+  payload.providerType = String(profile.providerType || 'openai_compatible').trim();
   payload.createdAt = Number(profile.createdAt) || Date.now();
   return payload;
 }
@@ -2050,21 +2069,25 @@ function localAiSlotValues(profiles, overrideFor, syncableIds) {
 
 function diffAiProfileSync({ profiles, slots, shadow, now }) {
   const profileChanges = [];
-  const localIds = new Set();
+  const localIds = new Set(profiles.map(profile => profile.id));
+  let live = 0;
+  for (const [id, known] of Object.entries(shadow.profiles)) {
+    if (localIds.has(id)) live += 1;
+    else profileChanges.push({ id, deleted: true, updatedAt: now, baseRevision: known.revision });
+  }
+  let skipped = 0;
   for (const profile of profiles) {
-    localIds.add(profile.id);
     const known = shadow.profiles[profile.id];
     if (!isSyncableAiProfile(profile) || (!known && isSeedAiProfile(profile))) continue;
     if (known && known.sig === aiProfileSyncSignature(profile)) continue;
-    const edited = Number(profile.updatedAt) || now;
+    if (!known && live >= AI_SYNC_MAX_LIVE_PROFILES) { skipped += 1; continue; }
+    if (!known) live += 1;
+    const edited = Number(profile.updatedAt) > 0 ? Number(profile.updatedAt) : now;
     profileChanges.push({
       ...aiProfileSyncPayload(profile),
       updatedAt: known && edited <= known.updatedAt ? now : Math.min(edited, now),
       baseRevision: known ? known.revision : 0,
     });
-  }
-  for (const [id, known] of Object.entries(shadow.profiles)) {
-    if (!localIds.has(id)) profileChanges.push({ id, deleted: true, updatedAt: now, baseRevision: known.revision });
   }
   const selectionChanges = [];
   for (const slot of AI_SYNC_SLOTS) {
@@ -2073,7 +2096,7 @@ function diffAiProfileSync({ profiles, slots, shadow, now }) {
     if (known ? known.profileId === value : value === null) continue;
     selectionChanges.push({ slot, profileId: value, updatedAt: now, baseRevision: known ? known.revision : 0 });
   }
-  return { profileChanges, selectionChanges };
+  return { profileChanges, selectionChanges, skipped };
 }
 
 // Merge server rows into local profiles. Keys stay attached by id; profiles
@@ -2092,9 +2115,12 @@ function applyAiProfileSyncRows(localProfiles, rows, shadow, keepLocalIds = new 
       ...row,
       apiKey: local ? local.apiKey : '',
       isDefault: local ? local.isDefault : false,
+      origin: 'user',
     });
     shadow.profiles[row.id] = { sig: aiProfileSyncSignature(merged), revision: row.revision, updatedAt: row.updatedAt };
-    if (local && keepLocalIds.has(row.id)) continue;
+    // Edited or deleted locally while the request was in flight: keep the local
+    // state; the next round uploads it against the revision recorded above.
+    if (keepLocalIds.has(row.id)) continue;
     if (index >= 0) profiles[index] = merged;
     else profiles.push(merged);
   }
@@ -2115,19 +2141,29 @@ function planFirstAiProfileSync(localProfiles, serverProfiles) {
   for (const profile of live) if (!byFingerprint.has(aiProfileFingerprint(profile))) byFingerprint.set(aiProfileFingerprint(profile), profile);
   const remap = {};
   const kept = [];
-  const claimed = new Set();
+  const keptById = new Map();
+  // Exact ids claim their server profile first, whatever the local order.
+  const exact = new Set(localProfiles.filter(profile => serverIds.has(profile.id)).map(profile => profile.id));
+  const fold = (target, profile) => {
+    if (!target.apiKey && profile.apiKey) target.apiKey = profile.apiKey;
+    if (profile.isDefault) target.isDefault = true;
+  };
   for (const profile of localProfiles) {
-    if (serverIds.has(profile.id)) {
-      if (!claimed.has(profile.id)) { claimed.add(profile.id); kept.push(profile); }
+    if (exact.has(profile.id)) {
+      if (keptById.has(profile.id)) { fold(keptById.get(profile.id), profile); continue; }
+      const copy = { ...profile };
+      keptById.set(copy.id, copy);
+      kept.push(copy);
       continue;
     }
     if (live.length && isSeedAiProfile(profile)) { remap[profile.id] = null; continue; }
     const match = byFingerprint.get(aiProfileFingerprint(profile));
     if (!match) { kept.push(profile); continue; }
     remap[profile.id] = match.id;
-    if (claimed.has(match.id)) continue;
-    claimed.add(match.id);
-    kept.push({ ...profile, id: match.id });
+    if (keptById.has(match.id)) { fold(keptById.get(match.id), profile); continue; }
+    const copy = { ...profile, id: match.id };
+    keptById.set(match.id, copy);
+    kept.push(copy);
   }
   return { profiles: kept, remap };
 }
@@ -2201,15 +2237,24 @@ function settleAiProfilesAfterSync(scope) {
   }
   renderAiProfileControls();
   updateAgentControls();
-  if (!$('#ai-config-modal')?.classList.contains('hidden')) renderAiProfileList();
+  refreshVisibleAiProfileList();
+}
+
+// The settings panel can be mounted in the modal or in 我的空间; refresh whichever is on screen.
+function refreshVisibleAiProfileList() {
+  const list = $('#ai-profile-list');
+  if (list && list.getClientRects().length) renderAiProfileList();
 }
 
 function renderAiSyncStatus() {
   const el = $('#ai-sync-status');
   if (!el) return;
-  const text = !state.me ? '' : aiProfileSync.status === 'error'
+  const current = Boolean(state.me) && aiProfileSync.statusScope === aiScope();
+  const text = !current ? '' : aiProfileSync.status === 'error'
     ? '未同步，稍后自动重试'
-    : aiProfileSync.status === 'ok' ? '配置已同步到账号，API Key 只留在本机' : '';
+    : aiProfileSync.skipped
+      ? `每个账号最多同步 ${AI_SYNC_MAX_LIVE_PROFILES} 个配置，有 ${aiProfileSync.skipped} 个只保存在这台设备`
+      : aiProfileSync.status === 'ok' ? '配置已同步到账号，API Key 只留在本机' : '';
   el.textContent = text;
   el.classList.toggle('hidden', !text);
 }
@@ -2242,32 +2287,41 @@ async function syncAiProfiles() {
     }
 
     const sent = currentAiSyncSnapshot(scope, shadow);
-    const { profileChanges, selectionChanges } = diffAiProfileSync({
-      profiles: state.aiProfiles, slots: sent.slots, shadow, now: Date.now(),
-    });
-    const rows = profileChanges.length || selectionChanges.length
-      ? await api('/api/me/ai-profiles/sync', {
+    const diff = diffAiProfileSync({ profiles: state.aiProfiles, slots: sent.slots, shadow, now: Date.now() });
+    const selectionChanges = diff.selectionChanges;
+    const profileChanges = diff.profileChanges.slice(0, Math.max(0, AI_SYNC_MAX_CHANGES - selectionChanges.length));
+    if (profileChanges.length < diff.profileChanges.length) aiProfileSync.queued = true;
+    let rows = null;
+    if (profileChanges.length || selectionChanges.length) {
+      rows = await api('/api/me/ai-profiles/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ since: shadow.revision, profiles: profileChanges, selections: selectionChanges }),
-      })
-      : await api(`/api/me/ai-profiles?since=${encodeURIComponent(shadow.revision)}`);
+      });
+    } else if (!firstSync) {
+      rows = await api(`/api/me/ai-profiles?since=${encodeURIComponent(shadow.revision)}`);
+    }
     if (aiScope() !== scope) return;
 
-    const after = currentAiSyncSnapshot(scope, shadow);
-    const keepLocalIds = new Set(state.aiProfiles
-      .filter(profile => sent.sigs.get(profile.id) !== after.sigs.get(profile.id))
-      .map(profile => profile.id));
-    const keepSlots = new Set(AI_SYNC_SLOTS.filter(slot => sent.slots[slot] !== after.slots[slot]));
-    state.aiProfiles = applyAiProfileSyncRows(state.aiProfiles, rows, shadow, keepLocalIds);
-    applyServerAiSelections(rows.selections, scope, keepSlots);
-    storage.setItem(aiSyncStateKey(scope), JSON.stringify(shadow));
-    settleAiProfilesAfterSync(scope);
+    if (rows) {
+      const after = currentAiSyncSnapshot(scope, shadow);
+      // Profiles edited or deleted while the request was in flight keep their local state.
+      const keepLocalIds = new Set([...sent.sigs.keys(), ...after.sigs.keys()]
+        .filter(id => sent.sigs.get(id) !== after.sigs.get(id)));
+      const keepSlots = new Set(AI_SYNC_SLOTS.filter(slot => sent.slots[slot] !== after.slots[slot]));
+      state.aiProfiles = applyAiProfileSyncRows(state.aiProfiles, rows, shadow, keepLocalIds);
+      applyServerAiSelections(rows.selections, scope, keepSlots);
+      storage.setItem(aiSyncStateKey(scope), JSON.stringify(shadow));
+      settleAiProfilesAfterSync(scope);
+      if (keepLocalIds.size || keepSlots.size) aiProfileSync.queued = true;
+    }
     aiProfileSync.status = 'ok';
-    if (firstSync || !storage.getItem(aiGuestImportKey(scope))) offerGuestAiProfileImport(scope);
-    if (keepLocalIds.size || keepSlots.size) aiProfileSync.queued = true;
+    aiProfileSync.statusScope = scope;
+    aiProfileSync.skipped = diff.skipped;
+    if (firstSync || !storage.getItem(aiGuestImportKey(scope))) offerGuestAiProfileImport(scope).catch(() => {});
   } catch (error) {
     aiProfileSync.status = 'error';
+    aiProfileSync.statusScope = scope;
   } finally {
     aiProfileSync.running = false;
     renderAiSyncStatus();
@@ -2279,7 +2333,7 @@ async function syncAiProfiles() {
 }
 
 async function offerGuestAiProfileImport(scope) {
-  if (storage.getItem(aiGuestImportKey(scope))) return;
+  if (aiProfileSync.prompting || storage.getItem(aiGuestImportKey(scope))) return;
   const stored = readJson(aiProfilesKey('guest'), 'null');
   const guestProfiles = Array.isArray(stored) ? stored.map(normalizeProfile) : [];
   const candidates = guestAiImportCandidates(guestProfiles, state.aiProfiles);
@@ -2287,23 +2341,29 @@ async function offerGuestAiProfileImport(scope) {
     storage.setItem(aiGuestImportKey(scope), 'none');
     return;
   }
-  const ok = await showConfirmDialog({
-    title: '加入未登录时的 AI 配置',
-    message: `这台设备上有 ${candidates.length} 个未登录时保存的 AI 配置，要加到你的账号吗？API Key 仍只保存在这台设备上。`,
-    confirmText: '加入账号',
-    cancelText: '不用了',
-  });
+  let ok = false;
+  aiProfileSync.prompting = true;
+  try {
+    ok = await showConfirmDialog({
+      title: '加入未登录时的 AI 配置',
+      message: `这台设备上有 ${candidates.length} 个未登录时保存的 AI 配置，要加到你的账号吗？API Key 仍只保存在这台设备上。`,
+      confirmText: '加入账号',
+      cancelText: '不用了',
+    });
+  } finally {
+    aiProfileSync.prompting = false;
+  }
   if (aiScope() !== scope) return;
   storage.setItem(aiGuestImportKey(scope), ok ? 'imported' : 'declined');
   if (!ok) return;
   const now = Date.now();
   state.aiProfiles = [
     ...state.aiProfiles,
-    ...candidates.map(profile => ({ ...profile, id: createId('ai'), isDefault: false, createdAt: now, updatedAt: now })),
+    ...candidates.map(profile => ({ ...profile, id: createId('ai'), isDefault: false, origin: 'user', createdAt: now, updatedAt: now })),
   ];
   persistAiProfiles();
   renderAiProfileControls();
-  if (!$('#ai-config-modal')?.classList.contains('hidden')) renderAiProfileList();
+  refreshVisibleAiProfileList();
   toast(`已把 ${candidates.length} 个 AI 配置加入账号`);
 }
 
@@ -12350,6 +12410,7 @@ function setAiProfileForPurpose(purpose, profileId) {
     storage.removeItem(aiPurposeOverrideKey('onepage'));
     state.onepageAiProfileId = '';
     renderAiProfileControls();
+    scheduleAiProfileSync();
     return;
   }
   const profile = selectableAiProfiles().find(item => item.id === profileId);
@@ -12443,8 +12504,9 @@ function fillAiProfileForm(profile) {
   $('#ai-max-tokens').value = String(clampMaxTokens(profile.maxTokens));
   $('#ai-default-profile').checked = Boolean(profile.isDefault);
   const keyLink = $('#ai-key-link');
-  keyLink.href = profile.apiKeyUrl || '#';
-  keyLink.classList.toggle('hidden', !profile.apiKeyUrl);
+  const keyUrl = safeHttpUrl(profile.apiKeyUrl);
+  keyLink.href = keyUrl || '#';
+  keyLink.classList.toggle('hidden', !keyUrl);
   $('#ai-config-note').textContent = profile.apiKey
     ? `当前 API Key：${maskApiKey(profile.apiKey)}`
     : 'API Key 只保存在当前浏览器，不写入服务器数据库。';
@@ -12503,6 +12565,7 @@ function readAiProfileForm() {
     apiKey: $('#ai-api-key').value.trim(),
     isDefault: $('#ai-default-profile').checked,
     updatedAt: Date.now(),
+    origin: 'user',
   });
 }
 

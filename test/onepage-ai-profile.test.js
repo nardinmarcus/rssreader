@@ -52,6 +52,7 @@ function createContext({ siteConfigured = true, stored = {} } = {}) {
     normalizeBaseUrl: value => String(value || ''),
     createProfileFromPreset: () => profile('fallback'),
     persistAiProfiles() {},
+    scheduleAiProfileSync() {},
     updateAgentControls() {},
     onepageCanGenerate: () => true,
     $: selector => (selects[selector] ||= select()),

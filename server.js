@@ -140,6 +140,13 @@ const ASSET_DIRECTORY_META = {
 app.set('trust proxy', 1);
 app.use(compression());
 app.use(express.json({ limit: '2mb' }));
+// Body-parser errors echo fragments of the raw body (which may hold a BYOK key);
+// answer them here so Express never prints that stack.
+app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: '请求体 JSON 格式无效' });
+  if (err && err.type === 'entity.too.large') return res.status(413).json({ error: '请求体过大' });
+  return next(err);
+});
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');

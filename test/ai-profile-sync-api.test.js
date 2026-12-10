@@ -143,6 +143,14 @@ test('personal AI profiles sync per account and the API key never reaches the se
     assert.equal(withKey.response.status, 400);
     assert.match(withKey.body.error, /API Key/);
 
+    const malformed = await fetch(`${server.baseUrl}/api/me/ai-profiles/sync`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: `{"apiKey": ${BYOK}}`,
+    });
+    assert.equal(malformed.status, 400);
+    assert.match((await malformed.json()).error, /JSON/);
+
     const pushed = await jsonRequest(server.baseUrl, '/api/me/ai-profiles/sync', {
       method: 'POST',
       cookie,

@@ -64,10 +64,25 @@ test('any key-like field anywhere in the request is rejected before writing', ()
     { profiles: [profile({ nested: { token: 'x' } })] },
     { selections: [{ slot: 'agent', profileId: 'ai-1', updatedAt: T0, secret: 'x' }] },
     { apiKey: 'sk-top-level' },
+    { profiles: [profile({ secretKey: 'x' })] },
+    { profiles: [profile({ authToken: 'x' })] },
+    { profiles: [profile({ 'x-api-key': 'x' })] },
+    { profiles: [profile({ openaiApiKey: 'x' })] },
   ]) {
     assert.throws(() => store.sync('u1', body), error => error.statusCode === 400 && /API Key/.test(error.message));
   }
   assert.equal(store.snapshot('u1').profiles.length, 0);
+});
+
+test('over-deep bodies are refused instead of skipping the key scan', () => {
+  const { store } = createStore();
+  assert.throws(() => store.sync('u1', { a: { b: { c: { d: { e: { f: { g: { apiKey: 'sk-deep' } } } } } } } }), /结构过深/);
+});
+
+test('key links that are not http(s) are stored empty', () => {
+  const { store } = createStore();
+  store.sync('u1', { profiles: [profile({ apiKeyUrl: 'javascript:alert(1)' })] });
+  assert.equal(store.snapshot('u1').profiles[0].apiKeyUrl, '');
 });
 
 test('validation rejects bad ids, base URLs and slots', () => {
@@ -180,4 +195,42 @@ test('users are isolated and their rows go away with the account', () => {
   assert.equal(store.snapshot('u2').profiles.length, 0);
   db.exec("DELETE FROM users WHERE id = 'u1'");
   assert.equal(store.snapshot('u1').profiles.length, 0);
+});
+
+test('deleting a profile and moving its slots elsewhere in the same batch keeps the new choice', () => {
+  const { store, tick } = createStore();
+  store.sync('u1', {
+    profiles: [profile(), profile({ id: 'ai-2' })],
+    selections: [
+      { slot: 'default', profileId: 'ai-1', updatedAt: T0 - 10 },
+      { slot: 'agent', profileId: 'ai-1', updatedAt: T0 - 10 },
+      { slot: 'rewrite', profileId: 'ai-1', updatedAt: T0 - 10 },
+    ],
+  });
+  const at = tick();
+  const result = store.sync('u1', {
+    profiles: [{ id: 'ai-1', deleted: true, updatedAt: at, baseRevision: 1 }],
+    selections: [
+      { slot: 'default', profileId: 'ai-2', updatedAt: at, baseRevision: 3 },
+      { slot: 'agent', profileId: 'ai-2', updatedAt: at, baseRevision: 4 },
+    ],
+  });
+  assert.deepEqual(result.results.map(item => item.status), ['applied', 'applied', 'applied']);
+  const slots = Object.fromEntries(store.snapshot('u1').selections.map(item => [item.slot, item.profileId]));
+  assert.deepEqual(slots, { default: 'ai-2', agent: 'ai-2', rewrite: null });
+});
+
+test('a losing change gets the winning row back even when it is older than since', () => {
+  const { store } = createStore();
+  store.sync('u1', { profiles: [profile({ updatedAt: T0 - 1000 })] });
+  store.sync('u1', { profiles: [{ id: 'ai-1', deleted: true, updatedAt: T0 - 100, baseRevision: 1 }] });
+  const result = store.sync('u1', { since: 2, profiles: [profile({ updatedAt: T0 - 500, baseRevision: 0 })] });
+  assert.equal(result.results[0].status, 'stale');
+  assert.equal(result.profiles.length, 1);
+  assert.notEqual(result.profiles[0].deletedAt, null);
+
+  store.sync('u1', { selections: [{ slot: 'agent', profileId: null, updatedAt: T0 - 50 }] });
+  const slot = store.sync('u1', { since: 99, selections: [{ slot: 'agent', profileId: null, updatedAt: T0 - 900, baseRevision: 0 }] });
+  assert.equal(slot.results[0].status, 'stale');
+  assert.equal(slot.selections.length, 1);
 });
