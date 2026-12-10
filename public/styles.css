@@ -12976,6 +12976,8 @@ body[data-periodicals-mode="off"] .periodicals-open {
   background: transparent;
   box-shadow: none;
 }
+/* 速览 shares the article's left edge instead of the old card inset. */
+#app #reader #reader-onepage-panel { padding-inline: 0; }
 #app #reader :is(#reader-annotations, #reader-comments) {
   margin-top: 40px;
   padding-top: 14px;

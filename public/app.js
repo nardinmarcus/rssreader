@@ -5638,9 +5638,9 @@ function renderAgentPrompts() {
   if (!wrap) return;
   const prompts = visibleAgentPrompts().slice(0, 5);
   wrap.innerHTML = `
-    <div class="agent-prompt-row" role="list">
+    <div class="agent-prompt-row" role="group" aria-label="快捷提示">
       ${prompts.map(item => `
-        <button class="agent-prompt agent-prompt-chip" type="button" role="listitem" data-agent-prompt-id="${escapeHtml(item.id)}" data-prompt="${escapeHtml(item.prompt)}" title="${escapeHtml(item.prompt)}">${escapeHtml(item.label)}</button>
+        <button class="agent-prompt agent-prompt-chip" type="button" data-agent-prompt-id="${escapeHtml(item.id)}" data-prompt="${escapeHtml(item.prompt)}" title="${escapeHtml(item.prompt)}">${escapeHtml(item.label)}</button>
       `).join('')}
     </div>
     <button class="agent-prompt-manage" type="button" data-agent-prompt-manage title="管理常用提示词" aria-label="管理常用提示词">${lucideIcon('ellipsis')}</button>
