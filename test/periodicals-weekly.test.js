@@ -5,7 +5,14 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { DatabaseSync } = require('node:sqlite');
-const { createPeriodicalsModule } = require('../lib/periodicals');
+const {
+  createPeriodicalsModule,
+  dedupeRollupDailyDocuments,
+  periodicalBuildJobId,
+  readStoredPeriodicalIssue,
+  rollupCandidateCounts,
+  rollupInputIdentity,
+} = require('../lib/periodicals');
 const { computePeriodicalContentHash } = require('../lib/periodical-summary');
 const { createTempDataDir } = require('./helpers/temp-data-dir');
 
@@ -146,7 +153,7 @@ function seedFrozenDaily(db, {
         summaryExcerpt: item.summary,
         contentHash: item.contentHash,
         effectivePublishedAt: item.publishedAt,
-        timestampFallback: false,
+        timestampFallback: Boolean(item.timestampFallback),
         isPrimary: evidenceOrder === 0,
         displayOrder: evidenceOrder,
       };
@@ -305,7 +312,7 @@ function seedFrozenDaily(db, {
     item.summaryExcerpt,
     item.contentHash,
     item.effectivePublishedAt,
-    0,
+    item.timestampFallback ? 1 : 0,
     item.isPrimary ? 1 : 0,
     item.displayOrder,
   ));
@@ -1139,6 +1146,192 @@ test('Weekly accepts constrained AI prose without changing score explanations or
       entryTitle: 'Atlas 发布稳定更新',
       entryLink: 'https://ai-frozen.example/atlas',
     }]);
+  } finally {
+    db.close();
+  }
+});
+
+const DUPLICATE_ENTRY_ID = 'openai-gilbert-tobin';
+
+function duplicateEntryEvidence(publishedAt, timestampFallback) {
+  return {
+    entryId: DUPLICATE_ENTRY_ID,
+    sourceId: 'openai-news',
+    sourceName: 'OpenAI News',
+    title: 'OpenAI 与 Gilbert + Tobin 合作',
+    titleZh: null,
+    link: 'https://openai.example/gilbert-tobin',
+    summary: 'OpenAI 与 Gilbert + Tobin 宣布合作。',
+    contentHash: 'gilbert-tobin-content',
+    publishedAt,
+    timestampFallback,
+  };
+}
+
+// Mirrors production: the Entry was frozen into one Daily with its ingestion
+// time as a fallback timestamp, then into the next Daily with its real date.
+function seedDuplicateEntryWeek(db) {
+  const fallbackPublishedAt = shanghaiDayStart(DAILY_KEYS[0]) + (20 * 60 * 60 * 1000);
+  const realPublishedAt = shanghaiDayStart(DAILY_KEYS[1]) + (2 * 60 * 60 * 1000);
+  DAILY_KEYS.forEach((periodKey, index) => {
+    const events = [];
+    if (index === 0 || index === 1) {
+      events.push({
+        key: 'gilbert-tobin',
+        title: 'OpenAI 与 Gilbert + Tobin 合作',
+        score: 80,
+        evidence: [index === 0
+          ? duplicateEntryEvidence(fallbackPublishedAt, true)
+          : duplicateEntryEvidence(realPublishedAt, false)],
+      });
+    }
+    if (index === 2) {
+      events.push({
+        key: 'boreal-tool',
+        title: 'Boreal 发布独立工具',
+        score: 80,
+        evidence: [{
+          entryId: 'boreal-tool-entry',
+          sourceId: 'boreal-source',
+          sourceName: 'Boreal Source',
+          title: 'Boreal 发布独立工具',
+          titleZh: null,
+          link: 'https://boreal.example/tool',
+          summary: 'Boreal 发布独立工具。',
+          contentHash: 'boreal-tool-content',
+          publishedAt: shanghaiDayStart(periodKey) + (9 * 60 * 60 * 1000),
+        }, duplicateEntryEvidence(shanghaiDayStart(periodKey) + (3 * 60 * 60 * 1000), false)],
+      });
+    }
+    seedFrozenDaily(db, { periodKey, volumeNo: index + 1, events });
+  });
+  return { fallbackPublishedAt, realPublishedAt };
+}
+
+function assertDuplicateEntryWeekly(periodicals, { fallbackPublishedAt }) {
+  const weekly = periodicals.getIssue({ cadence: 'weekly', periodKey: '2026-W32' });
+  assert.equal(weekly.issue.status, 'frozen');
+  const duplicates = weekly.evidence.filter(item => item.entryId === DUPLICATE_ENTRY_ID);
+  assert.equal(duplicates.length, 1);
+  assert.equal(duplicates[0].effectivePublishedAt, fallbackPublishedAt);
+  assert.equal(duplicates[0].timestampFallback, true);
+  assert.deepEqual(
+    weekly.evidence.map(item => item.entryId).sort(),
+    ['boreal-tool-entry', DUPLICATE_ENTRY_ID],
+  );
+  const gilbert = weekly.events.find(event => event.cluster.entryIds.includes(DUPLICATE_ENTRY_ID));
+  assert.deepEqual(
+    gilbert.cluster.inputDailyEvents.map(item => item.dailyIssueId),
+    [`periodical:daily:${DAILY_KEYS[0]}`],
+  );
+  assert.equal(gilbert.score.occurrenceDays.daysPresent, 1);
+  assert.equal(gilbert.score.sourceBreadth.distinctSources, 1);
+  const boreal = weekly.events.find(event => event.cluster.entryIds.includes('boreal-tool-entry'));
+  assert.deepEqual(boreal.cluster.entryIds, ['boreal-tool-entry']);
+  assert.equal(weekly.events.length, 2);
+  return weekly;
+}
+
+test('Weekly keeps the earliest Frozen Daily snapshot when one Entry is frozen into several Dailies', async () => {
+  const db = fixtureDatabase();
+  try {
+    const periodicals = createPeriodicalsModule({ db, mode: 'shadow', logger: () => {} });
+    const seeded = seedDuplicateEntryWeek(db);
+
+    const scheduled = periodicals.syncWeeklyRollup({
+      now: WEEKLY_BUILD_AT,
+      trigger: 'duplicate-entry-test',
+    });
+    assert.equal(scheduled.action, 'queued');
+    assert.equal(scheduled.job.candidateCount, 2);
+    assert.equal(scheduled.job.sourceCount, 2);
+    assert.equal((await periodicals.runNextBuild({ now: WEEKLY_BUILD_AT + 1 })).status, 'succeeded');
+    const weekly = assertDuplicateEntryWeekly(periodicals, seeded);
+
+    const dailies = dedupeRollupDailyDocuments(db.prepare(`
+      SELECT * FROM periodical_issues WHERE cadence = 'daily'
+    `).all().map(row => readStoredPeriodicalIssue(db, row)));
+    assert.deepEqual(rollupCandidateCounts(dailies), { candidateCount: 2, sourceCount: 2 });
+    assert.equal(dailies[1].events.length, 0);
+    assert.deepEqual(dailies[2].evidence.map(item => item.entryId), ['boreal-tool-entry']);
+    const job = periodicals.getBuildJob(scheduled.job.id);
+    assert.equal(job.candidateCount, 2);
+    assert.equal(job.sourceCount, 2);
+    assert.equal(weekly.evidence.every(evidence => dailies.some(daily => daily.evidence.some(item => (
+      item.entryId === evidence.entryId
+      && item.effectivePublishedAt === evidence.effectivePublishedAt
+      && item.timestampFallback === evidence.timestampFallback
+    )))), true);
+  } finally {
+    db.close();
+  }
+});
+
+test('a stuck retry_wait Weekly blocked by conflicting evidence self-heals on the next run', async () => {
+  const db = fixtureDatabase();
+  try {
+    const periodicals = createPeriodicalsModule({ db, mode: 'shadow', logger: () => {} });
+    const seeded = seedDuplicateEntryWeek(db);
+    const scheduled = periodicals.syncWeeklyRollup({
+      now: WEEKLY_BUILD_AT,
+      trigger: 'seed-stuck-job',
+    });
+    const issueId = 'periodical:weekly:2026-W32';
+    const conflictingDailyIds = new Set(DAILY_KEYS.slice(0, 3).map(key => `periodical:daily:${key}`));
+    const stuckIdentity = rollupInputIdentity({
+      cadence: 'weekly',
+      periodKey: '2026-W32',
+      inputStates: DAILY_KEYS.map((periodKey, displayOrder) => {
+        const row = db.prepare('SELECT * FROM periodical_issues WHERE id = ?')
+          .get(`periodical:daily:${periodKey}`);
+        return {
+          displayOrder,
+          expectedDailyIssueId: row.id,
+          expectedPeriodKey: periodKey,
+          actualIssueId: row.id,
+          actualCadence: row.cadence,
+          actualPeriodKey: row.period_key,
+          actualPeriodStartAt: Number(row.period_start_at),
+          actualPeriodEndAt: Number(row.period_end_at),
+          actualStatus: row.status,
+          actualRevision: Number(row.revision),
+          dailyContentHash: row.content_hash,
+          validationCode: conflictingDailyIds.has(row.id) ? 'conflicting_evidence_snapshot' : null,
+        };
+      }),
+    });
+    assert.notEqual(stuckIdentity.inputHash, scheduled.job.inputHash);
+    const stuckJobId = periodicalBuildJobId({ issueId, inputHash: stuckIdentity.inputHash });
+    const retryAt = WEEKLY_BUILD_AT + DAY_MS;
+    db.prepare(`
+      UPDATE periodical_build_jobs
+      SET id = ?, source_input_hash = ?, input_hash = ?, status = 'retry_wait',
+          attempt_count = 7000, next_retry_at = ?,
+          error_code = 'ERR_PERIODICAL_WEEKLY_INPUTS_PENDING'
+      WHERE id = ?
+    `).run(
+      stuckJobId,
+      stuckIdentity.sourceInputHash,
+      stuckIdentity.inputHash,
+      retryAt,
+      scheduled.job.id,
+    );
+    assert.equal(await periodicals.runNextBuild({ now: retryAt - 1 }), null);
+
+    const replacement = await periodicals.runNextBuild({ now: retryAt });
+    assert.equal(periodicals.getBuildJob(stuckJobId).status, 'superseded');
+    assert.equal(replacement.status, 'queued');
+    assert.equal(replacement.inputHash, scheduled.job.inputHash);
+    const built = await periodicals.runNextBuild({ now: retryAt + 1 });
+    assert.equal(built.status, 'succeeded');
+    const weekly = assertDuplicateEntryWeekly(periodicals, seeded);
+
+    const resync = periodicals.syncWeeklyRollup({ now: retryAt + 2, trigger: 'after-freeze' });
+    assert.notEqual(resync.action, 'queued');
+    assert.equal(await periodicals.runNextBuild({ now: retryAt + 3 }), null);
+    const after = periodicals.getIssue({ cadence: 'weekly', periodKey: '2026-W32' });
+    assert.equal(after.issue.revision, weekly.issue.revision);
+    assert.equal(after.issue.contentHash, weekly.issue.contentHash);
   } finally {
     db.close();
   }
