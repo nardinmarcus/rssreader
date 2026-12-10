@@ -3775,6 +3775,25 @@ app.get('/api/entries', (req, res) => {
   return res.json({ entries });
 });
 
+// Entry ids behind each sidebar tab's first list page. The client subtracts its
+// own read set, so unread counts cover exactly what the list can show.
+const UNREAD_SCOPE_LIMIT = 100;
+const UNREAD_SCOPE_CATEGORIES = ['all', 'article', 'news', 'podcast'];
+
+app.get('/api/entries/unread-scope', (req, res) => {
+  const categories = {};
+  for (const category of UNREAD_SCOPE_CATEGORIES) {
+    const result = publicEntryListResponse({
+      category: category === 'all' ? undefined : category,
+      limit: UNREAD_SCOPE_LIMIT,
+      viewer: null,
+      includeContent: false,
+    });
+    categories[category] = result.entries.map(entry => entry.id);
+  }
+  res.json({ limit: UNREAD_SCOPE_LIMIT, categories });
+});
+
 app.get('/api/entry/:id', (req, res) => {
   const entry = entryByIdOrPrefix(req.params.id, req.user);
   if (!entry) return res.status(404).json({ error: 'entry not found' });
