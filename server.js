@@ -140,6 +140,13 @@ const ASSET_DIRECTORY_META = {
 app.set('trust proxy', 1);
 app.use(compression());
 app.use(express.json({ limit: '2mb' }));
+// Body-parser errors echo fragments of the raw body (which may hold a BYOK key);
+// answer them here so Express never prints that stack.
+app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: '请求体 JSON 格式无效' });
+  if (err && err.type === 'entity.too.large') return res.status(413).json({ error: '请求体过大' });
+  return next(err);
+});
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
@@ -3062,6 +3069,31 @@ app.post('/api/sources/:id/refresh-hint', (req, res) => {
 
 app.get('/api/me', (req, res) => {
   res.json({ user: req.user || null, siteAi: siteAiMetadata(req.user) });
+});
+
+// Personal AI profile metadata follows the account; API keys stay on each device
+// and are rejected by the store. Request bodies on these routes are never logged.
+const aiProfileSyncRateLimit = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 60,
+  message: 'AI 配置同步过于频繁，请稍后再试',
+  key: req => req.user && req.user.id || req.ip || req.socket.remoteAddress,
+});
+
+app.get('/api/me/ai-profiles', requireLogin, aiProfileSyncRateLimit, (req, res) => {
+  try {
+    res.json(store.aiProfiles.snapshot(req.user.id, req.query.since));
+  } catch (e) {
+    sendError(res, e, 'ai profile sync failed');
+  }
+});
+
+app.post('/api/me/ai-profiles/sync', requireLogin, aiProfileSyncRateLimit, (req, res) => {
+  try {
+    res.json(store.aiProfiles.sync(req.user.id, req.body || {}));
+  } catch (e) {
+    sendError(res, e, 'ai profile sync failed');
+  }
 });
 
 app.patch('/api/me/profile', requireLogin, (req, res) => {

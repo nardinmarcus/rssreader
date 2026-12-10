@@ -821,6 +821,7 @@ function normalizeProfile(raw, index = 0) {
     isDefault: hasDefaultFlag ? Boolean(raw.isDefault || raw.is_default) : index === 0,
     createdAt: Number(raw && raw.createdAt) || Date.now(),
     updatedAt: Number(raw && raw.updatedAt) || Date.now(),
+    ...(raw && (raw.origin === 'seed' || raw.origin === 'user') ? { origin: raw.origin } : {}),
   };
 }
 
@@ -1941,7 +1942,7 @@ function loadAiProfilesForScope() {
   const scope = aiScope();
   const stored = readJson(aiProfilesKey(scope), 'null');
   let profiles = Array.isArray(stored) ? stored.map(normalizeProfile) : migrateLegacyAiProfiles();
-  if (!profiles.length) profiles = [createProfileFromPreset(DEFAULT_AI_PRESET_ID, { isDefault: true })];
+  if (!profiles.length) profiles = [createProfileFromPreset(DEFAULT_AI_PRESET_ID, { isDefault: true, origin: 'seed' })];
   profiles = ensureSingleDefault(profiles);
   state.aiProfiles = profiles;
   const activeId = storage.getItem(aiActiveProfileKey(scope));
@@ -1964,6 +1965,415 @@ function persistAiProfiles() {
   if (state.translationAiProfileId) storage.setItem(aiPurposeProfileKey('translation', scope), state.translationAiProfileId);
   if (state.rewriteAiProfileId) storage.setItem(aiPurposeProfileKey('rewrite', scope), state.rewriteAiProfileId);
   if (state.agentAiProfileId) storage.setItem(aiPurposeProfileKey('agent', scope), state.agentAiProfileId);
+  scheduleAiProfileSync();
+}
+
+/* ---------- AI profile account sync (Issue #49) ----------
+   Profile metadata and per-purpose choices follow the account; API keys never
+   leave this browser. The shadow records what the server last confirmed, and
+   every sync uploads whatever differs from it. */
+const AI_SYNC_SLOTS = ['default', 'translation', 'rewrite', 'agent', 'onepage'];
+const AI_SYNC_PROFILE_FIELDS = ['name', 'provider', 'providerName', 'providerType', 'providerCategory', 'apiKeyUrl', 'baseUrl', 'model', 'temperature', 'maxTokens'];
+const aiProfileSync = { timer: null, running: false, queued: false, applying: false, prompting: false, status: '', statusScope: '', skipped: 0 };
+
+function aiSyncStateKey(scope = aiScope()) {
+  return `qm_ai_sync:${scope}`;
+}
+
+function aiGuestImportKey(scope = aiScope()) {
+  return `qm_ai_guest_import_decided:${scope}`;
+}
+
+function emptyAiSyncShadow() {
+  return { revision: 0, profiles: {}, selections: {} };
+}
+
+function aiProfileFingerprint(profile) {
+  return [
+    String(profile && profile.provider || '').trim().toLowerCase(),
+    normalizeBaseUrl(profile && profile.baseUrl).toLowerCase(),
+    String(profile && profile.model || '').trim().toLowerCase(),
+  ].join('|');
+}
+
+// A seed is the default profile created automatically on first open. Older
+// seeds have no marker, so an untouched preset without a key also counts.
+function isSeedAiProfile(profile) {
+  if (!profile) return false;
+  if (profile.origin === 'seed') return true;
+  if (profile.origin === 'user') return false;
+  if (String(profile.apiKey || '').trim() || profile.provider !== DEFAULT_AI_PRESET_ID) return false;
+  const preset = AI_PROVIDER_MAP[profile.provider];
+  return Boolean(preset
+    && profile.name === preset.name
+    && normalizeBaseUrl(profile.baseUrl) === normalizeBaseUrl(preset.baseUrl)
+    && profile.model === preset.defaultModel);
+}
+
+// Mirrors the server's limits in lib/ai-profile-store.js.
+const AI_SYNC_PROVIDER_TYPES = ['openai_compatible', 'anthropic_compatible'];
+const AI_SYNC_MAX_LIVE_PROFILES = 50;
+const AI_SYNC_MAX_CHANGES = 120;
+
+function safeHttpUrl(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(raw);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password ? raw : '';
+  } catch {
+    return '';
+  }
+}
+
+const AI_SYNC_TEXT_LIMITS = { name: 80, provider: 80, providerName: 80, providerCategory: 40, apiKeyUrl: 500, model: 200 };
+
+function isSyncableAiProfile(profile) {
+  if (!profile || !/^[A-Za-z0-9_-]{1,96}$/.test(String(profile.id || ''))) return false;
+  if (!String(profile.name || '').trim() || !String(profile.provider || '').trim() || !String(profile.model || '').trim()) return false;
+  if (!AI_SYNC_PROVIDER_TYPES.includes(String(profile.providerType || 'openai_compatible').trim())) return false;
+  try {
+    const url = new URL(normalizeBaseUrl(profile.baseUrl));
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password
+      && normalizeBaseUrl(profile.baseUrl).length <= 500;
+  } catch {
+    return false;
+  }
+}
+
+function aiProfileSyncPayload(profile) {
+  const payload = { id: profile.id };
+  for (const field of AI_SYNC_PROFILE_FIELDS) {
+    const limit = AI_SYNC_TEXT_LIMITS[field];
+    payload[field] = limit ? String(profile[field] ?? '').trim().slice(0, limit) : profile[field];
+  }
+  payload.baseUrl = normalizeBaseUrl(profile.baseUrl);
+  payload.apiKeyUrl = safeHttpUrl(payload.apiKeyUrl).slice(0, 500);
+  payload.providerType = String(profile.providerType || 'openai_compatible').trim();
+  payload.createdAt = Number(profile.createdAt) || Date.now();
+  return payload;
+}
+
+function aiProfileSyncSignature(profile) {
+  const payload = aiProfileSyncPayload(profile);
+  delete payload.createdAt;
+  return JSON.stringify(payload);
+}
+
+function localAiSlotValues(profiles, overrideFor, syncableIds) {
+  const valid = (id, allowSite) => (id && (syncableIds.has(id) || (allowSite && id === SITE_AI_PROFILE_ID)) ? id : null);
+  const values = { default: valid((profiles.find(profile => profile.isDefault) || {}).id, false) };
+  for (const slot of AI_SYNC_SLOTS.slice(1)) values[slot] = valid(overrideFor(slot), true);
+  return values;
+}
+
+function diffAiProfileSync({ profiles, slots, shadow, now }) {
+  const profileChanges = [];
+  const localIds = new Set(profiles.map(profile => profile.id));
+  let live = 0;
+  for (const [id, known] of Object.entries(shadow.profiles)) {
+    if (localIds.has(id)) live += 1;
+    else profileChanges.push({ id, deleted: true, updatedAt: now, baseRevision: known.revision });
+  }
+  let skipped = 0;
+  const uploaded = new Set();
+  for (const profile of profiles) {
+    const known = shadow.profiles[profile.id];
+    if (!isSyncableAiProfile(profile) || (!known && isSeedAiProfile(profile))) continue;
+    if (known && known.sig === aiProfileSyncSignature(profile)) continue;
+    if (!known && live >= AI_SYNC_MAX_LIVE_PROFILES) { skipped += 1; continue; }
+    if (!known) { live += 1; uploaded.add(profile.id); }
+    const edited = Number(profile.updatedAt) > 0 ? Number(profile.updatedAt) : now;
+    profileChanges.push({
+      ...aiProfileSyncPayload(profile),
+      updatedAt: known && edited <= known.updatedAt ? now : Math.min(edited, now),
+      baseRevision: known ? known.revision : 0,
+    });
+  }
+  // A slot pointing at a profile that stays local (over the limit) is left
+  // alone: sending it would only come back as "no selection".
+  const onServer = id => id === SITE_AI_PROFILE_ID || uploaded.has(id) || (localIds.has(id) && Boolean(shadow.profiles[id]));
+  const selectionChanges = [];
+  for (const slot of AI_SYNC_SLOTS) {
+    const value = slots[slot] || null;
+    if (value && !onServer(value)) continue;
+    const known = shadow.selections[slot];
+    if (known ? known.profileId === value : value === null) continue;
+    selectionChanges.push({ slot, profileId: value, updatedAt: now, baseRevision: known ? known.revision : 0 });
+  }
+  return { profileChanges, selectionChanges, skipped };
+}
+
+// Merge server rows into local profiles. Keys stay attached by id; profiles
+// edited locally while the request was in flight keep their local copy.
+function applyAiProfileSyncRows(localProfiles, rows, shadow, keepLocalIds = new Set()) {
+  let profiles = [...localProfiles];
+  for (const row of rows.profiles || []) {
+    const index = profiles.findIndex(profile => profile.id === row.id);
+    if (row.deletedAt) {
+      delete shadow.profiles[row.id];
+      if (index >= 0 && !keepLocalIds.has(row.id)) profiles.splice(index, 1);
+      continue;
+    }
+    const local = index >= 0 ? profiles[index] : null;
+    const merged = normalizeProfile({
+      ...row,
+      apiKey: local ? local.apiKey : '',
+      isDefault: local ? local.isDefault : false,
+      origin: 'user',
+    });
+    shadow.profiles[row.id] = { sig: aiProfileSyncSignature(merged), revision: row.revision, updatedAt: row.updatedAt };
+    // Edited or deleted locally while the request was in flight: keep the local
+    // state; the next round uploads it against the revision recorded above.
+    if (keepLocalIds.has(row.id)) continue;
+    if (index >= 0) profiles[index] = merged;
+    else profiles.push(merged);
+  }
+  for (const row of rows.selections || []) {
+    shadow.selections[row.slot] = { profileId: row.profileId || null, revision: row.revision };
+  }
+  shadow.revision = Math.max(Number(shadow.revision) || 0, Number(rows.revision) || 0);
+  return profiles;
+}
+
+// First sync on a device: drop untouched seeds when the account already has
+// profiles, and fold local copies of server profiles (same provider, Base URL
+// and model) into the server id so each device's key lands on one profile.
+function planFirstAiProfileSync(localProfiles, serverProfiles) {
+  const live = serverProfiles.filter(profile => !profile.deletedAt);
+  const serverIds = new Set(live.map(profile => profile.id));
+  const byFingerprint = new Map();
+  for (const profile of live) if (!byFingerprint.has(aiProfileFingerprint(profile))) byFingerprint.set(aiProfileFingerprint(profile), profile);
+  const remap = {};
+  const kept = [];
+  const keptById = new Map();
+  // Exact ids claim their server profile first, whatever the local order.
+  const exact = new Set(localProfiles.filter(profile => serverIds.has(profile.id)).map(profile => profile.id));
+  const fold = (target, profile) => {
+    if (!target.apiKey && profile.apiKey) target.apiKey = profile.apiKey;
+    if (profile.isDefault) target.isDefault = true;
+  };
+  for (const profile of localProfiles) {
+    if (!exact.has(profile.id)) continue;
+    if (keptById.has(profile.id)) { fold(keptById.get(profile.id), profile); continue; }
+    const copy = { ...profile };
+    keptById.set(copy.id, copy);
+    kept.push(copy);
+  }
+  for (const profile of localProfiles) {
+    if (exact.has(profile.id)) continue;
+    if (live.length && isSeedAiProfile(profile)) { remap[profile.id] = null; continue; }
+    const match = byFingerprint.get(aiProfileFingerprint(profile));
+    if (!match) { kept.push(profile); continue; }
+    remap[profile.id] = match.id;
+    if (keptById.has(match.id)) { fold(keptById.get(match.id), profile); continue; }
+    const copy = { ...profile, id: match.id };
+    keptById.set(match.id, copy);
+    kept.push(copy);
+  }
+  return { profiles: kept, remap };
+}
+
+function guestAiImportCandidates(guestProfiles, accountProfiles) {
+  const known = new Set(accountProfiles.map(aiProfileFingerprint));
+  return guestProfiles.filter(profile => !isSeedAiProfile(profile) && !known.has(aiProfileFingerprint(profile)));
+}
+
+function readAiSyncShadow(scope) {
+  const stored = readJson(aiSyncStateKey(scope), 'null');
+  if (!stored || typeof stored !== 'object' || !stored.profiles || !stored.selections) return null;
+  return stored;
+}
+
+function aiOverrideFor(slot, scope) {
+  return storage.getItem(aiPurposeOverrideKey(slot, scope));
+}
+
+function remapAiOverrides(remap, scope) {
+  for (const slot of AI_SYNC_SLOTS.slice(1)) {
+    const current = aiOverrideFor(slot, scope);
+    if (!current || !Object.prototype.hasOwnProperty.call(remap, current)) continue;
+    if (remap[current]) storage.setItem(aiPurposeOverrideKey(slot, scope), remap[current]);
+    else storage.removeItem(aiPurposeOverrideKey(slot, scope));
+  }
+}
+
+function applyServerAiSelections(rows, scope, keepSlots = new Set()) {
+  for (const row of rows || []) {
+    if (keepSlots.has(row.slot)) continue;
+    if (row.slot === 'default') {
+      if (row.profileId && state.aiProfiles.some(profile => profile.id === row.profileId)) {
+        state.aiProfiles = state.aiProfiles.map(profile => ({ ...profile, isDefault: profile.id === row.profileId }));
+      }
+      continue;
+    }
+    if (row.profileId) storage.setItem(aiPurposeOverrideKey(row.slot, scope), row.profileId);
+    else storage.removeItem(aiPurposeOverrideKey(row.slot, scope));
+  }
+}
+
+function currentAiSyncSnapshot(scope, shadow) {
+  const syncableIds = new Set(state.aiProfiles
+    .filter(profile => shadow.profiles[profile.id] || (isSyncableAiProfile(profile) && !isSeedAiProfile(profile)))
+    .map(profile => profile.id));
+  return {
+    sigs: new Map(state.aiProfiles.map(profile => [profile.id, aiProfileSyncSignature(profile)])),
+    slots: localAiSlotValues(state.aiProfiles, slot => aiOverrideFor(slot, scope), syncableIds),
+  };
+}
+
+function settleAiProfilesAfterSync(scope) {
+  aiProfileSync.applying = true;
+  try {
+    if (!state.aiProfiles.length) {
+      state.aiProfiles = [createProfileFromPreset(DEFAULT_AI_PRESET_ID, { isDefault: true, origin: 'seed' })];
+    }
+    state.aiProfiles = ensureSingleDefault(state.aiProfiles);
+    if (!state.aiProfiles.some(profile => profile.id === state.activeAiProfileId)) {
+      state.activeAiProfileId = (state.aiProfiles.find(profile => profile.isDefault) || state.aiProfiles[0]).id;
+    }
+    if (!state.aiProfiles.some(profile => profile.id === state.editingAiProfileId)) state.editingAiProfileId = state.activeAiProfileId;
+    state.translationAiProfileId = defaultAiProfileId('translation', state.activeAiProfileId);
+    state.rewriteAiProfileId = defaultAiProfileId('rewrite', state.activeAiProfileId);
+    state.agentAiProfileId = defaultAiProfileId('agent', state.activeAiProfileId);
+    state.onepageAiProfileId = storedOnepageAiProfileId();
+    if (aiScope() === scope) persistAiProfiles();
+  } finally {
+    aiProfileSync.applying = false;
+  }
+  renderAiProfileControls();
+  updateAgentControls();
+  refreshVisibleAiProfileList();
+}
+
+// The settings panel can be mounted in the modal or in 我的空间; refresh whichever is on screen.
+function refreshVisibleAiProfileList() {
+  const list = $('#ai-profile-list');
+  if (!list || !list.getClientRects().length) return;
+  renderAiProfileList();
+  const deleteButton = $('#ai-delete-profile');
+  if (deleteButton) deleteButton.disabled = state.aiProfiles.length <= 1;
+}
+
+function renderAiSyncStatus() {
+  const el = $('#ai-sync-status');
+  if (!el) return;
+  const current = Boolean(state.me) && aiProfileSync.statusScope === aiScope();
+  const text = !current ? '' : aiProfileSync.status === 'error'
+    ? '未同步，稍后自动重试'
+    : aiProfileSync.skipped
+      ? `每个账号最多同步 ${AI_SYNC_MAX_LIVE_PROFILES} 个配置，有 ${aiProfileSync.skipped} 个只保存在这台设备`
+      : aiProfileSync.status === 'ok' ? '配置已同步到账号，API Key 只留在本机' : '';
+  el.textContent = text;
+  el.classList.toggle('hidden', !text);
+}
+
+function scheduleAiProfileSync(delay = 1000) {
+  if (!state.me || aiProfileSync.applying) return;
+  clearTimeout(aiProfileSync.timer);
+  aiProfileSync.timer = setTimeout(() => { syncAiProfiles().catch(() => {}); }, delay);
+}
+
+async function syncAiProfiles() {
+  if (!state.me) return;
+  if (aiProfileSync.running) { aiProfileSync.queued = true; return; }
+  aiProfileSync.running = true;
+  const scope = aiScope();
+  try {
+    let shadow = readAiSyncShadow(scope);
+    const firstSync = !shadow;
+    if (firstSync) {
+      const server = await api('/api/me/ai-profiles');
+      if (aiScope() !== scope) return;
+      const plan = planFirstAiProfileSync(state.aiProfiles, server.profiles || []);
+      state.aiProfiles = plan.profiles;
+      remapAiOverrides(plan.remap, scope);
+      shadow = emptyAiSyncShadow();
+      state.aiProfiles = applyAiProfileSyncRows(state.aiProfiles, server, shadow);
+      applyServerAiSelections(server.selections, scope);
+      storage.setItem(aiSyncStateKey(scope), JSON.stringify(shadow));
+      settleAiProfilesAfterSync(scope);
+    }
+
+    const sent = currentAiSyncSnapshot(scope, shadow);
+    const diff = diffAiProfileSync({ profiles: state.aiProfiles, slots: sent.slots, shadow, now: Date.now() });
+    const selectionChanges = diff.selectionChanges;
+    const profileChanges = diff.profileChanges.slice(0, Math.max(0, AI_SYNC_MAX_CHANGES - selectionChanges.length));
+    if (profileChanges.length < diff.profileChanges.length) aiProfileSync.queued = true;
+    let rows = null;
+    if (profileChanges.length || selectionChanges.length) {
+      rows = await api('/api/me/ai-profiles/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ since: shadow.revision, profiles: profileChanges, selections: selectionChanges }),
+      });
+    } else if (!firstSync) {
+      rows = await api(`/api/me/ai-profiles?since=${encodeURIComponent(shadow.revision)}`);
+    }
+    if (aiScope() !== scope) return;
+
+    if (rows) {
+      const after = currentAiSyncSnapshot(scope, shadow);
+      // Profiles edited or deleted while the request was in flight keep their local state.
+      const keepLocalIds = new Set([...sent.sigs.keys(), ...after.sigs.keys()]
+        .filter(id => sent.sigs.get(id) !== after.sigs.get(id)));
+      const keepSlots = new Set(AI_SYNC_SLOTS.filter(slot => sent.slots[slot] !== after.slots[slot]));
+      state.aiProfiles = applyAiProfileSyncRows(state.aiProfiles, rows, shadow, keepLocalIds);
+      applyServerAiSelections(rows.selections, scope, keepSlots);
+      storage.setItem(aiSyncStateKey(scope), JSON.stringify(shadow));
+      settleAiProfilesAfterSync(scope);
+      if (keepLocalIds.size || keepSlots.size) aiProfileSync.queued = true;
+    }
+    aiProfileSync.status = 'ok';
+    aiProfileSync.statusScope = scope;
+    aiProfileSync.skipped = diff.skipped;
+    if (firstSync || !storage.getItem(aiGuestImportKey(scope))) offerGuestAiProfileImport(scope).catch(() => {});
+  } catch (error) {
+    aiProfileSync.status = 'error';
+    aiProfileSync.statusScope = scope;
+  } finally {
+    aiProfileSync.running = false;
+    renderAiSyncStatus();
+    if (aiProfileSync.queued) {
+      aiProfileSync.queued = false;
+      scheduleAiProfileSync(1000);
+    }
+  }
+}
+
+async function offerGuestAiProfileImport(scope) {
+  if (aiProfileSync.prompting || storage.getItem(aiGuestImportKey(scope))) return;
+  const stored = readJson(aiProfilesKey('guest'), 'null');
+  const guestProfiles = Array.isArray(stored) ? stored.map(normalizeProfile) : [];
+  const candidates = guestAiImportCandidates(guestProfiles, state.aiProfiles);
+  if (!candidates.length) {
+    storage.setItem(aiGuestImportKey(scope), 'none');
+    return;
+  }
+  let ok = false;
+  aiProfileSync.prompting = true;
+  try {
+    ok = await showConfirmDialog({
+      title: '加入未登录时的 AI 配置',
+      message: `这台设备上有 ${candidates.length} 个未登录时保存的 AI 配置，要加到你的账号吗？API Key 仍只保存在这台设备上。`,
+      confirmText: '加入账号',
+      cancelText: '不用了',
+    });
+  } finally {
+    aiProfileSync.prompting = false;
+  }
+  if (aiScope() !== scope) return;
+  storage.setItem(aiGuestImportKey(scope), ok ? 'imported' : 'declined');
+  if (!ok) return;
+  const now = Date.now();
+  state.aiProfiles = [
+    ...state.aiProfiles,
+    ...candidates.map(profile => ({ ...profile, id: createId('ai'), isDefault: false, origin: 'user', createdAt: now, updatedAt: now })),
+  ];
+  persistAiProfiles();
+  renderAiProfileControls();
+  refreshVisibleAiProfileList();
+  toast(`已把 ${candidates.length} 个 AI 配置加入账号`);
 }
 
 function profileByIdOrDefault(profileId = '') {
@@ -12009,6 +12419,7 @@ function setAiProfileForPurpose(purpose, profileId) {
     storage.removeItem(aiPurposeOverrideKey('onepage'));
     state.onepageAiProfileId = '';
     renderAiProfileControls();
+    scheduleAiProfileSync();
     return;
   }
   const profile = selectableAiProfiles().find(item => item.id === profileId);
@@ -12102,8 +12513,9 @@ function fillAiProfileForm(profile) {
   $('#ai-max-tokens').value = String(clampMaxTokens(profile.maxTokens));
   $('#ai-default-profile').checked = Boolean(profile.isDefault);
   const keyLink = $('#ai-key-link');
-  keyLink.href = profile.apiKeyUrl || '#';
-  keyLink.classList.toggle('hidden', !profile.apiKeyUrl);
+  const keyUrl = safeHttpUrl(profile.apiKeyUrl);
+  keyLink.href = keyUrl || '#';
+  keyLink.classList.toggle('hidden', !keyUrl);
   $('#ai-config-note').textContent = profile.apiKey
     ? `当前 API Key：${maskApiKey(profile.apiKey)}`
     : 'API Key 只保存在当前浏览器，不写入服务器数据库。';
@@ -12125,6 +12537,7 @@ function renderAiSiteStatus() {
 }
 
 function renderAiSettings() {
+  renderAiSyncStatus();
   if (!state.aiProfiles.length) loadAiProfilesForScope();
   if (!state.editingAiProfileId) state.editingAiProfileId = currentAiProfile().id;
   renderAiStatus();
@@ -12161,6 +12574,7 @@ function readAiProfileForm() {
     apiKey: $('#ai-api-key').value.trim(),
     isDefault: $('#ai-default-profile').checked,
     updatedAt: Date.now(),
+    origin: 'user',
   });
 }
 
@@ -13958,6 +14372,9 @@ $$('.modal').forEach(watchModalFocus);
   setupNetworkStatus();
   registerServiceWorker();
   loadAiProfilesForScope();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') scheduleAiProfileSync(0);
+  });
   renderAgentPrompts();
   applyReaderPrefs();
   renderAiSettings();
