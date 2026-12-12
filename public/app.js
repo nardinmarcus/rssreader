@@ -5933,6 +5933,12 @@ function updateReaderLanguageProfile() {
     reader.dataset.readerLanguage = profile;
     reader.dataset.readerMeasureUnit = adaptive.unit;
   }
+  const root = readerLanguageRoot();
+  if (root && root.id !== 'translation-list') {
+    const lang = profile === 'latin' ? 'en' : profile === 'cjk' ? 'zh-CN' : '';
+    if (lang) root.lang = lang;
+    else root.removeAttribute('lang');
+  }
   return profile;
 }
 
