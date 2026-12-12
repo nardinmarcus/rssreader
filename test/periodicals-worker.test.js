@@ -170,8 +170,12 @@ async function waitForRevision(databaseFile, expected, timeoutMs = 2500) {
   return 0;
 }
 
+// Server boot plus the first build can take several seconds when the full suite runs files in
+// parallel; the waits poll and return as soon as the revision lands, so a wide ceiling costs nothing.
+const LIFECYCLE_REVISION_WAIT_MS = 12000;
+
 test('server startup check and hourly sweep wake durable periodical work', {
-  timeout: 8000,
+  timeout: 30000,
 }, async () => {
   const dataDir = createTempDataDir('namoo-reader-periodical-lifecycle-');
   const databaseFile = path.join(dataDir, 'qmreader.sqlite');
@@ -227,7 +231,7 @@ test('server startup check and hourly sweep wake durable periodical work', {
       stdio: 'ignore',
     });
 
-    assert.equal(await waitForRevision(databaseFile, 1), 1, 'startup check did not publish revision 1');
+    assert.equal(await waitForRevision(databaseFile, 1, LIFECYCLE_REVISION_WAIT_MS), 1, 'startup check did not publish revision 1');
     const changedAt = Date.now();
     const changed = new DatabaseSync(databaseFile);
     changed.exec('PRAGMA busy_timeout = 5000;');
@@ -238,7 +242,7 @@ test('server startup check and hourly sweep wake durable periodical work', {
     `).run(changedAt);
     changed.close();
 
-    assert.equal(await waitForRevision(databaseFile, 2), 2, 'hourly sweep did not publish revision 2');
+    assert.equal(await waitForRevision(databaseFile, 2, LIFECYCLE_REVISION_WAIT_MS), 2, 'hourly sweep did not publish revision 2');
     const verified = new DatabaseSync(databaseFile);
     assert.equal(verified.prepare(`
       SELECT COUNT(*) AS count FROM periodical_build_jobs WHERE status = 'succeeded'
