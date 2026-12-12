@@ -510,3 +510,56 @@ test('compact left-collapsed reading removes the sidebar grid width', () => {
     'left-collapsed compact reading must set --sidebar-width to 0',
   );
 });
+
+test('reading text never uses text-wrap: pretty, which WebKit uses to shorten every line', () => {
+  const rules = [...styles.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(match => /text-wrap:\s*pretty/.test(match[2]))
+    .map(match => match[1].trim())
+    .filter(selector => /reader-content|rewrite-content|translation-target/.test(selector));
+
+  assert.deepEqual(rules, []);
+});
+
+test('reader pane reserves a scrollbar gutter only in desktop layouts', () => {
+  const rule = /#app:not\(\.workspace-page-open\)\s+#reader-pane\s*\{[^}]*scrollbar-gutter:\s*stable/;
+  const desktopBlocks = blocksForMedia(styles, '(min-width: 861px)');
+  assert.ok(desktopBlocks.some(block => rule.test(block)), 'expected the reader-pane gutter inside the desktop media query');
+  const outside = desktopBlocks.reduce((source, block) => source.replace(block, ''), styles);
+  assertNoMatch(outside, rule, 'reader-pane gutter must not apply to phone layouts');
+});
+
+test('reader language profile tags original and rewrite text with a hyphenation language', () => {
+  function fakeElement(id) {
+    return {
+      id,
+      dataset: {},
+      attributes: {},
+      set lang(value) { this.attributes.lang = value; },
+      get lang() { return this.attributes.lang || ''; },
+      removeAttribute(name) { delete this.attributes[name]; },
+    };
+  }
+  const run = (profile, root) => {
+    const reader = fakeElement('reader');
+    executeFunction('updateReaderLanguageProfile', [], {
+      $: selector => (selector === '#reader' ? reader : null),
+      state: { activeEntry: { id: 'a' }, readerPrefs: {} },
+      normalizeReaderPrefs: () => ({ measure: 70, lineHeight: 1.8 }),
+      readerLanguageProfile: () => profile,
+      readerLanguageSample: () => '',
+      readerLanguageRoot: () => root,
+      adaptiveReaderMeasure: () => ({ value: 70, unit: 'ch' }),
+      clampNumber: value => value,
+      document: { documentElement: { style: { setProperty() {} } } },
+    });
+    return root.attributes.lang;
+  };
+
+  assert.equal(run('latin', fakeElement('reader-content')), 'en');
+  assert.equal(run('cjk', fakeElement('rewrite-content')), 'zh-CN');
+  const mixed = fakeElement('reader-content');
+  mixed.lang = 'en';
+  assert.equal(run('mixed', mixed), undefined);
+  const translation = fakeElement('translation-list');
+  assert.equal(run('latin', translation), undefined, 'Chinese translation targets must keep the page language');
+});
