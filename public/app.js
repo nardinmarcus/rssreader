@@ -13161,6 +13161,44 @@ if (leftCollapseToggle) {
     setLeftCollapsed(!state.leftCollapsed);
   };
 }
+/* Phones and narrow windows show the sidebar as an icon rail. The expand toggle lays the full
+   sidebar (source names, labels, counts) over the list as a drawer; picking anything closes it. */
+const SIDEBAR_RAIL_QUERY = '(max-width: 980px)';
+const SIDEBAR_DRAWER_CLOSERS = '.feed-item, .sidebar-type-btn, .view-btn, #brand-home, #source-discovery-open, #auth-open, #account-info';
+
+function isSidebarRailViewport() {
+  return Boolean(window.matchMedia && window.matchMedia(SIDEBAR_RAIL_QUERY).matches);
+}
+
+function setSidebarExpanded(expanded, { restoreFocus = false } = {}) {
+  const open = Boolean(expanded) && isSidebarRailViewport();
+  const app = $('#app');
+  if (!app || app.classList.contains('sidebar-expanded') === open) return;
+  app.classList.toggle('sidebar-expanded', open);
+  const scrim = $('#sidebar-scrim');
+  if (scrim) scrim.hidden = !open;
+  const toggle = $('#sidebar-expand');
+  if (toggle) {
+    setElementIcon(toggle, open ? 'panel-left-close' : 'panel-left-open');
+    toggle.title = open ? '收起侧栏' : '展开侧栏';
+    toggle.setAttribute('aria-label', toggle.title);
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (!open && restoreFocus) toggle.focus();
+  }
+}
+
+$('#sidebar-expand')?.addEventListener('click', () => {
+  setSidebarExpanded(!$('#app').classList.contains('sidebar-expanded'));
+});
+$('#sidebar-scrim')?.addEventListener('click', () => setSidebarExpanded(false));
+$('#sidebar')?.addEventListener('click', event => {
+  if (!$('#app').classList.contains('sidebar-expanded')) return;
+  if (event.target.closest?.(SIDEBAR_DRAWER_CLOSERS)) setSidebarExpanded(false);
+});
+window.matchMedia?.(SIDEBAR_RAIL_QUERY).addEventListener?.('change', event => {
+  if (!event.matches) setSidebarExpanded(false);
+});
+
 $('#asset-dashboard-open').onclick = () => {
   state.assetSort = 'latest';
   selectAssetFilter(null);
@@ -14254,6 +14292,11 @@ document.addEventListener('keydown', (e) => {
     if (!$('#theme-menu')?.classList.contains('hidden')) {
       e.preventDefault();
       setThemeMenuOpen(false, { restoreFocus: true });
+      return;
+    }
+    if ($('#app')?.classList.contains('sidebar-expanded')) {
+      e.preventDefault();
+      setSidebarExpanded(false, { restoreFocus: true });
       return;
     }
     if (document.querySelector('#reader-pane .reader-more.open')) {
