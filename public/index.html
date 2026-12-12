@@ -31,7 +31,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=3b16f685909b" />
+  <link rel="stylesheet" href="/styles.css?v=a042e652c3a2" />
   <!-- social-meta:start -->
   <meta name="description" content="围绕 RSS 文章沉淀中文翻译、Namoo 创作草稿、人工点评和文章对话的公开阅读站。" />
   <link rel="canonical" href="https://rss.namooca.com/" />
@@ -57,6 +57,9 @@
         </button>
         <button id="source-discovery-open" class="sidebar-submit-link icon-btn" type="button" title="发现与添加" aria-label="发现与添加订阅源" aria-haspopup="dialog">
           <span class="submit-icon" data-qm-icon="plus"></span>
+        </button>
+        <button id="sidebar-expand" class="sidebar-expand-toggle icon-btn" type="button" title="展开侧栏" aria-label="展开侧栏" aria-controls="sidebar" aria-expanded="false">
+          <span data-qm-icon="panel-left-open"></span>
         </button>
       </div>
 
@@ -778,6 +781,7 @@
       </section>
     </aside>
   </div>
+  <div id="sidebar-scrim" class="sidebar-scrim" hidden></div>
 
 
   <div id="auth-modal" class="modal hidden">
@@ -1017,7 +1021,7 @@
   <script src="/purify.min.js"></script>
   <script src="/lucide-icons.js?v=f106fe8f26dc"></script>
   <script src="/workspace-navigation.js?v=155a40f466a1"></script>
-  <script src="/app.js?v=18c77eb74bcc"></script>
+  <script src="/app.js?v=8968b941a86c"></script>
   <script src="/periodicals.js?v=fc9fb02c7629"></script>
 </body>
 </html>

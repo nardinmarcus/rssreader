@@ -13151,3 +13151,99 @@ body[data-periodicals-mode="off"] .periodicals-open {
     white-space: nowrap;
   }
 }
+
+/* ============ Narrow-screen sidebar drawer ============
+   Below 981px the sidebar is an icon rail. #sidebar-expand widens it in place (it stays in its
+   grid track, so nothing reflows) into the full sidebar with names and counts, over a scrim. */
+.sidebar-expand-toggle { display: none; }
+.sidebar-scrim[hidden] { display: none; }
+
+@media (max-width: 980px) {
+  #app #sidebar .sidebar-expand-toggle {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--fr-text-3, var(--text-2));
+  }
+  #app #sidebar .sidebar-expand-toggle:hover,
+  #app #sidebar .sidebar-expand-toggle:focus-visible { background: var(--bg-2); color: var(--text-0); }
+
+  .sidebar-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 79;
+    background: rgb(0 0 0 / 0.32);
+  }
+
+  #app.sidebar-expanded > #sidebar {
+    z-index: 80;
+    width: min(288px, calc(100vw - 56px));
+    box-shadow: 10px 0 28px rgb(0 0 0 / 0.18);
+  }
+
+  /* Brand row: wordmark, add, collapse. */
+  #app.sidebar-expanded #sidebar .brand.brand {
+    min-height: 64px;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 14px 12px 10px;
+  }
+  #app.sidebar-expanded #sidebar .brand .brand-home {
+    width: auto;
+    height: 36px;
+    flex: 1 1 auto;
+    justify-content: flex-start;
+  }
+  #app.sidebar-expanded #sidebar .brand .brand-name { display: block !important; }
+  #app.sidebar-expanded #sidebar .brand .sidebar-submit-link { width: 36px; }
+
+  /* Type tabs and personal views follow the desktop container rules (icon + count);
+     only undo the rail's forced hiding of the 收藏 count. */
+  #app.sidebar-expanded #sidebar .views .sidebar-secondary-nav .count { display: block !important; }
+
+  /* Source list: the whole point of expanding. */
+  #app.sidebar-expanded #sidebar #feed-groups .sidebar-source-heading { display: flex !important; }
+  #app.sidebar-expanded #sidebar #feed-groups .feed-item {
+    width: 100%;
+    min-height: 40px;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 6px 8px;
+  }
+  #app.sidebar-expanded #sidebar #feed-groups .feed-item .fname { display: block !important; font-size: 14px; }
+  #app.sidebar-expanded #sidebar #feed-groups .feed-item .fcount { display: inline-block !important; }
+
+  /* Account row. */
+  #app.sidebar-expanded #sidebar .account-strip.account-strip {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 8px 10px;
+  }
+  #app.sidebar-expanded #sidebar .account-strip .account-area {
+    width: auto;
+    min-width: 0;
+    flex: 1 1 auto;
+    display: block;
+  }
+  #app.sidebar-expanded #sidebar .account-strip .account-card {
+    width: 100%;
+    height: auto;
+    min-height: 40px;
+    justify-content: flex-start;
+    padding: 5px 6px;
+  }
+  #app.sidebar-expanded #sidebar .account-strip .account-card .account-text { display: grid !important; }
+  #app.sidebar-expanded #sidebar .account-strip #theme-control { flex: none; display: flex; flex-direction: row; }
+  #app.sidebar-expanded #sidebar .account-strip .theme-menu { right: 0; left: auto; bottom: calc(100% + 8px); }
+}
