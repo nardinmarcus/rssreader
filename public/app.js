@@ -13351,6 +13351,22 @@ $('#reader-copy-link').onclick = () => {
   copyReaderContent();
 };
 $('#reader-prefs-toggle').onclick = () => setReaderPrefsOpen(!state.readerPrefsOpen);
+function setReaderMoreOpen(open, { restoreFocus = false } = {}) {
+  const wrap = document.querySelector('#reader-pane .reader-more');
+  const toggle = $('#reader-more-toggle');
+  if (!wrap || !toggle) return;
+  const wasOpen = wrap.classList.contains('open');
+  wrap.classList.toggle('open', Boolean(open));
+  toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (!open && wasOpen && restoreFocus) toggle.focus();
+}
+$('#reader-more-toggle').onclick = () => {
+  setReaderMoreOpen(!document.querySelector('#reader-pane .reader-more')?.classList.contains('open'));
+};
+// Any action picked from the menu closes it; the prefs panel then opens under the topbar on its own.
+$('#reader-more-menu').addEventListener('click', (e) => {
+  if (e.target.closest('.reader-toolbar-icon')) setReaderMoreOpen(false);
+});
 $('#reader-prefs-close').onclick = () => setReaderPrefsOpen(false);
 const readerAssetsToggle = $('#reader-assets-toggle');
 if (readerAssetsToggle) readerAssetsToggle.onclick = () => setReaderAssetsExpanded(!state.readerAssetsExpanded);
@@ -14167,6 +14183,7 @@ window.addEventListener('error', (e) => {
 document.addEventListener('click', (e) => {
   if (!e.target.closest('#article-link-menu')) hideArticleLinkMenu();
   if (!e.target.closest('#reader-preferences, #reader-prefs-toggle')) setReaderPrefsOpen(false);
+  if (!e.target.closest('#reader-pane .reader-more')) setReaderMoreOpen(false);
   if (!e.target.closest('#theme-control')) setThemeMenuOpen(false);
 });
 
@@ -14237,6 +14254,11 @@ document.addEventListener('keydown', (e) => {
     if (!$('#theme-menu')?.classList.contains('hidden')) {
       e.preventDefault();
       setThemeMenuOpen(false, { restoreFocus: true });
+      return;
+    }
+    if (document.querySelector('#reader-pane .reader-more.open')) {
+      e.preventDefault();
+      setReaderMoreOpen(false, { restoreFocus: true });
       return;
     }
     if (!$('#ai-config-modal').classList.contains('hidden')) {

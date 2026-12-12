@@ -12488,6 +12488,60 @@ body[data-periodicals-mode="off"] .periodicals-open {
   #app #sidebar .sidebar-type-btn.active { background: var(--fr-accent-soft); color: var(--fr-accent); }
 }
 
+/* More menu: on wide panes its items sit inline in the original order; on phones the four
+   secondary actions fold behind one button so the tools never wrap onto a second line. */
+#app #reader-pane .reader-topbar :is(.reader-more, .reader-more-menu) { display: contents; }
+#app #reader-pane .reader-topbar .reader-more-toggle { display: none; }
+#app #reader-pane .reader-topbar #reader-copy-link { order: 1; }
+#app #reader-pane .reader-topbar #reader-share { order: 2; }
+#app #reader-pane .reader-topbar #reader-open { order: 3; }
+#app #reader-pane .reader-topbar #reader-prefs-toggle { order: 4; }
+#app #reader-pane .reader-topbar #reader-delete { order: 5; }
+#app #reader-pane .reader-topbar #reader-delete.hidden { display: none; }
+@media (max-width: 860px) {
+  #app #reader-pane .reader-topbar .reader-more { display: block; position: relative; order: 3; }
+  #app #reader-pane .reader-topbar .reader-more-toggle { display: inline-flex; }
+  #app #reader-pane .reader-topbar .reader-more-toggle[aria-expanded="true"] { background: var(--fr-active); color: var(--fr-text); }
+  #app #reader-pane .reader-topbar .reader-more-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 45;
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 176px;
+    padding: 4px;
+    border: 1px solid var(--fr-line);
+    border-radius: 10px;
+    background: var(--fr-canvas);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+  }
+  #app #reader-pane .reader-topbar .reader-more.open .reader-more-menu { display: flex; }
+  #app #reader-pane .reader-topbar .reader-more-menu .reader-toolbar-icon {
+    justify-content: flex-start;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 12px;
+    color: var(--fr-text-2);
+    font-size: 14px;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  #app #reader-pane .reader-topbar .reader-more-menu .button-label {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+  }
+  #app #reader-pane .reader-topbar .reader-more-menu .reader-delete { color: var(--semantic-red); }
+}
+
 /* ---- View bar: 订阅类型 | 收藏 · 期刊 share one row above the source list ---- */
 /* Doubled class beats older rules that stack .views as a column; row + wrap lets the rail stack it. */
 #app #sidebar .views.views { display: flex; flex-direction: row; flex-wrap: wrap; align-items: stretch; gap: 0; }

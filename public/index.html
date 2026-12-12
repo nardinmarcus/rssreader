@@ -31,7 +31,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=5076ee469786" />
+  <link rel="stylesheet" href="/styles.css?v=f4be3f91672b" />
   <!-- social-meta:start -->
   <meta name="description" content="围绕 RSS 文章沉淀中文翻译、Namoo 创作草稿、人工点评和文章对话的公开阅读站。" />
   <link rel="canonical" href="https://rss.namooca.com/" />
@@ -190,13 +190,16 @@
               <button id="reader-unread" class="ghost-btn reader-toolbar-icon reader-unread-toggle" type="button" title="标为未读 (M)" aria-label="标为未读" aria-pressed="false"><span data-qm-icon="circle-dot"></span><span class="button-label">标为未读</span></button>
               <button id="reader-star" class="reader-action-pill" type="button" aria-label="收藏这篇文章"></button>
               <button id="reader-like" class="reader-action-pill" type="button" aria-label="点赞这篇文章"></button>
-              <button id="reader-copy-link" class="ghost-btn reader-toolbar-icon" type="button" title="复制文章内容" aria-label="复制文章内容"><span data-qm-icon="copy"></span><span class="button-label">复制文章内容</span></button>
               <button id="reader-share" class="ghost-btn reader-toolbar-icon" type="button" title="分享这篇文章" aria-label="分享这篇文章"><span data-qm-icon="forward"></span><span class="button-label">分享</span></button>
-              <a id="reader-open" class="ghost-btn reader-toolbar-icon" href="#" target="_blank" rel="noopener" title="在浏览器中打开原网页" aria-label="在浏览器中打开原网页"><span data-qm-icon="external-link"></span><span class="button-label">打开原网页</span></a>
-              <button id="reader-prefs-toggle" class="ghost-btn reader-prefs-toggle reader-toolbar-icon" type="button" title="字体设置" aria-label="字体设置" aria-expanded="false"><span data-qm-icon="sliders-horizontal"></span><span class="button-label">字体设置</span></button>
-            </div>
-            <div class="reader-toolbar-admin">
-              <button id="reader-delete" class="ghost-btn danger reader-delete reader-toolbar-icon hidden" type="button" title="删除页面" aria-label="删除页面"><span data-qm-icon="trash-2"></span><span class="button-label">删除页面</span></button>
+              <div class="reader-more">
+                <button id="reader-more-toggle" class="ghost-btn reader-toolbar-icon reader-more-toggle" type="button" title="更多操作" aria-label="更多操作" aria-haspopup="true" aria-expanded="false" aria-controls="reader-more-menu"><span data-qm-icon="ellipsis"></span><span class="button-label">更多操作</span></button>
+                <div id="reader-more-menu" class="reader-more-menu">
+                  <button id="reader-copy-link" class="ghost-btn reader-toolbar-icon" type="button" title="复制文章内容" aria-label="复制文章内容"><span data-qm-icon="copy"></span><span class="button-label">复制文章内容</span></button>
+                  <a id="reader-open" class="ghost-btn reader-toolbar-icon" href="#" target="_blank" rel="noopener" title="在浏览器中打开原网页" aria-label="在浏览器中打开原网页"><span data-qm-icon="external-link"></span><span class="button-label">打开原网页</span></a>
+                  <button id="reader-prefs-toggle" class="ghost-btn reader-prefs-toggle reader-toolbar-icon" type="button" title="字体设置" aria-label="字体设置" aria-expanded="false"><span data-qm-icon="sliders-horizontal"></span><span class="button-label">字体设置</span></button>
+                  <button id="reader-delete" class="ghost-btn danger reader-delete reader-toolbar-icon hidden" type="button" title="删除页面" aria-label="删除页面"><span data-qm-icon="trash-2"></span><span class="button-label">删除页面</span></button>
+                </div>
+              </div>
             </div>
           </div>
           <button id="agent-open" class="agent-open context-open-btn hidden" type="button" title="展开 AI 侧栏" aria-label="展开 AI 侧栏">
@@ -1014,7 +1017,7 @@
   <script src="/purify.min.js"></script>
   <script src="/lucide-icons.js?v=f106fe8f26dc"></script>
   <script src="/workspace-navigation.js?v=155a40f466a1"></script>
-  <script src="/app.js?v=f3737cbc8f9c"></script>
+  <script src="/app.js?v=18c77eb74bcc"></script>
   <script src="/periodicals.js?v=fc9fb02c7629"></script>
 </body>
 </html>
