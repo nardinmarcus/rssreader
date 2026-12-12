@@ -663,6 +663,21 @@ test('original summaries skip page chrome and fall back to meta description', ()
     title: 'Repeated title that is long enough to count as a paragraph',
     content: '<p>Repeated title that is long enough to count as a paragraph</p><p>短</p><p>这是一段足够长的中文正文，用来说明摘要会保留真正的段落内容。</p>',
   }), '这是一段足够长的中文正文，用来说明摘要会保留真正的段落内容。');
+  assert.equal(cleanOriginalSummary({
+    title: 'Slater',
+    content: '<p>Notifications You must be signed in to change notification settings</p><ul><li>Star (374) You must be signed in to star a gist</li></ul><p>Slater is a low-memory graph database designed for embedded devices.</p>',
+  }), 'Slater is a low-memory graph database designed for embedded devices.');
+});
+
+test('Hacker News feed boilerplate is stripped from summaries', () => {
+  const { stripHackerNewsFeedBoilerplate } = fetcher.__test;
+  assert.equal(
+    stripHackerNewsFeedBoilerplate('Article URL: https://example.com/a.pdf Comments URL: https://news.ycombinator.com/item?id=1 Points: 420 # Comments: 330'),
+    '',
+  );
+  assert.equal(stripHackerNewsFeedBoilerplate('Real text. Points: 3'), 'Real text.');
+  assert.equal(stripHackerNewsFeedBoilerplate('Hacker News。Comments'), 'Hacker News');
+  assert.equal(stripHackerNewsFeedBoilerplate('Comments'), '');
 });
 
 test('Hacker News original fetch and boot cleanup store a chrome-free summary', async () => {
@@ -693,6 +708,16 @@ test('Hacker News original fetch and boot cleanup store a chrome-free summary', 
     assert.equal(fetcher.cleanupHackerNewsOriginalSummaries() >= 1, true);
     assert.ok(store.getEntry(entry.id).summary.startsWith(lead));
     assert.equal(fetcher.cleanupHackerNewsOriginalSummaries(), 0);
+
+    store.upsertEntries([{
+      ...entry,
+      id: 'hn-feed-boilerplate-entry',
+      link: 'https://hn-summary.example/paper.pdf',
+      summary: 'Hacker News：420 points / 330 comments。Article URL: https://hn-summary.example/paper.pdf Comments URL: https://news.ycombinator.com/item?id=2 Points: 420 # Comments: 330',
+      content: '<article class="hackernews-brief"><h2>Hacker News 线索</h2></article>',
+    }]);
+    fetcher.cleanupHackerNewsOriginalSummaries();
+    assert.equal(store.getEntry('hn-feed-boilerplate-entry').summary, 'Hacker News：420 points / 330 comments');
   } finally {
     restoreDns();
     globalThis.fetch = originalFetch;
