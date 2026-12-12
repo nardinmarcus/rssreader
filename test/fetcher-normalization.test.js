@@ -643,6 +643,62 @@ test('Hacker News original fetch preserves the structured discussion components'
   }
 });
 
+test('original summaries skip page chrome and fall back to meta description', () => {
+  const { cleanOriginalSummary } = fetcher.__test;
+  const body = 'Crush is a terminal-based coding agent that works with pretty much any model.';
+  assert.equal(cleanOriginalSummary({
+    title: 'Crush v1.0',
+    content: `<h1>v1.0.0</h1><a href="#">Latest</a><h1>Choose a tag to compare</h1><p>Filter</p><p>${body}</p>`,
+  }), body);
+  assert.equal(cleanOriginalSummary({
+    title: 'Radius',
+    content: '<h1>Radius</h1><p>Date:Thu, 10 Dec 2026</p><p>To:You</p><p>Today Earendil is excited to move Radius out of alpha and launch memberships.</p>',
+  }), 'Today Earendil is excited to move Radius out of alpha and launch memberships.');
+  assert.equal(cleanOriginalSummary({
+    title: 'A post',
+    description: 'Claude suspected I was removing DRM from my Kindle books and stopped.',
+    content: '<h2>Post</h2><a href="#">Log in</a><a href="#">Sign up</a>',
+  }), 'Claude suspected I was removing DRM from my Kindle books and stopped.');
+  assert.equal(cleanOriginalSummary({
+    title: 'Repeated title that is long enough to count as a paragraph',
+    content: '<p>Repeated title that is long enough to count as a paragraph</p><p>短</p><p>这是一段足够长的中文正文，用来说明摘要会保留真正的段落内容。</p>',
+  }), '这是一段足够长的中文正文，用来说明摘要会保留真正的段落内容。');
+});
+
+test('Hacker News original fetch and boot cleanup store a chrome-free summary', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreDns = stubPublicDns(['hn-summary.example']);
+  const articleUrl = 'https://hn-summary.example/post';
+  const lead = 'The real first paragraph explains what this post is actually about in detail.';
+  const entry = {
+    id: 'hn-summary-cleanup-entry',
+    sourceId: 'hackernews',
+    title: 'HN summary cleanup',
+    link: articleUrl,
+    published: '2026-12-10T05:00:00.000Z',
+    publishedTs: Date.parse('2026-12-10T05:00:00.000Z'),
+    summary: 'Hacker News discussion context.',
+    content: '<article class="hackernews-brief"><h2>Hacker News 线索</h2></article>',
+  };
+  store.upsertEntries([entry]);
+  globalThis.fetch = async () => new Response(`<html><head><title>x</title></head><body><main>
+    <a href="/login">Log in</a> <a href="/signup">Sign up</a>
+    <p>${lead}</p><p>${'Second paragraph with more supporting detail. '.repeat(4)}</p>
+  </main></body></html>`, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+  try {
+    const updated = await fetcher.fetchEntryOriginal(store.getEntry(entry.id));
+    assert.ok(updated.summary.startsWith(lead), updated.summary);
+
+    store.updateEntryContent(entry.id, { content: updated.content, summary: 'Log in Sign up noise' });
+    assert.equal(fetcher.cleanupHackerNewsOriginalSummaries() >= 1, true);
+    assert.ok(store.getEntry(entry.id).summary.startsWith(lead));
+    assert.equal(fetcher.cleanupHackerNewsOriginalSummaries(), 0);
+  } finally {
+    restoreDns();
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('Product Hunt API enrichment persists a detailed product brief and raw evidence', async () => {
   const previousToken = process.env.PRODUCTHUNT_API_TOKEN;
   const previousMode = process.env.VERSIONED_TRANSLATION_MODE;
