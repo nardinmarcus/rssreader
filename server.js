@@ -4705,6 +4705,12 @@ app.listen(PORT, HOST, () => {
   console.log(`Namoo Reader listening on http://${HOST}:${PORT}`);
   seedAdminFromEnv();
   fetcher.loadDisk();
+  try {
+    const cleaned = fetcher.cleanupHackerNewsOriginalSummaries();
+    if (cleaned) console.info(`[hackernews] cleaned ${cleaned} original summaries`);
+  } catch (error) {
+    console.warn('[hackernews] summary cleanup skipped:', error.message || error);
+  }
   scheduleStartupRefresh();
   scheduleDailyRefresh();
   scheduleFreshnessRefresh();
