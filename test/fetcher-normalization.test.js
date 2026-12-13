@@ -1128,6 +1128,27 @@ test('refresh keeps the richer body at the 80 and 240 character boundaries witho
   }
 });
 
+test('cache projection observes deletion and enrichment during asynchronous document capture', async t => {
+  const previous = process.env.VERSIONED_TRANSLATION_MODE;
+  process.env.VERSIONED_TRANSLATION_MODE = 'shadow';
+  t.after(() => {
+    if (previous === undefined) delete process.env.VERSIONED_TRANSLATION_MODE;
+    else process.env.VERSIONED_TRANSLATION_MODE = previous;
+  });
+  const source = { id: 'capture-changes', name: 'Capture changes' };
+  const entries = ['enrich', 'delete'].map(id => ({ id: `capture-${id}`, sourceId: source.id, title: id }));
+  store.upsertEntries(entries);
+  t.mock.method(require('../lib/document-pipeline'), 'captureFeed', async ({ entry }) => {
+    if (entry.id === entries[1].id) {
+      store.updateEntryContent(entries[0].id, { content: 'Recovered during capture', originalFetched: true });
+      store.softDeleteEntry(entry.id);
+    }
+  });
+  const result = await fetcher.recordIngestedSource(source, entries);
+  assert.deepEqual(result.entries, [store.getEntry(entries[0].id)]);
+  assert.equal(result.entries[0].content, 'Recovered during capture');
+});
+
 test('repeated feed IDs compare the final persisted body to the pre-refresh snapshot', async t => {
   t.after(stubPublicDns(['feeds.example']));
   const source = { id: 'repeated-guid', name: 'Repeated', feeds: ['https://feeds.example/repeated.xml'] };

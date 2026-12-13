@@ -1,7 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { DatabaseSync } = require('node:sqlite');
 const { createTempDataDir } = require('./helpers/temp-data-dir');
+const { resolveDataPaths } = require('../lib/data-paths');
 
 const dataDir = createTempDataDir('namoo-reader-document-pipeline-');
 process.env.NAMOO_READER_DATA_DIR = dataDir;
@@ -62,6 +64,28 @@ test('off mode performs no document or raw snapshot writes', async () => {
   } finally {
     process.env.VERSIONED_TRANSLATION_MODE = previousMode;
   }
+});
+
+test('replaying identical feed documents never rewrites the pointer, but changing and restoring it does', async t => {
+  const entry = seedEntry({ id: 'pipeline-pointer-replay' });
+  const db = new DatabaseSync(resolveDataPaths().databaseFile);
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE pointer_writes (document_id TEXT);
+    CREATE TRIGGER count_pointer_writes AFTER UPDATE OF current_document_id ON entries
+    WHEN NEW.id = 'pipeline-pointer-replay'
+    BEGIN
+      INSERT INTO pointer_writes VALUES (NEW.current_document_id);
+    END;
+  `);
+  const first = await pipeline.captureFeed({ entry });
+  await pipeline.captureFeed({ entry });
+  const changed = await pipeline.captureFeed({ entry: { ...entry, title: 'Updated' } });
+  assert.notEqual(changed.document.id, first.document.id);
+  await pipeline.captureFeed({ entry });
+  await pipeline.captureFeed({ entry });
+  assert.deepEqual(db.prepare('SELECT document_id FROM pointer_writes ORDER BY rowid').all().map(row => row.document_id),
+    [first.document.id, changed.document.id, first.document.id]);
 });
 
 test('captureFeed writes a feed document without fabricating a source snapshot', async () => {
