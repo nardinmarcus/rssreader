@@ -31,7 +31,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=09fa86cdff96" />
+  <link rel="stylesheet" href="/styles.css?v=8c015fc9df93" />
   <!-- social-meta:start -->
   <meta name="description" content="围绕 RSS 文章沉淀中文翻译、Namoo 创作草稿、人工点评和文章对话的公开阅读站。" />
   <link rel="canonical" href="https://rss.namooca.com/" />
@@ -816,12 +816,15 @@
       <header>
         <div>
           <h2 id="source-discovery-title">发现与添加</h2>
-          <p>搜索公众号目录与精选播客并申请接入；找不到时，在下方粘贴文章链接提交审核。</p>
+          <p>浏览公众号目录与精选播客；找不到时，在底部提交一篇文章链接。</p>
         </div>
         <button id="source-discovery-close" class="icon-btn" type="button" aria-label="关闭发现与添加"><span data-qm-icon="x"></span></button>
       </header>
       <div class="source-discovery-toolbar">
-        <input id="source-discovery-search" type="search" placeholder="搜索公众号、播客，或粘贴链接" aria-label="搜索来源目录或粘贴链接" autocomplete="off" />
+        <label class="source-discovery-search-field">
+          <span class="source-discovery-search-icon" data-qm-icon="search" aria-hidden="true"></span>
+          <input id="source-discovery-search" type="search" placeholder="搜索公众号、播客，或粘贴链接" aria-label="搜索来源目录或粘贴链接" autocomplete="off" />
+        </label>
         <div class="source-discovery-platform" role="group" aria-label="按平台筛选">
           <button class="ghost-btn active" type="button" data-catalog-platform="" aria-pressed="true">全部</button>
           <button class="ghost-btn" type="button" data-catalog-platform="wechat" aria-pressed="false">公众号</button>
@@ -838,7 +841,7 @@
       <form id="submit-link-form" class="submit-link-form source-discovery-submit" aria-labelledby="submit-link-title">
         <div class="source-discovery-submit-head">
           <strong id="submit-link-title">没找到？提交一篇文章链接</strong>
-          <span>先进入审核队列，通过后才会抓取、公开并参与 AI 处理。</span>
+          <span>审核通过后才会抓取、公开并参与 AI 处理</span>
         </div>
         <label>
           <span>链接</span>
@@ -1021,7 +1024,7 @@
   <script src="/purify.min.js"></script>
   <script src="/lucide-icons.js?v=f106fe8f26dc"></script>
   <script src="/workspace-navigation.js?v=155a40f466a1"></script>
-  <script src="/app.js?v=c6c49d6fc436"></script>
+  <script src="/app.js?v=57ebc8e232c0"></script>
   <script src="/periodicals.js?v=fc9fb02c7629"></script>
 </body>
 </html>
