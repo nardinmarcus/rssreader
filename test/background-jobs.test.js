@@ -67,6 +67,45 @@ test('source batches refresh concurrently, persist failures, and flush after com
   }
 });
 
+test('targeted refreshes honor explicit selection while batches skip ineligible sources and report progress', async () => {
+  const fetched = [];
+  const progress = [];
+  const restore = stub(fetcher, {
+    loadDisk() {},
+    flushDisk() {},
+    getSourceById: id => id === 'missing' ? null : { id, enabled: id !== 'disabled', manual: id === 'manual' },
+    isEnabled: source => source.enabled,
+    async fetchSource({ id }) {
+      fetched.push(id);
+      return { status: 'ok', entries: [{}], changedEntries: [{ id: `entry-${id}`, sourceId: id, content: 'body' }] };
+    },
+  });
+  const restorePeriodicals = stub(store.periodicals, { syncOpenDaily: () => null });
+  try {
+    const sourceIds = ['missing', 'disabled', 'manual', 'active'];
+    const hooks = { onProgress: (done, total, id) => progress.push([done, total, id]) };
+    const batch = await jobs.runRefreshJob({ sourceIds, fetchOnly: true }, hooks);
+    assert.deepEqual(fetched, ['active']);
+    assert.deepEqual(progress, [[0, 4, ''], ...sourceIds.map((id, i) => [i + 1, 4, id])]);
+    assert.deepEqual(batch.refresh.changedSourceIds, ['active']);
+    assert.deepEqual(batch.refresh.changedEntryIds, ['entry-active']);
+    assert.equal('changedEntries' in batch.refresh, false);
+    for (const sourceId of ['disabled', 'manual', 'active']) {
+      progress.length = 0;
+      const single = await jobs.runRefreshJob({ sourceId, fetchOnly: true }, hooks);
+      assert.deepEqual(progress, [[0, 1, sourceId], [1, 1, sourceId]]);
+      assert.deepEqual(single.refresh, {
+        sourceId, status: 'ok', error: null, entryCount: 1, changedEntryCount: 1,
+        changedEntryIds: [`entry-${sourceId}`],
+      });
+    }
+    await assert.rejects(jobs.runRefreshJob({ sourceId: 'missing', fetchOnly: true }), { statusCode: 404 });
+  } finally {
+    restorePeriodicals();
+    restore();
+  }
+});
+
 test('single-source jobs persist unexpected fetch failures instead of crashing', async () => {
   let flushed = false;
   const restore = stub(fetcher, {
