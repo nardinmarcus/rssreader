@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
+const vm = require('node:vm');
 const { spawn } = require('child_process');
 const { createTempDataDir } = require('./helpers/temp-data-dir');
 
@@ -12,13 +13,6 @@ const publicDir = path.join(projectDir, 'public');
 
 function readPublic(name) {
   return fs.readFileSync(path.join(publicDir, name), 'utf8');
-}
-
-function contentHash(filename) {
-  return crypto.createHash('sha256')
-    .update(fs.readFileSync(path.join(publicDir, filename)))
-    .digest('hex')
-    .slice(0, 12);
 }
 
 function freePort() {
@@ -111,28 +105,59 @@ test('index.html links the manifest and theme-color fallback', () => {
   assert.match(html, /id="network-banner"[^>]*>需要连接网络<\/div>/);
 });
 
-test('service worker precaches the minimal reading shell and never claims /api', () => {
+const versionedFiles = ['app.js', 'periodicals.js', 'workspace-navigation.js', 'styles.css', 'lucide-icons.js'];
+
+async function checkInstalledVersions(dir) {
+  const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  const hashes = versionedFiles.map(file =>
+    crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, file))).digest('hex').slice(0, 12));
+  const events = {};
+  let cacheName, urls, installed;
+  vm.runInNewContext(fs.readFileSync(path.join(dir, 'sw.js'), 'utf8'), {
+    self: { addEventListener(name, callback) { events[name] = callback; } },
+    caches: { async open(name) {
+      cacheName = name;
+      return { addAll(items) { urls = [...items]; } };
+    } },
+  });
+  events.install({ waitUntil(promise) { installed = promise; } });
+  await installed;
+  assert.equal(cacheName, `namoo-shell-v1-${hashes.join('-')}`);
+  const expected = versionedFiles.map((file, i) => `/${file}?v=${hashes[i]}`);
+  for (const url of expected) {
+    const tag = url.includes('.css?') ? '<link rel="stylesheet" href' : '<script src';
+    assert.ok(html.includes(`${tag}="${url}"`), url);
+  }
+  assert.deepEqual(urls.filter(url => url.includes('?v=')).sort(), expected.sort());
+}
+
+test('each shell asset changes its URL and installed cache together, and regeneration is idempotent', async t => {
+  const { syncShellVersions } = require('../scripts/sync-shell-versions');
+  const dir = createTempDataDir('namoo-shell-versions-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const file of [...versionedFiles, 'index.html', 'sw.js']) {
+    fs.copyFileSync(path.join(publicDir, file), path.join(dir, file));
+  }
+  for (const file of versionedFiles) {
+    fs.appendFileSync(path.join(dir, file), '\n/* version fixture */\n');
+    assert.deepEqual(syncShellVersions(dir, { check: true }), ['index.html', 'sw.js']);
+    assert.deepEqual(syncShellVersions(dir), ['index.html', 'sw.js']);
+    await checkInstalledVersions(dir);
+    assert.deepEqual(syncShellVersions(dir), []);
+  }
+  const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  fs.appendFileSync(path.join(dir, 'styles.css'), '\n');
+  const worker = path.join(dir, 'sw.js');
+  fs.writeFileSync(worker, fs.readFileSync(worker, 'utf8').replace('/styles.css?v=', '/missing.css?v='));
+  assert.throws(() => syncShellVersions(dir), /sw\.js/);
+  assert.equal(fs.readFileSync(path.join(dir, 'index.html'), 'utf8'), html);
+});
+
+test('service worker precaches the minimal reading shell and never claims /api', async () => {
+  await checkInstalledVersions(publicDir);
   const sw = readPublic('sw.js');
   const html = readPublic('index.html');
-  const appVersion = html.match(/<script src="\/app\.js\?v=([^"]+)"/)?.[1];
-  const periodicalsVersion = html.match(/<script src="\/periodicals\.js\?v=([^"]+)"/)?.[1];
-  const stylesVersion = html.match(/<link rel="stylesheet" href="\/styles\.css\?v=([^"]+)"/)?.[1];
-  const lucideVersion = html.match(/<script src="\/lucide-icons\.js\?v=([^"]+)"/)?.[1];
-
-  assert.ok(appVersion && periodicalsVersion && stylesVersion && lucideVersion);
-  const navigationVersion = html.match(/<script src="\/workspace-navigation\.js\?v=([^"]+)"/)?.[1];
-  assert.equal(navigationVersion, contentHash('workspace-navigation.js'));
-  assert.ok(sw.includes(`/workspace-navigation.js?v=${navigationVersion}`));
   assert.ok(html.indexOf('/workspace-navigation.js?') < html.indexOf('/app.js?'));
-  assert.equal(appVersion, contentHash('app.js'));
-  assert.equal(periodicalsVersion, contentHash('periodicals.js'));
-  assert.equal(stylesVersion, contentHash('styles.css'));
-  assert.equal(lucideVersion, contentHash('lucide-icons.js'));
-
-  assert.match(sw, new RegExp(`/app\\.js\\?v=${appVersion}`));
-  assert.match(sw, new RegExp(`/periodicals\\.js\\?v=${periodicalsVersion}`));
-  assert.match(sw, new RegExp(`/styles\\.css\\?v=${stylesVersion}`));
-  assert.match(sw, new RegExp(`/lucide-icons\\.js\\?v=${lucideVersion}`));
   assert.match(sw, /\/manifest\.webmanifest/);
   assert.match(sw, /\/favicon\.svg/);
   assert.match(sw, /\/icon-192\.png/);

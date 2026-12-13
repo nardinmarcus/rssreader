@@ -1,6 +1,6 @@
 /* Namoo Reader Installable / Offline Shell (ADR-0001).
  * Precaches the minimal reading shell only. APIs and non-shell assets stay network-only.
- * Bump SHELL_CACHE (and versioned asset URLs below) whenever shell files change.
+ * Run npm run shell:sync after editing versioned shell assets.
  */
 const SHELL_CACHE = 'namoo-shell-v1-bd4b7544bab1-fc9fb02c7629-155a40f466a1-09fa86cdff96-f106fe8f26dc';
 const SHELL_ASSETS = [

@@ -15,7 +15,8 @@ Namoo Reader is primarily maintained for 大月 Namoo's AI reading and creation 
 
 1. Keep changes scoped. Avoid unrelated refactors.
 2. Do not commit `.env`, API keys, SQLite files, cache files, logs, screenshots containing private/runtime data, unreviewed local QA captures, or `node_modules`.
-3. Run the relevant checks:
+3. After editing versioned shell JS or CSS, run `npm run shell:sync` and include the updated HTML and service worker. `npm run shell:check` detects drift without writing files. No build step is needed at startup.
+4. Run the relevant checks:
 
 ```bash
 node --check server.js
@@ -29,8 +30,8 @@ node --check public/app.js
 npm test
 ```
 
-4. If the change affects live behavior, describe how you verified it locally or on a test deployment.
-5. If the change affects public docs, keep `README.md` Chinese-first and English-accessible.
+5. If the change affects live behavior, describe how you verified it locally or on a test deployment.
+6. If the change affects public docs, keep `README.md` Chinese-first and English-accessible.
 
 ## Commit And PR Style
 
