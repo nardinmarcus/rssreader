@@ -1,9 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
-const net = require('net');
 const path = require('path');
-const { spawn } = require('child_process');
+const { startTestServer, stopServer } = require('./helpers/test-server');
 const { createTempDataDir } = require('./helpers/temp-data-dir');
 
 const projectDir = path.join(__dirname, '..');
@@ -15,70 +14,21 @@ const CATALOG_FEED_URL = 'https://catalog-fixtures.example/opml/bestblogs_wechat
 const FIXTURE_UNIQUE_ENTRIES = 58;
 const RECOMMENDED_SHOW_NAMES = ['张小珺商业访谈录', '42章经', '晚点聊', '半拿铁'];
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(error => error ? reject(error) : resolve(port));
-    });
-  });
-}
-
 async function startCatalogServer(dataDir, env = {}) {
-  const port = await freePort();
-  const logs = [];
   const captureFile = path.join(dataDir, 'catalog-requests.json');
-  const child = spawn(process.execPath, ['server.js'], {
-    cwd: projectDir,
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      HOST: '127.0.0.1',
-      PORT: String(port),
-      NAMOO_READER_DATA_DIR: dataDir,
-      STARTUP_REFRESH_DELAY_MS: '-1',
-      FRESHNESS_SWEEP_INTERVAL_MS: '-1',
-      SOURCE_CATALOG_REFRESH_INTERVAL_MS: '-1',
-      ADMIN_EMAIL: 'admin@example.com',
-      ADMIN_PASSWORD: 'test-password-123',
-      ADMIN_NAME: '大月 Namoo',
-      COOKIE_SECURE: '0',
-      UMAMI_SRC: '',
-      UMAMI_WEBSITE_ID: '',
-      NODE_OPTIONS: `--require=${preloadPath}`,
-      MOCK_CATALOG_CAPTURE_PATH: captureFile,
-      MOCK_CATALOG_MODE: 'ok',
-      SOURCE_CATALOG_FEED_URL: CATALOG_FEED_URL,
-      ...env,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
+  const server = await startTestServer(dataDir, {
+    SOURCE_CATALOG_REFRESH_INTERVAL_MS: '-1',
+    ADMIN_EMAIL: 'admin@example.com',
+    ADMIN_PASSWORD: 'test-password-123',
+    ADMIN_NAME: '大月 Namoo',
+    COOKIE_SECURE: '0',
+    NODE_OPTIONS: `--require=${preloadPath}`,
+    MOCK_CATALOG_CAPTURE_PATH: captureFile,
+    MOCK_CATALOG_MODE: 'ok',
+    SOURCE_CATALOG_FEED_URL: CATALOG_FEED_URL,
+    ...env,
   });
-  child.stdout.on('data', chunk => logs.push(String(chunk)));
-  child.stderr.on('data', chunk => logs.push(String(chunk)));
-  const baseUrl = `http://127.0.0.1:${port}`;
-  for (let attempt = 0; attempt < 80; attempt++) {
-    if (child.exitCode !== null) throw new Error(`server exited early: ${logs.join('')}`);
-    try {
-      const response = await fetch(`${baseUrl}/api/sources`);
-      if (response.ok) {
-        return {
-          child,
-          baseUrl,
-          logs,
-          captureFile,
-          async stop() {
-            child.kill('SIGTERM');
-            await new Promise(resolve => child.once('exit', resolve));
-          },
-        };
-      }
-    } catch { /* retry */ }
-    await new Promise(resolve => setTimeout(resolve, 50));
-  }
-  child.kill('SIGTERM');
-  throw new Error(`server did not start: ${logs.join('')}`);
+  return { ...server, captureFile };
 }
 
 async function getJson(baseUrl, pathname) {
@@ -125,7 +75,7 @@ test('source catalog cold start serves one merged OPML refresh and zero per-acco
     assert.ok(requestsAfterSearch.every(request => request.url === CATALOG_FEED_URL),
       'no per-account feed fetches may occur');
   } finally {
-    if (server) await server.stop();
+    await stopServer(server);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
@@ -152,7 +102,7 @@ test('catalog cursor pagination walks the full snapshot with bounded page sizes'
       assert.equal(badPage.response.status, 400, `cursor ${bad} must be rejected`);
     }
   } finally {
-    if (server) await server.stop();
+    await stopServer(server);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
@@ -184,7 +134,7 @@ test('platform filter and search narrow the wechat snapshot without external req
     const requests = await readCapture(server.captureFile);
     assert.equal(requests.length, 1, 'browse/search after cold start stays on the snapshot');
   } finally {
-    if (server) await server.stop();
+    await stopServer(server);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
@@ -211,7 +161,7 @@ test('exactly the four verified shows are recommended, only 张小珺 is online,
       assert.equal(Object.prototype.hasOwnProperty.call(show, 'sourceId'), false);
     }
   } finally {
-    if (server) await server.stop();
+    await stopServer(server);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
@@ -243,7 +193,7 @@ test('public projection exposes only safe fields, sanitized names, and no feed U
       assert.ok(allowedCatalogKeys.has(key), `unexpected catalog meta field: ${key}`);
     }
   } finally {
-    if (server) await server.stop();
+    await stopServer(server);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
@@ -258,7 +208,7 @@ test('duplicate catalog URLs collapse into a single entry with the count taken f
     const genDup = await getJson(server.baseUrl, '/api/source-catalog?q=' + encodeURIComponent('测试账号 07'));
     assert.equal(genDup.body.total, 1);
   } finally {
-    if (server) await server.stop();
+    await stopServer(server);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
@@ -272,7 +222,7 @@ test('catalog snapshot survives a server restart without any external request', 
     const initial = await getJson(first.baseUrl, '/api/source-catalog');
     assert.equal(initial.body.total, FIXTURE_UNIQUE_ENTRIES);
     const updatedAt = initial.body.catalog.updatedAt;
-    await first.stop();
+    await stopServer(first);
     first = null;
     // The helper derives the capture file from the data dir; start the second
     // server's request log from zero so it proves zero re-fetches on restart.
@@ -285,8 +235,8 @@ test('catalog snapshot survives a server restart without any external request', 
     const requests = await readCapture(second.captureFile);
     assert.equal(requests.length, 0, 'fresh snapshot must not re-fetch on restart');
   } finally {
-    if (first) await first.stop();
-    if (second) await second.stop();
+    await stopServer(first);
+    await stopServer(second);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
@@ -300,7 +250,7 @@ test('stale refresh failures keep the last snapshot and retry attempts stay dura
     const initial = await getJson(first.baseUrl, '/api/source-catalog');
     assert.equal(initial.body.catalog.status, 'ok');
     const updatedAt = initial.body.catalog.updatedAt;
-    await first.stop();
+    await stopServer(first);
     first = null;
     // The helper derives the capture file from the data dir; start the second
     // server's request log from zero so counts only cover this server.
@@ -340,8 +290,8 @@ test('stale refresh failures keep the last snapshot and retry attempts stay dura
     const afterWindow = await readCapture(second.captureFile);
     assert.equal(afterWindow.length, 2, 'legitimate next-window retry must not be blocked forever');
   } finally {
-    if (first) await first.stop();
-    if (second) await second.stop();
+    await stopServer(first);
+    await stopServer(second);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
@@ -356,7 +306,7 @@ test('comments are ignored and only real outlines enter the catalog', { timeout:
     assert.deepEqual(body.items.map(item => item.name), ['真实号']);
     assert.equal(JSON.stringify(body).includes('注释号'), false);
   } finally {
-    if (server) await server.stop();
+    await stopServer(server);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
@@ -381,7 +331,7 @@ for (const mode of ['empty', 'whitespace', 'malformed', 'truncated-after-valid',
       assert.ok(requests.every(request => request.url === CATALOG_FEED_URL), 'failure paths must not fan out per-account');
       // A later successful refresh can still fill the catalog.
     } finally {
-      if (server) await server.stop();
+      await stopServer(server);
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
   });
@@ -395,7 +345,7 @@ test('recovery: after a failed cold start, a later good refresh fills the catalo
     first = await startCatalogServer(dataDir, { MOCK_CATALOG_MODE: 'http-error' });
     const failed = await getJson(first.baseUrl, '/api/source-catalog');
     assert.equal(failed.body.catalog.status, 'unavailable');
-    await first.stop();
+    await stopServer(first);
     first = null;
 
     second = await startCatalogServer(dataDir, { SOURCE_CATALOG_MAX_AGE_MS: '1000' });
@@ -413,8 +363,8 @@ test('recovery: after a failed cold start, a later good refresh fills the catalo
     assert.equal(recovered.body.total, FIXTURE_UNIQUE_ENTRIES);
     assert.ok(recovered.body.catalog.updatedAt);
   } finally {
-    if (first) await first.stop();
-    if (second) await second.stop();
+    await stopServer(first);
+    await stopServer(second);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

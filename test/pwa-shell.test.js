@@ -2,10 +2,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
 const fs = require('fs');
-const net = require('net');
 const path = require('path');
 const vm = require('node:vm');
 const { spawn } = require('child_process');
+const { freePort, stopServer } = require('./helpers/test-server');
 const { createTempDataDir } = require('./helpers/temp-data-dir');
 
 const projectDir = path.join(__dirname, '..');
@@ -13,17 +13,6 @@ const publicDir = path.join(projectDir, 'public');
 
 function readPublic(name) {
   return fs.readFileSync(path.join(publicDir, name), 'utf8');
-}
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(error => error ? reject(error) : resolve(port));
-    });
-  });
 }
 
 async function startServer(dataDir) {
@@ -51,10 +40,7 @@ async function startServer(dataDir) {
       if (res.ok || res.status === 401) {
         return {
           baseUrl: `http://127.0.0.1:${port}`,
-          async stop() {
-            child.kill('SIGTERM');
-            await new Promise(resolve => child.once('exit', resolve));
-          },
+          child,
           logs,
         };
       }
@@ -63,7 +49,7 @@ async function startServer(dataDir) {
     }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  child.kill('SIGTERM');
+  await stopServer({ child });
   throw new Error(`server failed to start\n${logs.join('')}`);
 }
 
@@ -198,7 +184,7 @@ test('service worker and web manifest are served with no-cache', async () => {
       assert.match(cacheControl, /no-cache|max-age=0|must-revalidate/, `${route} must not be long-cached: ${cacheControl}`);
     }
   } finally {
-    if (server) await server.stop();
+    await stopServer(server);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

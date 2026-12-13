@@ -2,10 +2,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const crypto = require('crypto');
-const net = require('net');
 const path = require('path');
 const vm = require('node:vm');
-const { spawn } = require('child_process');
+const { startTestServer, stopServer } = require('./helpers/test-server');
 const { createTempDataDir } = require('./helpers/temp-data-dir');
 
 const dataDir = createTempDataDir('namoo-reader-performance-');
@@ -118,55 +117,10 @@ test('YouTube podcast players are hydrated from validated ids without weakening 
   assert.match(styles, /\.youtube-podcast-player iframe\s*\{[\s\S]*?aspect-ratio:\s*16\s*\/\s*9/);
 });
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(error => error ? reject(error) : resolve(port));
-    });
+function startServer() {
+  return startTestServer(dataDir, {
+    SOURCE_INTERACTION_REFRESH_COOLDOWN_MS: String(Number.MAX_SAFE_INTEGER),
   });
-}
-
-async function startServer() {
-  const port = await freePort();
-  const logs = [];
-  const child = spawn(process.execPath, ['server.js'], {
-    cwd: projectDir,
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      HOST: '127.0.0.1',
-      PORT: String(port),
-      NAMOO_READER_DATA_DIR: dataDir,
-      STARTUP_REFRESH_DELAY_MS: '-1',
-      FRESHNESS_SWEEP_INTERVAL_MS: '-1',
-      SOURCE_INTERACTION_REFRESH_COOLDOWN_MS: String(Number.MAX_SAFE_INTEGER),
-      UMAMI_SRC: '',
-      UMAMI_WEBSITE_ID: '',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  child.stdout.on('data', chunk => logs.push(String(chunk)));
-  child.stderr.on('data', chunk => logs.push(String(chunk)));
-  const baseUrl = `http://127.0.0.1:${port}`;
-  for (let attempt = 0; attempt < 80; attempt++) {
-    if (child.exitCode !== null) throw new Error(`server exited early: ${logs.join('')}`);
-    try {
-      const response = await fetch(`${baseUrl}/api/sources`);
-      if (response.ok) return { child, baseUrl };
-    } catch { /* retry */ }
-    await new Promise(resolve => setTimeout(resolve, 50));
-  }
-  child.kill('SIGTERM');
-  throw new Error(`server did not start: ${logs.join('')}`);
-}
-
-async function stopServer(server) {
-  if (!server || server.child.exitCode !== null) return;
-  server.child.kill('SIGTERM');
-  await new Promise(resolve => server.child.once('exit', resolve));
 }
 
 test('entry lists use a slim database projection while detail keeps bounded content', { timeout: 30000 }, async () => {

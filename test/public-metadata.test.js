@@ -1,9 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
-const net = require('net');
 const path = require('path');
-const { spawn } = require('child_process');
+const { startTestServer, stopServer } = require('./helpers/test-server');
 const { createTempDataDir } = require('./helpers/temp-data-dir');
 const { seedCacheFixture } = require('./helpers/seed-entries');
 
@@ -11,60 +10,12 @@ const projectDir = path.join(__dirname, '..');
 const articleLocator = 'document-borne-ai-worms-can-self-propagate-through-copilot-for-word--8ce46c6026d6';
 const assetTypes = ['translation', 'rewrite', 'onepage', 'comments', 'annotations', 'chat'];
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const listener = net.createServer();
-    listener.once('error', reject);
-    listener.listen(0, '127.0.0.1', () => {
-      const { port } = listener.address();
-      listener.close(error => error ? reject(error) : resolve(port));
-    });
-  });
-}
-
-async function startServer(dataDir) {
-  const port = await freePort();
-  const logs = [];
-  const child = spawn(process.execPath, ['server.js'], {
-    cwd: projectDir,
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      HOST: '127.0.0.1',
-      PORT: String(port),
-      NAMOO_READER_DATA_DIR: dataDir,
-      STARTUP_REFRESH_DELAY_MS: '-1',
-      FRESHNESS_STARTUP_DELAY_MS: '-1',
-      TRANSLATION_WORKER_DISABLED: '1',
-      UMAMI_SRC: '',
-      UMAMI_WEBSITE_ID: '',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  child.stdout.on('data', chunk => logs.push(String(chunk)));
-  child.stderr.on('data', chunk => logs.push(String(chunk)));
-  const baseUrl = `http://127.0.0.1:${port}`;
-
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (child.exitCode !== null) throw new Error(`server exited early: ${logs.join('')}`);
-    try {
-      const response = await fetch(`${baseUrl}/api/sources`);
-      if (response.ok) return { baseUrl, child };
-    } catch { /* retry */ }
-    await new Promise(resolve => setTimeout(resolve, 50));
-  }
-  child.kill('SIGTERM');
-  throw new Error(`server did not start: ${logs.join('')}`);
-}
-
-async function stopServer(server) {
-  if (!server || server.child.exitCode !== null) return;
-  server.child.kill('SIGTERM');
-  await Promise.race([
-    new Promise(resolve => server.child.once('exit', resolve)),
-    new Promise(resolve => setTimeout(resolve, 2000)),
-  ]);
-  if (server.child.exitCode === null) server.child.kill('SIGKILL');
+function startServer(dataDir) {
+  return startTestServer(dataDir, {
+    FRESHNESS_SWEEP_INTERVAL_MS: process.env.FRESHNESS_SWEEP_INTERVAL_MS,
+    FRESHNESS_STARTUP_DELAY_MS: '-1',
+    TRANSLATION_WORKER_DISABLED: '1',
+  }, { attempts: 100 });
 }
 
 function seedArticle(dataDir) {

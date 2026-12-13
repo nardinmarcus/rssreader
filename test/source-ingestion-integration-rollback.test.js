@@ -3,10 +3,10 @@ const assert = require('node:assert/strict');
 const crypto = require('crypto');
 const { execFileSync, spawn } = require('child_process');
 const fs = require('fs');
-const net = require('net');
 const os = require('os');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
+const { freePort, stopServer } = require('./helpers/test-server');
 const { createTempDataDir } = require('./helpers/temp-data-dir');
 
 const projectDir = path.join(__dirname, '..');
@@ -29,17 +29,6 @@ const HISTORICAL_AI_BLOCK_TOKENS = [
   '张小珺',
   'Big Entry',
 ];
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address();
-      srv.close(err => (err ? reject(err) : resolve(port)));
-    });
-  });
-}
 
 async function startServer(cwd, dataDir, env = {}) {
   const port = await freePort();
@@ -84,7 +73,7 @@ async function startServer(cwd, dataDir, env = {}) {
     } catch { /* wait */ }
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  child.kill('SIGTERM');
+  await stopServer({ child }, 3000);
   throw new Error(`server in ${cwd} failed to start:\n${logs.join('')}`);
 }
 
@@ -96,20 +85,6 @@ function startMockedServer(cwd, dataDir, { capturePath, aiCapturePath, statePath
     MOCK_CROSS_STATE_PATH: statePath,
     ...extraEnv,
   });
-}
-
-async function stopServer(server) {
-  if (!server || server.child.exitCode !== null || server.child.signalCode !== null) return;
-  const exited = new Promise(resolve => server.child.once('exit', resolve));
-  server.child.kill('SIGTERM');
-  await Promise.race([
-    exited,
-    new Promise(resolve => setTimeout(resolve, 3000)),
-  ]);
-  if (server.child.exitCode === null && server.child.signalCode === null) {
-    server.child.kill('SIGKILL');
-    await exited;
-  }
 }
 
 async function jsonRequest(baseUrl, pathname, options = {}) {
@@ -439,7 +414,7 @@ test('T9 cross-source integration: WeChat + 4 verified podcasts, role isolation,
     }
 
     // Restart server mid/post backfill to verify durable worker recovery and zero duplicates.
-    await stopServer(server);
+    await stopServer(server, 3000);
     server = await startMockedServer(projectDir, dataDir, {
       capturePath,
       aiCapturePath,
@@ -573,7 +548,7 @@ test('T9 cross-source integration: WeChat + 4 verified podcasts, role isolation,
     assert.ok([200, 202].includes(manualTrans.response.status), JSON.stringify(manualTrans.body));
     await waitForFreshTranslation(server.baseUrl, sampleWechatEntry.id, readerA.cookie);
   } finally {
-    if (server) await stopServer(server);
+    if (server) await stopServer(server, 3000);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
@@ -721,7 +696,7 @@ test('AC-12 real pre-T1 rollback drill: stop sequence, boot cd19628 against same
       assert.equal(disabled.response.status, 200);
     }
 
-    await stopServer(server);
+    await stopServer(server, 3000);
     server = null;
 
     let preSnapshotHash = '';
@@ -791,7 +766,7 @@ test('AC-12 real pre-T1 rollback drill: stop sequence, boot cd19628 against same
       rollbackPeriodicalsDb.close();
     }
 
-    await stopServer(rollbackServer);
+    await stopServer(rollbackServer, 3000);
     rollbackServer = null;
 
     // 4. Switch back to candidate version (HEAD) against the SAME dataDir and verify 100% data preservation.
@@ -899,8 +874,8 @@ test('AC-12 real pre-T1 rollback drill: stop sequence, boot cd19628 against same
 
     assertNoHistoricalAiCalls(aiCapturePath, 'post-rollback recovery');
   } finally {
-    if (server) await stopServer(server);
-    if (rollbackServer) await stopServer(rollbackServer);
+    if (server) await stopServer(server, 3000);
+    if (rollbackServer) await stopServer(rollbackServer, 3000);
     fs.rmSync(rollbackCodeDir, { recursive: true, force: true });
     fs.rmSync(dataDir, { recursive: true, force: true });
   }

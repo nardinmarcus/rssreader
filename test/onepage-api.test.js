@@ -1,72 +1,20 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
-const net = require('net');
 const path = require('path');
-const { spawn } = require('child_process');
+const { startTestServer, stopServer } = require('./helpers/test-server');
 const { createTempDataDir } = require('./helpers/temp-data-dir');
 const { seedCacheFixture } = require('./helpers/seed-entries');
 
-const projectDir = path.join(__dirname, '..');
-
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(error => error ? reject(error) : resolve(port));
-    });
+function startServer(dataDir, env = {}) {
+  return startTestServer(dataDir, {
+    TRANSLATION_WORKER_DISABLED: '1',
+    ADMIN_EMAIL: 'admin@example.com',
+    ADMIN_PASSWORD: 'test-password-123',
+    ADMIN_NAME: '大月 Namoo',
+    COOKIE_SECURE: '0',
+    ...env,
   });
-}
-
-async function startServer(dataDir, env = {}) {
-  const port = await freePort();
-  const logs = [];
-  const child = spawn(process.execPath, ['server.js'], {
-    cwd: projectDir,
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      HOST: '127.0.0.1',
-      PORT: String(port),
-      NAMOO_READER_DATA_DIR: dataDir,
-      STARTUP_REFRESH_DELAY_MS: '-1',
-      FRESHNESS_SWEEP_INTERVAL_MS: '-1',
-      TRANSLATION_WORKER_DISABLED: '1',
-      ADMIN_EMAIL: 'admin@example.com',
-      ADMIN_PASSWORD: 'test-password-123',
-      ADMIN_NAME: '大月 Namoo',
-      COOKIE_SECURE: '0',
-      UMAMI_SRC: '',
-      UMAMI_WEBSITE_ID: '',
-      ...env,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  child.stdout.on('data', chunk => logs.push(String(chunk)));
-  child.stderr.on('data', chunk => logs.push(String(chunk)));
-  const baseUrl = `http://127.0.0.1:${port}`;
-  for (let attempt = 0; attempt < 80; attempt += 1) {
-    if (child.exitCode !== null) throw new Error(`server exited early: ${logs.join('')}`);
-    try {
-      const response = await fetch(`${baseUrl}/api/sources`);
-      if (response.ok) return { child, baseUrl, logs };
-    } catch { /* retry */ }
-    await new Promise(resolve => setTimeout(resolve, 50));
-  }
-  child.kill('SIGTERM');
-  throw new Error(`server did not start: ${logs.join('')}`);
-}
-
-async function stopServer(server) {
-  if (!server || server.child.exitCode !== null) return;
-  server.child.kill('SIGTERM');
-  await Promise.race([
-    new Promise(resolve => server.child.once('exit', resolve)),
-    new Promise(resolve => setTimeout(resolve, 2000)),
-  ]);
-  if (server.child.exitCode === null) server.child.kill('SIGKILL');
 }
 
 async function jsonRequest(baseUrl, pathname, options = {}) {

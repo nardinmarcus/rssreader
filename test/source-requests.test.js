@@ -1,10 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const net = require('net');
 const path = require('path');
-const { spawn } = require('child_process');
 const { DatabaseSync } = require('node:sqlite');
+const { startTestServer, stopServer } = require('./helpers/test-server');
 const { createTempDataDir } = require('./helpers/temp-data-dir');
 
 const projectDir = path.join(__dirname, '..');
@@ -15,73 +14,17 @@ const SECOND_WECHAT_KEY = 'wechat:1e0ac39f8952b2e7f0807313cf2633d25078a171';
 const THIRD_WECHAT_KEY = 'wechat:6535a444e9651fecae3383363be7589acdebe2b6';
 const FOURTH_WECHAT_KEY = 'wechat:39fc51b0b1316137e608c45da5dbbca4f9eb9538';
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(error => (error ? reject(error) : resolve(port)));
-    });
+function startServer(dataDir, env = {}) {
+  return startTestServer(dataDir, {
+    SOURCE_CATALOG_REFRESH_INTERVAL_MS: '-1',
+    ADMIN_EMAIL: 'admin@example.com',
+    ADMIN_PASSWORD: 'test-password-123',
+    ADMIN_NAME: '大月 Namoo',
+    COOKIE_SECURE: '0',
+    NODE_OPTIONS: `--require=${preloadPath}`,
+    SOURCE_CATALOG_FEED_URL: CATALOG_URL,
+    ...env,
   });
-}
-
-async function startServer(dataDir, env = {}) {
-  const port = await freePort();
-  const logs = [];
-  const child = spawn(process.execPath, ['server.js'], {
-    cwd: projectDir,
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      HOST: '127.0.0.1',
-      PORT: String(port),
-      NAMOO_READER_DATA_DIR: dataDir,
-      STARTUP_REFRESH_DELAY_MS: '-1',
-      FRESHNESS_SWEEP_INTERVAL_MS: '-1',
-      SOURCE_CATALOG_REFRESH_INTERVAL_MS: '-1',
-      ADMIN_EMAIL: 'admin@example.com',
-      ADMIN_PASSWORD: 'test-password-123',
-      ADMIN_NAME: '大月 Namoo',
-      COOKIE_SECURE: '0',
-      UMAMI_SRC: '',
-      UMAMI_WEBSITE_ID: '',
-      NODE_OPTIONS: `--require=${preloadPath}`,
-      SOURCE_CATALOG_FEED_URL: CATALOG_URL,
-      ...env,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  child.stdout.on('data', chunk => logs.push(String(chunk)));
-  child.stderr.on('data', chunk => logs.push(String(chunk)));
-  const baseUrl = `http://127.0.0.1:${port}`;
-  for (let attempt = 0; attempt < 80; attempt += 1) {
-    if (child.exitCode !== null) throw new Error(`server exited early: ${logs.join('')}`);
-    try {
-      const response = await fetch(`${baseUrl}/api/sources`);
-      if (response.ok) {
-        return {
-          child,
-          baseUrl,
-          logs,
-          async stop() {
-            if (child.exitCode !== null) return;
-            child.kill('SIGTERM');
-            await Promise.race([
-              new Promise(resolve => child.once('exit', resolve)),
-              new Promise(resolve => setTimeout(resolve, 2000)),
-            ]);
-            if (child.exitCode === null) child.kill('SIGKILL');
-          },
-        };
-      }
-    } catch {
-      // retry until ready
-    }
-    await new Promise(resolve => setTimeout(resolve, 50));
-  }
-  child.kill('SIGTERM');
-  throw new Error(`server did not start: ${logs.join('')}`);
 }
 
 async function jsonRequest(baseUrl, pathname, options = {}) {
@@ -339,7 +282,7 @@ test('source request lifecycle: auth, server catalog resolution, privacy isolati
     const userSubmitted = await jsonRequest(server.baseUrl, '/api/entries?source=user-submitted&limit=20');
     assert.equal(userSubmitted.body.entries.length, 0);
   } finally {
-    if (server) await server.stop();
+    await stopServer(server);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
@@ -378,7 +321,7 @@ test('concurrent approve and direct admin activation converge to one Custom Sour
     assert.equal(requestApproval.body.request.sourceId, directActivation.body.source.id);
     assert.equal(readCapture(capturePath).filter(r => r.url.includes('wechat2rss.bestblogs.dev')).length, 1);
   } finally {
-    if (server) await server.stop();
+    await stopServer(server);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
@@ -446,7 +389,7 @@ test('supplier failures do not degrade source requests to single-article entries
     assert.equal(recovered.body.request.lastError, '');
     assert.match(recovered.body.source.id, /^custom-/);
   } finally {
-    if (server) await server.stop();
+    await stopServer(server);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
@@ -581,7 +524,7 @@ test('archive restore, identity guard, soft-delete protection, rate limits, reje
     });
     assert.deepEqual([fifth.response.status, sixth.response.status, seventh.response.status], [200, 200, 429]);
   } finally {
-    if (server) await server.stop();
+    await stopServer(server);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
