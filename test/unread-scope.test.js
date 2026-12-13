@@ -128,6 +128,59 @@ test('unread scope lists exactly the entry ids each sidebar tab loads on its fir
   }
 });
 
+test('mixed pages extend the cached unread scope and drop deleted or hidden entries', { timeout: 60000 }, async () => {
+  const dataDir = createTempDataDir('namoo-unread-pages-');
+  let server;
+  try {
+    server = await startServer(dataDir);
+    const { baseUrl } = server;
+    const sourceId = 'custom-episodes';
+    seedSource(dataDir, { sourceId, category: 'podcast', count: 401, baseTime: Date.now() - 500 * 60000 });
+    const db = new DatabaseSync(path.join(dataDir, 'qmreader.sqlite'));
+    try {
+      // The last arrival has no publication date. It must not displace any dated episode.
+      db.prepare(`UPDATE entries SET platform_identity = 'xiaoyuzhou:show:episode:last',
+        published = NULL, published_ts = 0 WHERE id = ?`).run('u-custom-episodes-0400');
+    } finally {
+      db.close();
+    }
+
+    const readScope = () => getJson(baseUrl, '/api/entries/unread-scope');
+    const scope = await readScope();
+    const expected = Array.from({ length: 400 }, (_, i) => `u-custom-episodes-${String(399 - i).padStart(4, '0')}`);
+    for (const tab of ['all', 'podcast']) {
+      assert.deepEqual(scope.categories[tab], expected.slice(0, 100));
+      for (const limit of [100, 200, 400]) {
+        const url = `/api/entries?limit=${limit}${tab === 'all' ? '' : '&category=podcast'}`;
+        const response = await fetch(baseUrl + url);
+        assert.equal(response.status, 200);
+        if (limit === 100) assert.match(response.headers.get('server-timing'), /desc="hit"/);
+        const { entries } = await response.json();
+        assert.deepEqual(entries.map(item => item.id), expected.slice(0, limit), url);
+      }
+    }
+    const login = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@example.com', password: 'test-password-123' }),
+    });
+    assert.equal(login.status, 200);
+    const headers = { Cookie: login.headers.get('set-cookie').split(';')[0], 'Content-Type': 'application/json' };
+    const deleted = await fetch(`${baseUrl}/api/entry/${expected[0]}`, { method: 'DELETE', headers });
+    assert.equal(deleted.status, 200);
+    assert.deepEqual((await readScope()).categories.podcast, expected.slice(1, 101));
+    const disabled = await fetch(`${baseUrl}/api/sources/${sourceId}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ enabled: false }),
+    });
+    assert.equal(disabled.status, 200);
+    const hidden = await readScope();
+    assert.deepEqual(hidden.categories.podcast, []);
+    assert.deepEqual(hidden.categories.all, []);
+  } finally {
+    await stopServer(server);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
 test('sidebar unread counts subtract the read set and stay blank until the scope loads', () => {
   const context = appFunctions({ state: { unreadScope: null, read: new Set() } }, ['unreadScopeCount', 'formatUnreadCount']);
   assert.equal(context.unreadScopeCount('all'), null);
