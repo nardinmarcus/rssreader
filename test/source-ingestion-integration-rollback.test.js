@@ -201,6 +201,8 @@ function extractRollbackWorktree(sha) {
 
 test('T9 cross-source integration: WeChat + 4 verified podcasts, role isolation, concurrent refresh, >5000 pagination, and zero auto-AI/periodicals', { timeout: 120000 }, async () => {
   const dataDir = createTempDataDir('namoo-t9-cross-');
+  const archiveGate = path.join(dataDir, 'hold-archive');
+  fs.writeFileSync(archiveGate, '');
   const capturePath = path.join(dataDir, 'requests.json');
   const aiCapturePath = path.join(dataDir, 'ai-calls.json');
   const statePath = path.join(dataDir, 'mock-state.json');
@@ -219,6 +221,7 @@ test('T9 cross-source integration: WeChat + 4 verified podcasts, role isolation,
       aiCapturePath,
       statePath,
       extraEnv: {
+        MOCK_CROSS_ARCHIVE_GATE: archiveGate,
         SOURCE_BACKFILL_BATCH_SIZE: '30',
         SOURCE_BACKFILL_BATCH_DELAY_MS: '30',
       },
@@ -322,6 +325,14 @@ test('T9 cross-source integration: WeChat + 4 verified podcasts, role isolation,
     const wechatId = concApprove.body.source.id;
     assert.equal(concActivate.body.source.id, wechatId, 'concurrent approve/activate must converge to one source');
 
+    // Keep the single backfill worker busy so archive/restore always hits an unfinished run.
+    const archive = await waitUntil(async () => {
+      const { body } = await jsonRequest(server.baseUrl, `/api/admin/sources/${wechatId}/backfill`, {
+        headers: { Cookie: admin },
+      });
+      return body.status === 'running' && body.run.triggerReason === 'archive-next' && body.run;
+    }, 30000, 80, 'WeChat archive request');
+
     const act42 = await jsonRequest(server.baseUrl, `/api/admin/source-catalog/${encodeURIComponent(FORTYTWO_KEY)}/activate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: admin },
@@ -347,7 +358,6 @@ test('T9 cross-source integration: WeChat + 4 verified podcasts, role isolation,
       wechatArchiveComplete: true,
       xiaojunMode: 'ok',
       fortyTwoMode: 'ok',
-      bannatieDelayMs: 120,
       otherRefreshSeq: 1,
     }));
     const actXiaojun = await jsonRequest(server.baseUrl, `/api/admin/source-catalog/${encodeURIComponent(XIAOJUN_KEY)}/activate`, {
@@ -379,6 +389,20 @@ test('T9 cross-source integration: WeChat + 4 verified podcasts, role isolation,
     assert.equal(restored42.body.restored, true);
     assert.equal(restored42.body.source.id, fortyTwoId);
 
+    // Restoring the source does not implicitly resume an archived backfill.
+    const backfill42 = `/api/admin/sources/${encodeURIComponent(fortyTwoId)}/backfill`;
+    const paused = await jsonRequest(server.baseUrl, backfill42, { headers: { Cookie: admin } });
+    assert.equal(paused.body.status, 'paused');
+    assert.deepEqual(paused.body.availableActions, ['resume']);
+    const resumed = await jsonRequest(server.baseUrl, backfill42, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admin },
+      body: JSON.stringify({ action: 'resume' }),
+    });
+    assert.equal(resumed.response.status, 200);
+    assert.equal(resumed.body.run.id, paused.body.run.id);
+    assert.equal(resumed.body.status, 'queued');
+
     // 4. Ordinary source + concurrent refresh DURING active backfill + restart recovery.
     const ordinaryRes = await jsonRequest(server.baseUrl, '/api/sources', {
       method: 'POST',
@@ -389,29 +413,30 @@ test('T9 cross-source integration: WeChat + 4 verified podcasts, role isolation,
     const ordinaryId = ordinaryRes.body.source.id;
     await waitForJobsIdle(server.baseUrl, admin);
 
-    const bannatieMidState = await jsonRequest(server.baseUrl, `/api/admin/sources/${encodeURIComponent(bannatieId)}/backfill`, {
+    fs.writeFileSync(statePath, JSON.stringify({
+      wechatNextUrl: 'https://wechat2rss.bestblogs.dev/feed/archive-page-2.xml',
+      wechatArchiveComplete: true,
+      xiaojunMode: 'ok',
+      fortyTwoMode: 'ok',
+      otherRefreshSeq: 2,
+    }));
+    const refresh = await jsonRequest(server.baseUrl, '/api/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admin },
+      body: JSON.stringify({ sourceId: ordinaryId }),
+    });
+    assert.equal(refresh.response.status, 200);
+    assert.equal(refresh.body.started, true);
+    assert.equal(refresh.body.job.sourceId, ordinaryId);
+    await waitForJobsIdle(server.baseUrl, admin);
+    const ordEntries = await jsonRequest(server.baseUrl, `/api/entries?source=${encodeURIComponent(ordinaryId)}&limit=10`);
+    assert.ok(ordEntries.body.entries.some(e => e.title.includes('#2')), 'ordinary refresh must advance during backfill');
+    const during = await jsonRequest(server.baseUrl, `/api/admin/sources/${wechatId}/backfill`, {
       headers: { Cookie: admin },
     });
-    if (bannatieMidState.body.status !== 'succeeded') {
-      fs.writeFileSync(statePath, JSON.stringify({
-        wechatNextUrl: 'https://wechat2rss.bestblogs.dev/feed/archive-page-2.xml',
-        wechatArchiveComplete: true,
-        xiaojunMode: 'ok',
-        fortyTwoMode: 'ok',
-        otherRefreshSeq: 2,
-      }));
-      await jsonRequest(server.baseUrl, '/api/refresh', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: admin },
-        body: JSON.stringify({ sourceIds: [ordinaryId] }),
-      });
-      await waitForJobsIdle(server.baseUrl, admin);
-      const ordAdvanced = await waitUntil(async () => {
-        const ordEntries = await jsonRequest(server.baseUrl, `/api/entries?source=${encodeURIComponent(ordinaryId)}&limit=10`);
-        return ordEntries.body.entries.some(e => e.title.includes('#2'));
-      }, 15000, 60, 'ordinary refresh entry #2').catch(() => false);
-      assert.ok(ordAdvanced, 'ordinary refresh must advance concurrently while backfill is active');
-    }
+    assert.equal(during.body.run.id, archive.id);
+    assert.equal(during.body.status, 'running');
+    fs.unlinkSync(archiveGate);
 
     // Restart server mid/post backfill to verify durable worker recovery and zero duplicates.
     await stopServer(server, 3000);
@@ -437,6 +462,9 @@ test('T9 cross-source integration: WeChat + 4 verified podcasts, role isolation,
         const res = await jsonRequest(server.baseUrl, `/api/admin/sources/${encodeURIComponent(sid)}/backfill`, {
           headers: { Cookie: adminAfterRestart },
         });
+        assert.equal(res.response.status, 200);
+        assert.notEqual(res.body.status, 'paused', `unexpected paused backfill for ${sid}`);
+        assert.notEqual(res.body.status, 'failed', `backfill failed for ${sid}: ${res.body.error?.code}`);
         return res.body && res.body.status === 'succeeded' && res.body.coverage.entryCount === expectedCount ? res.body : null;
       }, 30000, 80, `backfill completion for ${sid}`);
       assert.equal(bf.coverage.entryCount, expectedCount);
@@ -510,6 +538,7 @@ test('T9 cross-source integration: WeChat + 4 verified podcasts, role isolation,
       body: JSON.stringify({}),
     });
     assert.ok([200, 202].includes(refreshRes.response.status), JSON.stringify(refreshRes.body));
+    assert.equal(refreshRes.body.started, true);
     await waitForJobsIdle(server.baseUrl, adminAfterRestart);
 
     assertNoHistoricalAiCalls(aiCapturePath, 'candidate refresh + AI scan');
@@ -548,6 +577,7 @@ test('T9 cross-source integration: WeChat + 4 verified podcasts, role isolation,
     assert.ok([200, 202].includes(manualTrans.response.status), JSON.stringify(manualTrans.body));
     await waitForFreshTranslation(server.baseUrl, sampleWechatEntry.id, readerA.cookie);
   } finally {
+    fs.rmSync(archiveGate, { force: true });
     if (server) await stopServer(server, 3000);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }

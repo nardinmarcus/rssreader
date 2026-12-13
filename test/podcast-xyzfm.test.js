@@ -67,6 +67,25 @@ async function waitUntil(fn, timeoutMs = 20000, stepMs = 40) {
   throw new Error(`waitUntil timed out after ${timeoutMs}ms`);
 }
 
+async function refreshSource(baseUrl, admin, sourceId, { waitForAi = false } = {}) {
+  const { response, body } = await jsonRequest(baseUrl, '/api/refresh', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: admin },
+    body: JSON.stringify({ sourceId }),
+  });
+  assert.equal(response.status, 200);
+  assert.equal(body.started, true, 'the single refresh slot was still occupied');
+  assert.equal(body.job.sourceId, sourceId);
+  return waitUntil(async () => {
+    const res = await jsonRequest(baseUrl, '/api/sources', { headers: { Cookie: admin } });
+    const { fetch, ai } = res.body.backgroundJob;
+    if (fetch.running || (waitForAi && ai.running)) return null;
+    assert.equal(fetch.last.job.startedAt, body.job.startedAt);
+    assert.equal(fetch.last.job.sourceId, sourceId);
+    return res.body.sources.find(item => item.id === sourceId);
+  });
+}
+
 test('T6 verified xyzfm podcasts: defaults, independent failure isolation, channel/episode verification, and URL pinning', { timeout: 90000 }, async () => {
   const dataDir = createTempDataDir('namoo-xyzfm-verify-');
   const capturePath = path.join(dataDir, 'requests.json');
@@ -323,15 +342,7 @@ test('T6 episode dedup across query variants, show-notes scope, T4 pagination, z
       xiaojunOmitAudioIndex: 2,
       fortyTwoMode: 'wrong-channel-title', // mismatch on 42章经 must NOT break 张小珺!
     }));
-    await jsonRequest(server.baseUrl, '/api/refresh', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: admin },
-      body: JSON.stringify({ sourceId: xjId }),
-    });
-    await waitUntil(async () => {
-      const res = await jsonRequest(server.baseUrl, '/api/sources', { headers: { Cookie: admin } });
-      return !res.body.backgroundJob?.fetch?.running && !res.body.backgroundJob?.ai?.running;
-    });
+    await refreshSource(server.baseUrl, admin, xjId, { waitForAi: true });
 
     const afterVariant = await jsonRequest(server.baseUrl, `/api/sources/${encodeURIComponent(xjId)}/history?limit=50`);
     assert.equal(afterVariant.body.entries.length, 44); // 44 - 1 soft-deleted + 1 post-cutoff = 44
@@ -340,15 +351,7 @@ test('T6 episode dedup across query variants, show-notes scope, T4 pagination, z
     assert.equal(afterVariant.body.entries.some(e => e.id === softDeletedId), false, 'soft-deleted episode must not resurrect');
 
     // Verify 42章经 refresh mismatch preserves prior 36 episodes!
-    await jsonRequest(server.baseUrl, '/api/refresh', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: admin },
-      body: JSON.stringify({ sourceId: ftId }),
-    });
-    await waitUntil(async () => {
-      const res = await jsonRequest(server.baseUrl, '/api/sources', { headers: { Cookie: admin } });
-      return !res.body.backgroundJob?.fetch?.running;
-    });
+    await refreshSource(server.baseUrl, admin, ftId);
     const ftHistory = await jsonRequest(server.baseUrl, `/api/sources/${encodeURIComponent(ftId)}/history?limit=50`);
     assert.equal(ftHistory.body.entries.length, 36, 'failed/mismatched refresh preserves existing 42章经 episodes');
 
@@ -399,18 +402,7 @@ test('T6 episode dedup across query variants, show-notes scope, T4 pagination, z
       xiaojunMode: 'over-5mib',
       fortyTwoMode: 'ok',
     }));
-    const refreshBig = await jsonRequest(server.baseUrl, '/api/refresh', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: admin },
-      body: JSON.stringify({ sourceId: xjId }),
-    });
-    assert.equal(refreshBig.response.status, 200);
-    await waitUntil(async () => {
-      const res = await jsonRequest(server.baseUrl, '/api/sources', { headers: { Cookie: admin } });
-      return !res.body.backgroundJob?.fetch?.running;
-    });
-    const bigSrc = (await jsonRequest(server.baseUrl, '/api/sources', { headers: { Cookie: admin } }))
-      .body.sources.find(s => s.id === xjId);
+    const bigSrc = await refreshSource(server.baseUrl, admin, xjId);
     assert.equal(bigSrc.status, 'ok', 'verified xyzfm podcast > 5 MiB must succeed within 16 MiB limit');
 
     const ordRes = await jsonRequest(server.baseUrl, '/api/sources', {
@@ -419,11 +411,13 @@ test('T6 episode dedup across query variants, show-notes scope, T4 pagination, z
       body: JSON.stringify({ name: 'Ordinary Over 5MiB', feedUrl: 'https://other-podcast.example/big.xml', category: 'podcast' }),
     });
     assert.equal(ordRes.response.status, 201);
+    assert.equal(ordRes.body.refresh.started, true);
     const ordId = ordRes.body.source.id;
     await waitUntil(async () => {
       const res = await jsonRequest(server.baseUrl, '/api/sources', { headers: { Cookie: admin } });
       const s = res.body.sources.find(item => item.id === ordId);
-      return s && s.status === 'error';
+      // AI completion can reload the error before the fetch worker exits.
+      return s?.status === 'error' && !res.body.backgroundJob.fetch.running;
     });
 
     // Verified podcast > 16 MiB fails cleanly without overwriting existing entries
@@ -431,18 +425,7 @@ test('T6 episode dedup across query variants, show-notes scope, T4 pagination, z
       xiaojunMode: 'over-16mib',
       fortyTwoMode: 'ok',
     }));
-    const refresh16 = await jsonRequest(server.baseUrl, '/api/refresh', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: admin },
-      body: JSON.stringify({ sourceId: xjId }),
-    });
-    assert.equal(refresh16.response.status, 200);
-    await waitUntil(async () => {
-      const res = await jsonRequest(server.baseUrl, '/api/sources', { headers: { Cookie: admin } });
-      return !res.body.backgroundJob?.fetch?.running;
-    });
-    const src16 = (await jsonRequest(server.baseUrl, '/api/sources', { headers: { Cookie: admin } }))
-      .body.sources.find(s => s.id === xjId);
+    const src16 = await refreshSource(server.baseUrl, admin, xjId);
     assert.equal(src16.status, 'stale');
     assert.match(String(src16.error || ''), /too large|上限|bytes/i);
     const preservedHistory = await jsonRequest(server.baseUrl, `/api/sources/${encodeURIComponent(xjId)}/history?limit=50`);
