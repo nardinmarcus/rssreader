@@ -291,6 +291,47 @@ test('bulk read caps distinct visible entries in request order and preserves oth
   }
 });
 
+test('discussion counts, previews and helpful rankings survive item limits, tied times and hidden rows', t => {
+  const id = 'discussion-entry';
+  store.upsertEntries([{ id, sourceId: 'openai', title: id }]);
+  const reader = store.createUser({ email: 'discussion@example.com', displayName: 'Reader', password: 'fixture-reader' });
+  const author = { userId: reader.id, author: 'Reader' };
+  let timestamp = 100;
+  t.mock.method(Date, 'now', () => timestamp);
+  const old = store.addComment(id, { ...author, body: 'older helpful' });
+  store.setCommentHelpful(id, old.id, reader.id, true);
+  timestamp++;
+  store.addComment(id, { ...author, body: 'recent' });
+  timestamp++;
+  store.addComment(id, { ...author, body: '<b></b>' });
+  const annotation = store.addAnnotation(id, { ...author, quote: 'quote', body: 'body' });
+  store.setAnnotationHelpful(id, annotation.id, reader.id, true);
+  store.addChatMessage(id, { ...author, content: 'first' });
+  const chat = store.addChatMessage(id, { ...author, content: 'second' });
+  timestamp++;
+  const hidden = store.addChatMessage(id, { ...author, content: 'withdrawn' });
+  store.setChatMessageHelpful(id, hidden.id, reader.id, true);
+  store.deleteChatMessage(id, hidden.id, reader);
+
+  for (const ids of [[id], ['missing', id, id]]) {
+    for (const itemLimit of [1, 2, 500]) {
+      const result = store.getEntryAssetSummaries(ids, { itemLimit })[id];
+      assert.deepEqual([result.comments, result.annotations, result.chatMessages], [3, 1, 2]);
+      assert.deepEqual(result.latestTypes, ['comments', 'annotations', 'chat']);
+      assert.equal(result.latestAt, 102);
+      assert.equal(result.preview.id, chat.id);
+      assert.equal(result.previews.chat.text, 'second');
+      assert.equal(result.previews.annotations.text, 'quote body');
+      assert.equal(result.previews.comments, undefined, 'empty latest comment must not promote an older one');
+      assert.deepEqual(result.items.comments.map(item => item.text), ['recent', 'older helpful'].slice(0, itemLimit));
+      assert.equal(result.helpfulCount, 2);
+      assert.equal(result.topHelpfulComment.id, old.id);
+      assert.equal(result.topHelpfulAsset.id, annotation.id);
+      assert.equal(JSON.stringify(result).includes('withdrawn'), false);
+    }
+  }
+});
+
 test('refresh and AI workers release their own slots and reload only at exit', () => {
   const server = fs.readFileSync(path.join(projectDir, 'server.js'), 'utf8');
   const state = server.slice(server.indexOf('let refreshing ='), server.indexOf('const sourceInteractionRefreshAt'));
