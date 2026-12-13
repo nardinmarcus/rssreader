@@ -12651,7 +12651,7 @@ body[data-periodicals-mode="off"] .periodicals-open {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 :root[data-theme="dark"] #app #reader-pane .reader-topbar .reader-tab[aria-selected="true"] { background: var(--fr-active); box-shadow: none; }
-#app #reader-pane .reader-tab-icon .app-icon { --icon-size: 15px; }
+#app #reader-pane .reader-tab-icon .app-icon { --icon-size: 16px; }
 #app #reader-pane .reader-tab-label { white-space: nowrap; }
 
 /* Tools: borderless icons; counts only when there is something to count. */
@@ -12681,9 +12681,12 @@ body[data-periodicals-mode="off"] .periodicals-open {
   color: var(--fr-text-3);
 }
 #app #reader-pane .reader-topbar :is(.reader-toolbar-icon, .left-collapse-toggle, .context-open-btn) { width: 30px; min-width: 30px; padding: 0; }
-#app #reader-pane .reader-topbar :is(.left-collapse-toggle, .context-open-btn) .app-icon { --icon-size: 17px; }
+#app #reader-pane .reader-topbar :is(.left-collapse-toggle, .context-open-btn) .app-icon { --icon-size: 18px; }
 #app #reader-pane .reader-topbar .reader-action-pill { gap: 4px; min-width: 30px; padding: 0 7px; font-size: 12px; font-weight: 560; }
 #app #reader-pane .reader-topbar .reader-action-count.is-zero { display: none; }
+/* One family (MingCute tool-* glyphs) across the top bar: icon-only buttons share an 18px box,
+   labelled ones (tabs, back) use 16px beside their text. */
+#app #reader-pane .reader-topbar :is(.reader-toolbar-icon, .reader-action-pill) .app-icon { --icon-size: 18px; }
 #app #reader-pane .reader-topbar :is(.reader-toolbar-icon, .reader-action-pill, .left-collapse-toggle, .context-open-btn):hover {
   background: var(--fr-hover);
   color: var(--fr-text);
@@ -12730,6 +12733,7 @@ body[data-periodicals-mode="off"] .periodicals-open {
   font-size: 13px;
   font-weight: 560;
 }
+#app #reader-pane .reader-back .app-icon { --icon-size: 16px; }
 #app #reader-pane .reader-back:hover { color: var(--fr-text); background: var(--fr-active); }
 
 /* Phone: row one is back + tools, row two is the four asset tabs at full touch height. */
@@ -13421,6 +13425,7 @@ body[data-periodicals-mode="off"] .periodicals-open {
   }
   #app #sidebar .sidebar-expand-toggle:hover,
   #app #sidebar .sidebar-expand-toggle:focus-visible { background: var(--bg-2); color: var(--text-0); }
+  #app #sidebar .sidebar-expand-toggle .app-icon { --icon-size: 18px; }
 
   .sidebar-scrim {
     position: fixed;
