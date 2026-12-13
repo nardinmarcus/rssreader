@@ -4,57 +4,16 @@ const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { DatabaseSync } = require('node:sqlite');
 const { createPeriodicalsModule } = require('../lib/periodicals');
+const { createDailyDatabase } = require('./helpers/periodical-database');
 
 const PERIOD_END = Date.parse('2026-07-29T16:00:00.000Z');
 const OPEN_BUILD_AT = PERIOD_END - (60 * 60 * 1000);
 const FINALIZATION_DEADLINE = PERIOD_END + (15 * 60 * 1000);
 const FINALIZATION_CHILD_TIMEOUT_MS = 10_000;
 
-function fixtureDatabase(databasePath = ':memory:') {
-  const db = new DatabaseSync(databasePath);
-  db.exec(`
-    PRAGMA foreign_keys = ON;
-    CREATE TABLE entries (
-      id TEXT PRIMARY KEY,
-      source_id TEXT NOT NULL,
-      title TEXT NOT NULL,
-      link TEXT,
-      published_ts INTEGER DEFAULT 0,
-      summary TEXT,
-      content TEXT,
-      content_hash TEXT,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      deleted_at INTEGER,
-      auto_ai_excluded_at INTEGER
-    );
-    CREATE TABLE entry_translations (
-      entry_id TEXT PRIMARY KEY,
-      title_zh TEXT,
-      summary_zh TEXT
-    );
-    CREATE TABLE source_preferences (
-      source_id TEXT PRIMARY KEY,
-      enabled INTEGER NOT NULL,
-      editorial_priority TEXT NOT NULL,
-      display_order INTEGER NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE TABLE custom_sources (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      feed_url TEXT NOT NULL,
-      site_url TEXT NOT NULL DEFAULT '',
-      category TEXT NOT NULL,
-      description TEXT NOT NULL DEFAULT '',
-      labels_json TEXT NOT NULL DEFAULT '[]',
-      archived_at INTEGER,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL
-    );
-  `);
+function fixtureDatabase(databasePath) {
+  const db = createDailyDatabase(databasePath);
   db.prepare(`
     INSERT INTO custom_sources (
       id, name, feed_url, category, labels_json, created_at, updated_at

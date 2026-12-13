@@ -1,55 +1,16 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { DatabaseSync } = require('node:sqlite');
 const { compileOpenDaily, createPeriodicalsModule } = require('../lib/periodicals');
+const { createDailyDatabase } = require('./helpers/periodical-database');
 
 const NOW = Date.parse('2026-07-30T04:00:00.000Z');
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function fixtureDatabase() {
-  const db = new DatabaseSync(':memory:');
+  const db = createDailyDatabase();
   db.exec(`
-    PRAGMA foreign_keys = ON;
-    CREATE TABLE entries (
-      id TEXT PRIMARY KEY,
-      source_id TEXT NOT NULL,
-      title TEXT NOT NULL,
-      link TEXT,
-      published_ts INTEGER DEFAULT 0,
-      summary TEXT,
-      content TEXT,
-      content_hash TEXT,
-      platform_identity TEXT,
-      content_scope TEXT NOT NULL DEFAULT 'unknown',
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      deleted_at INTEGER,
-      auto_ai_excluded_at INTEGER
-    );
-    CREATE TABLE entry_translations (
-      entry_id TEXT PRIMARY KEY,
-      title_zh TEXT,
-      summary_zh TEXT
-    );
-    CREATE TABLE source_preferences (
-      source_id TEXT PRIMARY KEY,
-      enabled INTEGER NOT NULL,
-      editorial_priority TEXT NOT NULL,
-      display_order INTEGER NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE TABLE custom_sources (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      feed_url TEXT NOT NULL,
-      site_url TEXT NOT NULL DEFAULT '',
-      category TEXT NOT NULL,
-      description TEXT NOT NULL DEFAULT '',
-      labels_json TEXT NOT NULL DEFAULT '[]',
-      archived_at INTEGER,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL
-    );
+    ALTER TABLE entries ADD COLUMN platform_identity TEXT;
+    ALTER TABLE entries ADD COLUMN content_scope TEXT NOT NULL DEFAULT 'unknown';
   `);
   return db;
 }
