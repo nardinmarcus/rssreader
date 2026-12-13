@@ -1242,6 +1242,8 @@ test('rollup evidence keeps the earliest snapshot for every three-day overlap an
         eventId: `${periodKey}:${i % 2}`,
         contentHash: `version-${day}-${i}`,
       }));
+      // Cross-day deduplication must not hide a second event on the winning day.
+      if (evidence.length) evidence.push({ ...evidence[0], eventId: `${periodKey}:other` });
       const events = [...new Set(evidence.map(item => item.eventId))].map(id => ({ id }));
       return { issue: { periodKey }, events, evidence };
     });
