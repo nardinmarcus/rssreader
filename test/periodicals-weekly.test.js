@@ -1232,6 +1232,36 @@ function assertDuplicateEntryWeekly(periodicals, { fallbackPublishedAt }) {
   return weekly;
 }
 
+test('rollup evidence keeps the earliest snapshot for every three-day overlap and input order', () => {
+  const orders = ['012', '021', '102', '120', '201', '210'];
+  // Each bit says whether one of three entries appeared on one of three days.
+  for (let mask = 0; mask < 512; mask++) {
+    const days = DAILY_KEYS.slice(0, 3).map((periodKey, day) => {
+      const evidence = [0, 1, 2].filter(i => mask & (1 << (day * 3 + i))).map(i => ({
+        entryId: `entry-${i}`,
+        eventId: `${periodKey}:${i % 2}`,
+        contentHash: `version-${day}-${i}`,
+      }));
+      const events = [...new Set(evidence.map(item => item.eventId))].map(id => ({ id }));
+      return { issue: { periodKey }, events, evidence };
+    });
+    const expected = days.map((day, index) => {
+      const evidence = day.evidence.filter(item => days.findIndex(other =>
+        other.evidence.some(e => e.entryId === item.entryId)) === index);
+      const events = day.events.filter(event => evidence.some(e => e.eventId === event.id));
+      return { ...day, evidence, events };
+    });
+    for (const order of orders) {
+      const input = [...order].map(i => days[i]);
+      const before = structuredClone(input);
+      const result = dedupeRollupDailyDocuments(input);
+      assert.deepEqual(input, before, `mutated input: ${mask}/${order}`);
+      assert.deepEqual(result, expected, `wrong snapshot: ${mask}/${order}`);
+      assert.deepEqual(dedupeRollupDailyDocuments(result), expected, `not stable: ${mask}/${order}`);
+    }
+  }
+});
+
 test('Weekly keeps the earliest Frozen Daily snapshot when one Entry is frozen into several Dailies', async () => {
   const db = fixtureDatabase();
   try {

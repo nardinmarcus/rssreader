@@ -103,6 +103,25 @@ test('freezing a finalizing revision advances workflow state and seals exactly o
   assert.equal(finalizing.issue.status, 'finalizing', 'freezing never mutates the input revision');
 });
 
+test('Daily excerpts truncate by code point without changing the published hash on finalization', () => {
+  for (const character of ['A', '\u{1F600}', '\u{20BB7}']) {
+    for (const length of [278, 279, 280, 281, 282]) {
+      for (const position of [0, length - 2, length - 1]) {
+        const points = Array(length).fill('x');
+        points[position] = character;
+        const open = compiledOpen({ candidates: [candidate({ summary: points.join('') })] });
+        const excerpt = open.evidence[0].summaryExcerpt;
+        assert.equal(excerpt, length <= 280 ? points.join('') : `${points.slice(0, 279).join('')}\u2026`);
+        assert.ok(excerpt.isWellFormed());
+        const finalizing = { ...open, issue: { ...open.issue, status: 'finalizing' } };
+        assert.equal(revisionContentHash(finalizing), open.issue.contentHash);
+        const edited = { ...open.evidence[0], summaryExcerpt: `${excerpt}!` };
+        assert.notEqual(revisionContentHash({ ...finalizing, evidence: [edited] }), open.issue.contentHash);
+      }
+    }
+  }
+});
+
 test('the shared projection hashes a finalizing Daily as its published open revision', () => {
   const open = compiledOpen();
   const finalizingStored = {
