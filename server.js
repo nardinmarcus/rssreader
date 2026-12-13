@@ -7,6 +7,7 @@ const { fork } = require('child_process');
 const compression = require('compression');
 const fetcher = require('./lib/fetcher');
 const deepseek = require('./lib/deepseek');
+const { autoRewriteSourceIds, translateMissingTitles, translateSubmittedTitle } = require('./lib/background-jobs');
 const documentPipeline = require('./lib/document-pipeline');
 const { createOnepageModule } = require('./lib/onepage');
 const { createSourceDiscovery, VERIFIED_SHOWS } = require('./lib/source-discovery');
@@ -70,11 +71,6 @@ const PERIODICAL_SWEEP_INTERVAL_MS = parseInt(process.env.PERIODICAL_SWEEP_INTER
 const NEWS_REFRESH_INTERVAL_MS = parseInt(process.env.NEWS_REFRESH_INTERVAL_MS || `${30 * MINUTE_MS}`, 10);
 const ARTICLE_REFRESH_INTERVAL_MS = parseInt(process.env.ARTICLE_REFRESH_INTERVAL_MS || `${2 * HOUR_MS}`, 10);
 const PODCAST_REFRESH_INTERVAL_MS = parseInt(process.env.PODCAST_REFRESH_INTERVAL_MS || `${6 * HOUR_MS}`, 10);
-const TITLE_TRANSLATION_LIMIT = parseInt(process.env.TITLE_TRANSLATION_LIMIT || '80', 10);
-const AUTO_REWRITE_SOURCE_IDS = new Set(String(process.env.AUTO_REWRITE_SOURCE_IDS || '')
-  .split(',')
-  .map(id => id.trim())
-  .filter(Boolean));
 const SESSION_COOKIE = 'namoo_session';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30;
 const INDEX_PATH = path.join(__dirname, 'public', 'index.html');
@@ -2307,54 +2303,6 @@ function onepageResponse(onepage, viewer = null) {
   };
 }
 
-function isUnregisteredWechatCatalogSourceId(sourceId) {
-  const source = fetcher.getSourceById(sourceId);
-  return Boolean(source
-    && sourceDiscovery.wechatCatalogKeyForSource(source)
-    && !store.getSourceIngestionBySourceId(source.id));
-}
-
-async function translateMissingTitles(limit = TITLE_TRANSLATION_LIMIT) {
-  if (!deepseek.getConfig().configured) return 0;
-  const sourceEligibility = new Map();
-  const entries = fetcher.getEntries({
-    limit: 1000,
-    includeContent: false,
-    includeAssetSummaries: false,
-    includeStats: false,
-    excludeAutoAi: true,
-    excludeUnregisteredWechatCatalogSources: true,
-  })
-    .filter(entry => {
-      const sourceId = String(entry && entry.sourceId || '').trim();
-      if (!sourceId) return true;
-      if (!sourceEligibility.has(sourceId)) {
-        sourceEligibility.set(sourceId, !isUnregisteredWechatCatalogSourceId(sourceId));
-      }
-      return sourceEligibility.get(sourceId);
-    })
-    .filter(entry => !entry.autoAiExcludedAt)
-    .filter(entry => deepseek.isLikelyEnglish(entry.title) && !entry.titleZh)
-    .slice(0, limit);
-  let translated = 0;
-  for (let i = 0; i < entries.length; i += 20) {
-    const result = await deepseek.translateTitleBatch(entries.slice(i, i + 20), { author: 'system' });
-    translated += result.translations.length;
-  }
-  return translated;
-}
-
-async function translateSubmittedTitle(entry) {
-  if (!entry || !entry.id || !deepseek.getConfig().configured || !deepseek.isLikelyEnglish(entry.title)) return null;
-  try {
-    const result = await deepseek.translateTitleBatch([entry], { author: 'system' });
-    return result.translations && result.translations[0] ? result.translations[0] : null;
-  } catch (error) {
-    console.warn(`Submit link title translation skipped for ${entry.id}:`, error.message || error);
-    return null;
-  }
-}
-
 function queueSubmittedRewrite(entry) {
   if (!entry || !entry.id || !deepseek.getConfig().configured) return;
   setTimeout(async () => {
@@ -2417,24 +2365,6 @@ function normalizeBackgroundJob(job = {}) {
     fetchOnly: Boolean(job.fetchOnly),
     requestedAt: Date.now(),
   };
-}
-
-function defaultAutoRewriteSourceIds() {
-  if (AUTO_REWRITE_SOURCE_IDS.size) return Array.from(AUTO_REWRITE_SOURCE_IDS);
-  return fetcher.getSourcesMeta()
-    .filter(source => source && source.enabled)
-    .map(source => source.id)
-    .filter(Boolean);
-}
-
-function defaultRefreshSourceIds() {
-  return fetcher.getSourcesMeta()
-    .filter(source => {
-      const src = fetcher.getSourceById(source.id);
-      return source && source.enabled && src && !src.manual;
-    })
-    .map(source => source.id)
-    .filter(Boolean);
 }
 
 function backgroundJobState() {
@@ -2550,6 +2480,38 @@ function finishAiJob({ result = null, error = null, code = 0, signal = '' } = {}
   }
 }
 
+function runBackgroundWorker(job, onMessage, finish) {
+  const ai = job.kind === 'auto-rewrite';
+  const worker = fork(REFRESH_WORKER_PATH, [], {
+    cwd: __dirname,
+    env: process.env,
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+  });
+  let result = null;
+  let error = null;
+  for (const [stream, log] of [[worker.stdout, console.log], [worker.stderr, console.warn]]) {
+    stream.on('data', chunk => {
+      for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) {
+        log(`[${ai ? 'ai' : 'refresh'}-worker] ${line}`);
+      }
+    });
+  }
+  worker.on('message', message => {
+    if (!message || typeof message !== 'object') return;
+    if (message.type === 'done') result = message.result || {};
+    else if (message.type === 'error') error = message.error || { message: ai ? 'AI worker failed' : 'worker failed' };
+    else onMessage(message);
+  });
+  worker.on('error', cause => { error = cause; });
+  // IPC completion precedes exit. Keep the slot occupied until the worker exits.
+  worker.once('exit', (code, signal) => {
+    if (error || code) console.warn(`${ai ? 'AI' : 'Refresh'} worker exited with error:`, error?.message || code);
+    finish({ result, error, code, signal });
+  });
+  worker.send({ type: 'run', job });
+  return worker;
+}
+
 function startFetchJob(job = {}) {
   if (refreshWorker) {
     return {
@@ -2570,27 +2532,7 @@ function startFetchJob(job = {}) {
     ? { done: 0, total: 1, sourceId: normalized.sourceId }
     : { done: 0, total: normalized.sourceIds.length || 0, sourceId: '' };
 
-  const worker = fork(REFRESH_WORKER_PATH, [], {
-    cwd: __dirname,
-    env: process.env,
-    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-  });
-  refreshWorker = worker;
-  let workerResult = null;
-  let workerError = null;
-
-  worker.stdout.on('data', chunk => {
-    for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) {
-      console.log(`[refresh-worker] ${line}`);
-    }
-  });
-  worker.stderr.on('data', chunk => {
-    for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) {
-      console.warn(`[refresh-worker] ${line}`);
-    }
-  });
-  worker.on('message', message => {
-    if (!message || typeof message !== 'object') return;
+  refreshWorker = runBackgroundWorker(normalized, message => {
     if (message.type === 'progress') {
       refreshProgress = {
         done: Number(message.done) || 0,
@@ -2618,25 +2560,8 @@ function startFetchJob(job = {}) {
       if (message.periodical && message.periodical.action === 'queued') {
         wakePeriodicalWorkerIfNeeded();
       }
-      return;
     }
-    if (message.type === 'done') {
-      workerResult = message.result || {};
-      return;
-    }
-    if (message.type === 'error') {
-      workerError = message.error || { message: 'worker failed' };
-    }
-  });
-  worker.on('error', error => {
-    workerError = error;
-  });
-  worker.on('exit', (code, signal) => {
-    const failed = workerError || code;
-    if (failed) console.warn('Refresh worker exited with error:', workerError && workerError.message ? workerError.message : code);
-    finishFetchJob({ result: workerResult, error: workerError, code, signal });
-  });
-  worker.send({ type: 'run', job: normalized });
+  }, finishFetchJob);
 
   return {
     started: true,
@@ -2649,8 +2574,7 @@ function startFetchJob(job = {}) {
 
 function startAutoRewriteJob(job = {}) {
   const normalized = { ...normalizeBackgroundJob(job), kind: 'auto-rewrite' };
-  const sourceIds = normalized.sourceIds.length ? normalized.sourceIds : defaultAutoRewriteSourceIds();
-  const uniqueSourceIds = [...new Set(sourceIds)];
+  const uniqueSourceIds = [...new Set(autoRewriteSourceIds(normalized.sourceIds))];
   if (!uniqueSourceIds.length) return { started: false, skipped: 'no sources configured' };
   if (aiWorker) {
     for (const id of uniqueSourceIds) aiQueuedSourceIds.add(id);
@@ -2669,27 +2593,7 @@ function startAutoRewriteJob(job = {}) {
   autoRewriteRunning = true;
   autoRewriteLast = { sourceIds: uniqueSourceIds, startedAt, finishedAt: 0, running: true };
 
-  const worker = fork(REFRESH_WORKER_PATH, [], {
-    cwd: __dirname,
-    env: process.env,
-    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-  });
-  aiWorker = worker;
-  let workerResult = null;
-  let workerError = null;
-
-  worker.stdout.on('data', chunk => {
-    for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) {
-      console.log(`[ai-worker] ${line}`);
-    }
-  });
-  worker.stderr.on('data', chunk => {
-    for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) {
-      console.warn(`[ai-worker] ${line}`);
-    }
-  });
-  worker.on('message', message => {
-    if (!message || typeof message !== 'object') return;
+  aiWorker = runBackgroundWorker({ ...normalized, sourceIds: uniqueSourceIds }, message => {
     if (message.type === 'autoRewriteStart') {
       autoRewriteRunning = true;
       autoRewriteLast = {
@@ -2709,25 +2613,8 @@ function startAutoRewriteJob(job = {}) {
         finishedAt: message.finishedAt || Date.now(),
         running: false,
       };
-      return;
     }
-    if (message.type === 'done') {
-      workerResult = message.result || {};
-      return;
-    }
-    if (message.type === 'error') {
-      workerError = message.error || { message: 'AI worker failed' };
-    }
-  });
-  worker.on('error', error => {
-    workerError = error;
-  });
-  worker.on('exit', (code, signal) => {
-    const failed = workerError || code;
-    if (failed) console.warn('AI worker exited with error:', workerError && workerError.message ? workerError.message : code);
-    finishAiJob({ result: workerResult, error: workerError, code, signal });
-  });
-  worker.send({ type: 'run', job: { ...normalized, sourceIds: uniqueSourceIds } });
+  }, finishAiJob);
 
   return {
     started: true,
@@ -2737,16 +2624,9 @@ function startAutoRewriteJob(job = {}) {
   };
 }
 
-function startBackgroundJob(job = {}) {
-  const normalized = normalizeBackgroundJob(job);
-  if (normalized.kind === 'auto-rewrite') return startAutoRewriteJob(normalized);
-  return startFetchJob(normalized);
-}
-
 function doRefreshAll() {
-  return startBackgroundJob({
-    kind: 'refresh',
-    sourceIds: defaultRefreshSourceIds(),
+  return startFetchJob({
+    sourceIds: fetcher.getEnabledSourceIds({ includeManual: false }),
     reason: 'full-refresh',
   });
 }
@@ -2769,8 +2649,7 @@ function triggerSourceInteractionRefresh(sourceId, reason = 'interaction') {
   if (cooldown && now - last < cooldown) {
     return { started: false, skipped: 'cooldown', nextAllowedAt: last + cooldown };
   }
-  const result = startBackgroundJob({
-    kind: 'refresh',
+  const result = startFetchJob({
     sourceId: src.id,
     sourceIds: [src.id],
     reason,
@@ -2804,26 +2683,18 @@ function sourceRefreshCost(source) {
 
 function freshnessCandidates() {
   const now = Date.now();
-  return fetcher.getSourcesMeta()
-    .map(meta => {
-      const source = fetcher.getSourceById(meta.id);
+  return fetcher.getRefreshCandidates()
+    .map(({ source, fetchedAt }) => {
       const interval = sourceRefreshInterval(source);
-      const fetchedAt = Number(meta.fetchedAt) || 0;
-      const age = fetchedAt ? now - fetchedAt : Infinity;
+      const age = Number(fetchedAt) ? now - Number(fetchedAt) : Infinity;
       const overdueRatio = interval ? age / interval : 0;
       const priority = sourceRefreshPriority(source);
       const cost = sourceRefreshCost(source);
       const starvationBoost = overdueRatio >= 2 ? Math.min(4, overdueRatio - 1) : 0;
       const score = (overdueRatio * priority) + starvationBoost - (cost * 0.15);
-      return { meta, source, interval, age, overdueRatio, priority, cost, score };
+      return { source, interval, age, overdueRatio, cost, score };
     })
-    .filter(item => (
-      item.source
-      && item.interval
-      && item.meta.enabled
-      && !item.source.manual
-      && item.age >= item.interval
-    ))
+    .filter(item => item.interval && item.age >= item.interval)
     .sort((a, b) => (
       b.score - a.score
       || b.overdueRatio - a.overdueRatio
@@ -2845,8 +2716,7 @@ function triggerFreshnessRefresh() {
     cost += item.cost;
   }
   if (!selected.length) return { started: false, skipped: 'no stale sources' };
-  return startBackgroundJob({
-    kind: 'refresh',
+  return startFetchJob({
     sourceIds: selected.map(item => item.source.id),
     reason: 'freshness-sweep',
   });
@@ -4343,7 +4213,7 @@ app.delete('/api/entry/:id/chat/:messageId', requireLogin, (req, res) => {
 
 app.post('/api/translate-titles', requireAdmin, async (req, res) => {
   try {
-    const translated = await translateMissingTitles(parseInt((req.body && req.body.limit) || TITLE_TRANSLATION_LIMIT, 10));
+    const translated = await translateMissingTitles(req.body?.limit ? parseInt(req.body.limit, 10) : undefined);
     res.json({ translated });
   } catch (e) {
     sendError(res, e, 'title translation failed');
@@ -4352,9 +4222,7 @@ app.post('/api/translate-titles', requireAdmin, async (req, res) => {
 
 app.post('/api/auto-rewrite', requireAdmin, async (req, res) => {
   try {
-    const requested = Array.isArray(req.body && req.body.sourceIds) ? req.body.sourceIds : [];
-    const sourceIds = requested.length ? requested : defaultAutoRewriteSourceIds();
-    const result = startBackgroundJob({ kind: 'auto-rewrite', sourceIds });
+    const result = startAutoRewriteJob({ sourceIds: req.body?.sourceIds });
     res.json({ autoRewrite: result });
   } catch (e) {
     sendError(res, e, 'auto rewrite failed');
@@ -4369,8 +4237,7 @@ app.post('/api/refresh', requireLogin, async (req, res) => {
     if (!fetcher.isEnabled(src) && req.user.role !== 'admin') {
       return res.status(403).json({ error: '这个信息源暂未启用' });
     }
-    const result = startBackgroundJob({
-      kind: 'refresh',
+    const result = startFetchJob({
       sourceId: src.id,
       sourceIds: [src.id],
     });
@@ -4414,8 +4281,7 @@ app.post('/api/sources', requireAdmin, async (req, res) => {
       return res.status(result.created ? 201 : 200).json(result);
     }
     const source = fetcher.createCustomSource(req.body);
-    const refresh = startBackgroundJob({
-      kind: 'refresh',
+    const refresh = startFetchJob({
       sourceId: source.id,
       sourceIds: [source.id],
       reason: 'custom-source-created',
@@ -4438,8 +4304,7 @@ app.post('/api/sources/:id/toggle', requireAdmin, async (req, res) => {
     return res.status(400).json({ error: '这个信息源没有可用的订阅地址' });
   }
   const source = fetcher.setEnabled(src.id, enabled);
-  if (enabled) startBackgroundJob({
-    kind: 'refresh',
+  if (enabled) startFetchJob({
     sourceId: src.id,
     sourceIds: [src.id],
   });
@@ -4507,8 +4372,7 @@ app.patch('/api/sources/:id', requireAdmin, (req, res) => {
       });
     }
     if (source.enabled && (!current.enabled || hasCustomConfig)) {
-      startBackgroundJob({
-        kind: 'refresh',
+      startFetchJob({
         sourceId: source.id,
         sourceIds: [source.id],
       });

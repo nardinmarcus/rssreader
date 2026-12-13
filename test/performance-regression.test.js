@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const crypto = require('crypto');
+const { EventEmitter } = require('node:events');
 const path = require('path');
 const vm = require('node:vm');
 const { startTestServer, stopServer } = require('./helpers/test-server');
@@ -244,7 +245,8 @@ test('browser startup and entry opening keep critical requests off the old slow 
   assert.match(app, /class="favicon"[\s\S]{0,160}loading="lazy" fetchpriority="low"/);
   assert.match(app, /class="entry-thumb"[\s\S]{0,160}loading="lazy" fetchpriority="low"/);
   const assetFeedPreviews = server.match(/function assetFeedPreviews[\s\S]+?\n}\n\nfunction entryShareDescription/)[0];
-  const titleTranslationScan = server.match(/async function translateMissingTitles[\s\S]+?\n}/)[0];
+  const jobs = fs.readFileSync(path.join(projectDir, 'lib', 'background-jobs.js'), 'utf8');
+  const titleTranslationScan = jobs.match(/async function translateMissingTitles[\s\S]+?\n}/)[0];
   assert.doesNotMatch(assetFeedPreviews, /store\./);
   assert.match(server, /fetcher\.getEntries\(\{ limit: 1000, includeContent: false, assetItemLimit \}\)/);
   assert.match(server, /publicAssetEntries\(\{ assetItemLimit: 500 \}\)/);
@@ -254,14 +256,60 @@ test('browser startup and entry opening keep critical requests off the old slow 
   assert.match(titleTranslationScan, /includeContent: false,[\s\S]*includeAssetSummaries: false,[\s\S]*includeStats: false/);
 });
 
-test('refresh completion reloads the main-process projection only once', () => {
+test('refresh and AI workers release their own slots and reload only at exit', () => {
   const server = fs.readFileSync(path.join(projectDir, 'server.js'), 'utf8');
-  const fetchDoneHandler = server.match(/if \(message\.type === 'fetchDone'\) \{[\s\S]+?\n\s*\}\n\s*if \(message\.type === 'done'\)/)[0];
-  const finishFetchJob = server.match(/function finishFetchJob\([\s\S]+?\n\}/)[0];
+  const state = server.slice(server.indexOf('let refreshing ='), server.indexOf('const sourceInteractionRefreshAt'));
+  const jobs = server.slice(server.indexOf('function normalizeBackgroundJob'), server.indexOf('function doRefreshAll'));
+  for (const first of ['fetch', 'ai']) {
+    const children = [];
+    let reloads = 0;
+    const ctx = {
+      __dirname, process, REFRESH_WORKER_PATH: 'fixture', console,
+      autoRewriteSourceIds: ids => ids,
+      fetcher: { loadDisk() { reloads++; } },
+      clearPublicProjectionCaches() {}, wakeTranslationWorkerIfNeeded() {},
+      wakePeriodicalWorkerIfNeeded() {}, wakeBackfillWorkerIfNeeded() {},
+      fork() {
+        const child = new EventEmitter();
+        child.stdout = new EventEmitter();
+        child.stderr = new EventEmitter();
+        child.send = ({ job }) => { child.job = job; };
+        children.push(child);
+        return child;
+      },
+    };
+    vm.runInNewContext(`${state}\n${jobs}`, ctx);
+    ctx.startFetchJob({ sourceId: 'one' });
+    const [fetch] = children;
+    fetch.emit('message', { type: 'fetchDone', refresh: { sourceId: 'one', changedEntryCount: 1 } });
+    const ai = children[1];
+    assert.equal(ai.job.kind, 'auto-rewrite');
+    assert.equal(ai.job.sourceIds[0], 'one');
+    for (const child of children) child.emit('message', { type: 'done', result: { kind: child.job.kind } });
+    assert.equal(ctx.startFetchJob({ sourceId: 'two' }).started, false);
+    assert.equal(reloads, 0);
+    const second = first === 'fetch' ? 'ai' : 'fetch';
+    const workers = { fetch, ai };
+    workers[first].emit('exit', 0);
+    assert.equal(reloads, 1);
+    assert.equal(ctx.backgroundJobState()[first].running, false);
+    assert.equal(ctx.backgroundJobState()[second].running, true);
+    workers[second].emit('exit', 0);
+    assert.equal(reloads, 2);
+    assert.equal(ctx.backgroundJobState().running, false);
+  }
+});
 
-  assert.doesNotMatch(fetchDoneHandler, /reloadFetcherAfterWorker\(\)/);
-  assert.doesNotMatch(fetchDoneHandler, /refreshing = false/);
-  assert.equal((finishFetchJob.match(/reloadFetcherAfterWorker\(\)/g) || []).length, 1);
+test('refresh scheduling reads preferences once and keeps the source list order and timestamps', t => {
+  const enabled = fetcher.getSourcesMeta().filter(source => source.enabled);
+  const expected = enabled.filter(source => !fetcher.getSourceById(source.id).manual);
+  const reads = t.mock.method(store, 'getSourcePreferences');
+  assert.deepEqual(fetcher.getRefreshCandidates().map(({ source, fetchedAt }) => [source.id, fetchedAt ?? null]),
+    expected.map(source => [source.id, source.fetchedAt ?? null]));
+  assert.equal(reads.mock.callCount(), 1);
+  assert.deepEqual(fetcher.getEnabledSourceIds({ includeManual: false }), expected.map(source => source.id));
+  assert.deepEqual(fetcher.getEnabledSourceIds(), enabled.map(source => source.id));
+  assert.equal(reads.mock.callCount(), 3);
 });
 
 test('versioned translation jobs poll with progress and reject late entry, asset, job, or request responses', () => {
