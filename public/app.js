@@ -4762,13 +4762,19 @@ function discoveryEntryHtml(item, kind = 'catalog') {
     meta.push(`<a class="discovery-entry-site" href="${escapeHtml(item.siteUrl)}" target="_blank" rel="noopener noreferrer">节目主页</a>`);
   }
   const kindLabel = item.platform === 'podcast' ? '播客' : item.platform === 'wechat' ? '公众号' : item.platform;
+  const name = String(item.name || '');
+  const monogram = Array.from(name.trim())[0] || '·';
+  let tone = 0;
+  for (const ch of name) tone = (tone * 31 + ch.codePointAt(0)) % 6;
   return `<div class="discovery-entry discovery-entry-${kind}${item.online ? ' discovery-entry-online' : ''}">`
+    + `<span class="discovery-avatar" data-tone="${tone}" aria-hidden="true">${escapeHtml(monogram.toUpperCase())}</span>`
+    + `<div class="discovery-entry-body">`
     + `<div class="discovery-entry-main">`
     + `<span class="discovery-entry-name">${escapeHtml(item.name)}</span>`
-    + `<span class="discovery-entry-platform">${escapeHtml(kindLabel)}</span>`
     + badge
     + `</div>`
-    + (meta.length ? `<div class="discovery-entry-meta">${meta.join('')}</div>` : '')
+    + `<div class="discovery-entry-meta"><span class="discovery-entry-platform">${escapeHtml(kindLabel)}</span>${meta.join('')}</div>`
+    + `</div>`
     + action
     + `</div>`;
 }
