@@ -724,6 +724,51 @@ test('Hacker News original fetch and boot cleanup store a chrome-free summary', 
   }
 });
 
+test('Hacker News boot repair preserves fetched descriptions when the page has no usable lead', async t => {
+  const restoreDns = stubPublicDns(['hn-summary.example']);
+  t.after(restoreDns);
+  const meta = 'This book explains how to think about a change without losing sight of the problem.';
+  const lead = 'Reading carefully sometimes means following the links back to the original sources.';
+  const request = t.mock.method(globalThis, 'fetch');
+  for (const banner of ['Log in or sign up', 'Accept all cookies', 'You must be signed in']) {
+    for (const hasLead of [false, true]) {
+      const id = `hn-meta-${banner.length}-${hasLead}`;
+      store.upsertEntries([{
+        id, sourceId: 'hackernews', title: 'Book', link: `https://hn-summary.example/${id}`,
+        content: '<article class="hackernews-brief">HN</article>',
+      }]);
+      request.mock.mockImplementation(async () => new Response(`<html><head>
+        <meta name="description" content="${meta}"></head><body><main>
+        <p>${banner} to see all updates and receive notifications for every post on this website.</p>
+        <p>${hasLead ? lead : 'Tuesday 16:30.'}</p></main></body></html>`,
+      { headers: { 'content-type': 'text/html; charset=utf-8' } }));
+      const fetched = await fetcher.fetchEntryOriginal(store.getEntry(id));
+      assert.equal(fetched.summary, hasLead ? lead : meta);
+      fetcher.cleanupHackerNewsOriginalSummaries();
+      assert.equal(store.getEntry(id).summary, fetched.summary);
+      assert.equal(fetcher.cleanupHackerNewsOriginalSummaries(), 0);
+    }
+  }
+});
+
+test('Hacker News summary repair reaches a Unicode-safe fixed point at the storage limit', () => {
+  const id = 'hn-unicode';
+  store.upsertEntries([{ id, sourceId: 'hackernews', title: 'Unicode' }]);
+  for (const glyph of ['\u{1f33f}', '\u{20bb7}', 'x', ' ']) {
+    for (let size = 316; size <= 322; size++) {
+      const text = 'a'.repeat(size) + glyph + 'abcde';
+      store.updateEntryContent(id, {
+        content: `<article class="hn-original-article"><p>${text}</p></article>`,
+        summary: 'legacy', originalFetched: true,
+      });
+      fetcher.cleanupHackerNewsOriginalSummaries();
+      const { summary } = store.getEntry(id);
+      assert.ok(text.startsWith(summary) && summary.length >= 319 && summary.length <= 320);
+      assert.equal(fetcher.cleanupHackerNewsOriginalSummaries(), 0, `${size} before ${glyph}`);
+    }
+  }
+});
+
 test('Product Hunt API enrichment persists a detailed product brief and raw evidence', async () => {
   const previousToken = process.env.PRODUCTHUNT_API_TOKEN;
   const previousMode = process.env.VERSIONED_TRANSLATION_MODE;
