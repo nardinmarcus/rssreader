@@ -1101,6 +1101,70 @@ test('failed automatic hydration observes the retry cooldown', async () => {
   }
 });
 
+test('refresh keeps the richer body at the 80 and 240 character boundaries without freezing metadata', () => {
+  for (const fetched of [false, true]) {
+    for (const length of [0, 79, 80, 81]) {
+      for (const difference of [239, 240, 241]) {
+        const id = `refresh-${fetched}-${length}-${difference}`;
+        const old = `<p>${'x'.repeat(length + difference)}</p>`;
+        const incoming = `<div>${'y'.repeat(length)}</div><style>ignored</style>`;
+        const entry = { id, sourceId: 'fixture', title: 'first', content: old, summary: 'lead', autoAiExcludedAt: 42 };
+        store.upsertEntries([entry]);
+        if (fetched) store.updateEntryContent(id, { content: old, originalFetched: true });
+        const before = store.getEntry(id);
+        const update = { id, sourceId: 'fixture', title: 'second', content: incoming, author: 'new' };
+        store.upsertEntries([update, update]);
+        const after = store.getEntry(id);
+        const expected = (fetched && length < 80) || difference > 240 ? old : incoming;
+        assert.equal(after.content, expected, id);
+        assert.equal(after.contentHash, crypto.createHash('sha256').update(`second\n${expected}`).digest('hex'), id);
+        assert.equal(after.summary, 'lead');
+        assert.equal(after.author, 'new');
+        assert.equal(after.autoAiExcludedAt, 42);
+        assert.equal(after.originalFetchedAt, before.originalFetchedAt);
+        assert.equal(after.createdAt, before.createdAt);
+      }
+    }
+  }
+});
+
+test('repeated feed IDs compare the final persisted body to the pre-refresh snapshot', async t => {
+  t.after(stubPublicDns(['feeds.example']));
+  const source = { id: 'repeated-guid', name: 'Repeated', feeds: ['https://feeds.example/repeated.xml'] };
+  let titles = ['original'];
+  t.mock.method(globalThis, 'fetch', async () => new Response(`<rss version="2.0"><channel>
+    <title>Repeated</title>${titles.map(title => `<item><title>${title}</title>
+      <link>https://feeds.example/repeated</link><guid>same</guid></item>`).join('')}
+    </channel></rss>`));
+  const first = await fetcher.fetchSource(source);
+  assert.equal(first.changedEntries.length, 1);
+  titles = ['intermediate', 'original'];
+  const replay = await fetcher.fetchSource(source);
+  assert.deepEqual(replay.entries.map(entry => entry.title), ['original', 'original']);
+  assert.deepEqual(replay.changedEntries, []);
+  const id = first.entries[0].id;
+  store.softDeleteEntry(id);
+  const deleted = await fetcher.fetchSource(source);
+  assert.equal(deleted.status, 'ok');
+  assert.deepEqual(deleted.entries, []);
+  assert.deepEqual(deleted.changedEntries, []);
+  assert.equal(store.getEntry(id), null);
+});
+
+test('a failed refresh batch rolls back earlier writes including repeated IDs', () => {
+  const entry = { id: 'refresh-rollback', sourceId: 'fixture', title: 'original' };
+  store.upsertEntries([entry]);
+  const before = store.getEntry(entry.id);
+  assert.throws(() => store.upsertEntries([
+    { ...entry, title: 'first change' },
+    { ...entry, title: 'second change' },
+    { ...entry, id: 'conflict-a', platformIdentity: 'fixture:collision' },
+    { ...entry, id: 'conflict-b', platformIdentity: 'fixture:collision' },
+  ]), /UNIQUE constraint/);
+  assert.deepEqual(store.getEntry(entry.id), before);
+  assert.equal(store.getEntry('conflict-a'), null);
+});
+
 test('RSS refresh cannot erase content that was recovered from the original page', () => {
   const entry = {
     id: 'preserve-recovered-content',
