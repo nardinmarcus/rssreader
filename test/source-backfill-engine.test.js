@@ -88,6 +88,38 @@ function buildGenericRssXml({
 </rss>`;
 }
 
+test('discovery treats exact IDs, source-local identities and legacy links as imported even after deletion', () => {
+  const sourceId = 'discovery-fixture';
+  const entries = [
+    { id: 'legacy', link: 'https://mp.weixin.qq.com/s?__biz=old&mid=42&idx=1' },
+    { id: 'bound', platformIdentity: 'wechat:current:42:1', link: 'https://mp.weixin.qq.com/s?sn=ignored' },
+    { id: 'foreign', sourceId: 'other', platformIdentity: 'wechat:other:42:1' },
+  ];
+  store.upsertEntries(entries.map(entry => ({ sourceId, title: entry.id, ...entry })));
+  const candidates = [
+    { id: 'bound' },
+    { id: 'foreign' },
+    { id: 'renamed', platformIdentity: 'wechat:current:42:1' },
+    { id: 'new-guid', platformIdentity: 'wechat:old:42:1' },
+    { platformIdentity: 'wechat:current:42:1' },
+    { id: 'legacy', platformIdentity: 'unrelated' },
+  ];
+  for (const deleted of [false, true]) {
+    if (deleted) for (const entry of entries) store.softDeleteEntry(entry.id);
+    for (const unknown of [
+      { id: 'new' },
+      { platformIdentity: 'wechat:other:42:1' },
+      { platformIdentity: 'wechat:sn:ignored' },
+    ]) {
+      for (let i = 0; i <= candidates.length; i++) {
+        const known = candidates.slice(0, i);
+        assert.equal(store.sourceBackfill.hasAnyUnimportedCandidate(sourceId, known), false);
+        assert.equal(store.sourceBackfill.hasAnyUnimportedCandidate(sourceId, [...known, unknown]), true);
+      }
+    }
+  }
+});
+
 test('snapshot pinning, <=50 item batching, reused vs inserted counts, generic RSS/enclosure/dates, and auto-AI exclusion', async () => {
   const source = createCustomSourceFixture({ category: 'podcast', feedUrl: 'https://feeds.example/podcast.xml' });
   const xml = buildGenericRssXml({
