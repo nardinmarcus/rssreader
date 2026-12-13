@@ -212,6 +212,12 @@ test('entry lists use a slim database projection while detail keeps bounded cont
     const reactedList = await reactedListResponse.json();
     assert.match(reactedListResponse.headers.get('server-timing') || '', /entries;dur=\d+(?:\.\d+)?;desc="miss-overlay"/);
     assert.equal(reactedList.entries.find(entry => entry.id === 'performance-entry').stats.reactionByMe, 'like');
+    const viewerView = await fetch(`${server.baseUrl}/api/entry/performance-entry/view`, {
+      method: 'POST', headers: { Cookie: sessionCookie },
+    });
+    const { stats } = await viewerView.json();
+    assert.equal(stats.viewCount, 2);
+    assert.equal(stats.reactionByMe, 'like');
 
     const detailResponse = await fetch(`${server.baseUrl}/api/entry/performance-entry`);
     const detail = await detailResponse.json();
@@ -254,6 +260,35 @@ test('browser startup and entry opening keep critical requests off the old slow 
   assert.match(server, /function publicAssetEntries\(\{ assetItemLimit = 3 \} = \{\}\)/);
   assert.match(storeSource, /safeItemLimit = Math\.max\(1, Math\.min\(500,/);
   assert.match(titleTranslationScan, /includeContent: false,[\s\S]*includeAssetSummaries: false,[\s\S]*includeStats: false/);
+});
+
+test('bulk read caps distinct visible entries in request order and preserves other reader state', async () => {
+  const ids = Array.from({ length: 1002 }, (_, i) => `bulk-read-${1002 - i}`);
+  store.upsertEntries(ids.map(id => ({ id, sourceId: 'openai', title: id })));
+  store.softDeleteEntry(ids[0]);
+  const reader = store.createUser({ email: 'bulk@example.com', displayName: 'Bulk', password: 'fixture-reader' });
+  const previous = store.setUserEntryState(reader.id, ids[1], { read: true, starred: true, viewed: true });
+  const server = await startServer();
+  try {
+    const login = await fetch(`${server.baseUrl}/api/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: reader.email, password: 'fixture-reader' }),
+    });
+    assert.equal(login.status, 200);
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const response = await fetch(`${server.baseUrl}/api/me/entry-states/read`, {
+      method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entryIds: [null, '', 'unknown', ` ${ids[1]} `, ...ids, ids[2]] }),
+    });
+    assert.equal(response.status, 200);
+    const { states } = await response.json();
+    assert.deepEqual(new Set(states.read), new Set(ids.slice(1, 1001)));
+    assert.deepEqual(store.getUserEntryState(reader.id, ids[1]), previous);
+    assert.deepEqual(states.starred, [ids[1]]);
+    assert.deepEqual(states.history, [{ entryId: ids[1], viewedAt: previous.viewedAt }]);
+  } finally {
+    await stopServer(server);
+  }
 });
 
 test('refresh and AI workers release their own slots and reload only at exit', () => {

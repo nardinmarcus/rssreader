@@ -3602,7 +3602,7 @@ app.post('/api/contributors/:id/follow', requireLogin, (req, res) => {
 
 app.post('/api/me/entry-state', requireLogin, (req, res) => {
   const { entryId, read, starred, viewed } = req.body || {};
-  const entry = fetcher.getEntryById(entryId, req.user);
+  const entry = store.getEntryReference(entryId);
   if (!entry) return res.status(404).json({ error: 'entry not found' });
   try {
     const entryState = store.setUserEntryState(req.user.id, entry.id, {
@@ -3618,12 +3618,8 @@ app.post('/api/me/entry-state', requireLogin, (req, res) => {
 
 app.post('/api/me/entry-states/read', requireLogin, (req, res) => {
   const requested = Array.isArray(req.body && req.body.entryIds) ? req.body.entryIds : [];
-  const entryIds = requested
-    .map(id => fetcher.getEntryById(id))
-    .filter(Boolean)
-    .map(entry => entry.id);
   try {
-    res.json({ states: store.markEntriesRead(req.user.id, entryIds) });
+    res.json({ states: store.markEntriesRead(req.user.id, requested) });
   } catch (e) {
     sendError(res, e, 'entry states update failed');
   }
@@ -3726,21 +3722,24 @@ app.delete('/api/entry/:id', requireAdmin, (req, res) => {
   }
 });
 
-app.post('/api/entry/:id/view', (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id, req.user);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+function requireEntryReference(req, res, next) {
+  req.entry = store.getEntryReference(req.params.id);
+  if (!req.entry) return res.status(404).json({ error: 'entry not found' });
+  next();
+}
+
+app.post('/api/entry/:id/view', requireEntryReference, (req, res) => {
   try {
-    store.recordEntryView(entry.id);
-    triggerSourceInteractionRefresh(entry.sourceId, 'entry-view');
-    res.json({ stats: store.getEntryStats([entry.id], req.user)[entry.id] });
+    const stats = store.recordEntryView(req.entry.id, req.user);
+    triggerSourceInteractionRefresh(req.entry.sourceId, 'entry-view');
+    res.json({ stats });
   } catch (e) {
     sendError(res, e, 'record entry view failed');
   }
 });
 
-app.post('/api/entry/:id/reaction', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id, req.user);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+app.post('/api/entry/:id/reaction', requireLogin, requireEntryReference, (req, res) => {
+  const { entry } = req;
   try {
     const reaction = String((req.body && req.body.reaction) || '').trim().toLowerCase();
     const stats = store.setEntryReaction(entry.id, req.user.id, reaction);
@@ -3981,15 +3980,12 @@ app.post('/api/entry/:id/assets/:type/helpful', requireLogin, (req, res) => {
   }
 });
 
-app.get('/api/entry/:id/comments', (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
-  res.json({ comments: store.getComments(entry.id, req.user) });
+app.get('/api/entry/:id/comments', requireEntryReference, (req, res) => {
+  res.json({ comments: store.getComments(req.entry.id, req.user) });
 });
 
-app.post('/api/entry/:id/comments', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+app.post('/api/entry/:id/comments', requireLogin, requireEntryReference, (req, res) => {
+  const { entry } = req;
   const body = String((req.body && req.body.body) || '').trim();
   if (!body) return res.status(400).json({ error: 'comment body is required' });
   const comment = store.addComment(entry.id, {
@@ -4000,9 +3996,8 @@ app.post('/api/entry/:id/comments', requireLogin, (req, res) => {
   res.json({ comment, comments: store.getComments(entry.id, req.user) });
 });
 
-app.patch('/api/entry/:id/comments/:commentId', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+app.patch('/api/entry/:id/comments/:commentId', requireLogin, requireEntryReference, (req, res) => {
+  const { entry } = req;
   try {
     const comment = store.updateComment(entry.id, req.params.commentId, {
       body: req.body && req.body.body,
@@ -4014,9 +4009,8 @@ app.patch('/api/entry/:id/comments/:commentId', requireLogin, (req, res) => {
   }
 });
 
-app.post('/api/entry/:id/comments/:commentId/helpful', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+app.post('/api/entry/:id/comments/:commentId/helpful', requireLogin, requireEntryReference, (req, res) => {
+  const { entry } = req;
   try {
     const helpful = req.body && typeof req.body.helpful === 'boolean'
       ? req.body.helpful
@@ -4043,9 +4037,8 @@ app.post('/api/entry/:id/comments/:commentId/helpful', requireLogin, (req, res) 
   }
 });
 
-app.delete('/api/entry/:id/comments/:commentId', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+app.delete('/api/entry/:id/comments/:commentId', requireLogin, requireEntryReference, (req, res) => {
+  const { entry } = req;
   try {
     const deleted = store.deleteComment(entry.id, req.params.commentId, req.user);
     if (!deleted) return res.status(404).json({ error: 'comment not found' });
@@ -4055,15 +4048,12 @@ app.delete('/api/entry/:id/comments/:commentId', requireLogin, (req, res) => {
   }
 });
 
-app.get('/api/entry/:id/annotations', (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
-  res.json({ annotations: store.getAnnotations(entry.id, req.user) });
+app.get('/api/entry/:id/annotations', requireEntryReference, (req, res) => {
+  res.json({ annotations: store.getAnnotations(req.entry.id, req.user) });
 });
 
-app.post('/api/entry/:id/annotations', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+app.post('/api/entry/:id/annotations', requireLogin, requireEntryReference, (req, res) => {
+  const { entry } = req;
   try {
     const quote = String((req.body && req.body.quote) || '').trim();
     if (!quote) return res.status(400).json({ error: 'annotation quote is required' });
@@ -4084,9 +4074,8 @@ app.post('/api/entry/:id/annotations', requireLogin, (req, res) => {
   }
 });
 
-app.post('/api/entry/:id/annotations/:annotationId/replies', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+app.post('/api/entry/:id/annotations/:annotationId/replies', requireLogin, requireEntryReference, (req, res) => {
+  const { entry } = req;
   try {
     const body = String((req.body && req.body.body) || '').trim();
     if (!body) return res.status(400).json({ error: 'reply body is required' });
@@ -4108,9 +4097,8 @@ app.post('/api/entry/:id/annotations/:annotationId/replies', requireLogin, (req,
   }
 });
 
-app.post('/api/entry/:id/annotations/:annotationId/helpful', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+app.post('/api/entry/:id/annotations/:annotationId/helpful', requireLogin, requireEntryReference, (req, res) => {
+  const { entry } = req;
   try {
     const helpful = req.body && typeof req.body.helpful === 'boolean'
       ? req.body.helpful
@@ -4137,9 +4125,8 @@ app.post('/api/entry/:id/annotations/:annotationId/helpful', requireLogin, (req,
   }
 });
 
-app.delete('/api/entry/:id/annotations/:annotationId', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+app.delete('/api/entry/:id/annotations/:annotationId', requireLogin, requireEntryReference, (req, res) => {
+  const { entry } = req;
   try {
     const deleted = store.deleteAnnotation(entry.id, req.params.annotationId, req.user);
     if (!deleted) return res.status(404).json({ error: 'annotation not found' });
@@ -4164,15 +4151,12 @@ app.post('/api/entry/:id/chat', requireLogin, async (req, res) => {
   }
 });
 
-app.get('/api/entry/:id/chat', (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
-  res.json({ messages: store.getChatMessages(entry.id, req.user) });
+app.get('/api/entry/:id/chat', requireEntryReference, (req, res) => {
+  res.json({ messages: store.getChatMessages(req.entry.id, req.user) });
 });
 
-app.post('/api/entry/:id/chat/:messageId/helpful', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+app.post('/api/entry/:id/chat/:messageId/helpful', requireLogin, requireEntryReference, (req, res) => {
+  const { entry } = req;
   try {
     const helpful = req.body && typeof req.body.helpful === 'boolean'
       ? req.body.helpful
@@ -4199,9 +4183,8 @@ app.post('/api/entry/:id/chat/:messageId/helpful', requireLogin, (req, res) => {
   }
 });
 
-app.delete('/api/entry/:id/chat/:messageId', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+app.delete('/api/entry/:id/chat/:messageId', requireLogin, requireEntryReference, (req, res) => {
+  const { entry } = req;
   try {
     const deleted = store.deleteChatMessage(entry.id, req.params.messageId, req.user);
     if (!deleted) return res.status(404).json({ error: 'chat message not found' });
