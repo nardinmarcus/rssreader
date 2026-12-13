@@ -31,7 +31,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=8c015fc9df93" />
+  <link rel="stylesheet" href="/styles.css?v=35dcb89255a6" />
   <!-- social-meta:start -->
   <meta name="description" content="围绕 RSS 文章沉淀中文翻译、Namoo 创作草稿、人工点评和文章对话的公开阅读站。" />
   <link rel="canonical" href="https://rss.namooca.com/" />
@@ -59,7 +59,7 @@
           <span class="submit-icon" data-qm-icon="plus"></span>
         </button>
         <button id="sidebar-expand" class="sidebar-expand-toggle icon-btn" type="button" title="展开侧栏" aria-label="展开侧栏" aria-controls="sidebar" aria-expanded="false">
-          <span data-qm-icon="panel-left-open"></span>
+          <span data-qm-icon="tool-sidebar-open"></span>
         </button>
       </div>
 
@@ -176,37 +176,37 @@
     <!-- ===== Reader ===== -->
     <section id="reader-pane">
       <div id="reader-topbar" class="reader-topbar">
-        <button id="reader-back" class="ghost-btn reader-back" type="button" aria-label="返回文章列表"><span data-qm-icon="arrow-left"></span><span class="reader-back-label">返回</span></button>
+        <button id="reader-back" class="ghost-btn reader-back" type="button" aria-label="返回文章列表"><span data-qm-icon="tool-back"></span><span class="reader-back-label">返回</span></button>
         <button id="left-collapse-toggle" class="icon-btn left-collapse-toggle" type="button" title="收起左侧" aria-label="收起左侧" aria-pressed="false">
-          <span data-qm-icon="panel-left"></span>
+          <span data-qm-icon="tool-panel-left"></span>
         </button>
         <div class="reader-topbar-actions">
           <div class="reader-tabs" role="tablist" aria-label="文章阅读模式">
-            <button id="reader-tab-original" class="reader-tab active" type="button" data-tab="original" role="tab" aria-selected="true" aria-controls="reader-original-panel" tabindex="0" title="原文"><span class="reader-tab-icon" data-qm-icon="file-text"></span><span class="reader-tab-label">原文</span></button>
-            <button id="reader-tab-translation" class="reader-tab" type="button" data-tab="translation" role="tab" aria-selected="false" aria-controls="reader-translation" tabindex="-1" title="中文翻译"><span class="reader-tab-icon" data-qm-icon="languages"></span><span class="reader-tab-label">翻译</span></button>
-            <button id="reader-tab-onepage" class="reader-tab" type="button" data-tab="onepage" role="tab" aria-selected="false" aria-controls="reader-onepage-panel" tabindex="-1" title="速览"><span class="reader-tab-icon" data-qm-icon="book-open-text"></span><span class="reader-tab-label">速览</span></button>
-            <button id="reader-tab-rewrite" class="reader-tab" type="button" data-tab="rewrite" role="tab" aria-selected="false" aria-controls="reader-rewrite-panel" tabindex="-1" title="创作草稿"><span class="reader-tab-icon" data-qm-icon="pencil"></span><span class="reader-tab-label">草稿</span></button>
+            <button id="reader-tab-original" class="reader-tab active" type="button" data-tab="original" role="tab" aria-selected="true" aria-controls="reader-original-panel" tabindex="0" title="原文"><span class="reader-tab-icon" data-qm-icon="tool-original"></span><span class="reader-tab-label">原文</span></button>
+            <button id="reader-tab-translation" class="reader-tab" type="button" data-tab="translation" role="tab" aria-selected="false" aria-controls="reader-translation" tabindex="-1" title="中文翻译"><span class="reader-tab-icon" data-qm-icon="tool-translate"></span><span class="reader-tab-label">翻译</span></button>
+            <button id="reader-tab-onepage" class="reader-tab" type="button" data-tab="onepage" role="tab" aria-selected="false" aria-controls="reader-onepage-panel" tabindex="-1" title="速览"><span class="reader-tab-icon" data-qm-icon="tool-onepage"></span><span class="reader-tab-label">速览</span></button>
+            <button id="reader-tab-rewrite" class="reader-tab" type="button" data-tab="rewrite" role="tab" aria-selected="false" aria-controls="reader-rewrite-panel" tabindex="-1" title="创作草稿"><span class="reader-tab-icon" data-qm-icon="tool-draft"></span><span class="reader-tab-label">草稿</span></button>
           </div>
           <span class="reader-topbar-divider" aria-hidden="true"></span>
           <div class="reader-toolbar">
             <div class="reader-toolbar-main">
-              <button id="reader-unread" class="ghost-btn reader-toolbar-icon reader-unread-toggle" type="button" title="标为未读 (M)" aria-label="标为未读" aria-pressed="false"><span data-qm-icon="circle-dot"></span><span class="button-label">标为未读</span></button>
+              <button id="reader-unread" class="ghost-btn reader-toolbar-icon reader-unread-toggle" type="button" title="标为未读 (M)" aria-label="标为未读" aria-pressed="false"><span data-qm-icon="tool-unread"></span><span class="button-label">标为未读</span></button>
               <button id="reader-star" class="reader-action-pill" type="button" aria-label="收藏这篇文章"></button>
               <button id="reader-like" class="reader-action-pill" type="button" aria-label="点赞这篇文章"></button>
-              <button id="reader-share" class="ghost-btn reader-toolbar-icon" type="button" title="分享这篇文章" aria-label="分享这篇文章"><span data-qm-icon="forward"></span><span class="button-label">分享</span></button>
+              <button id="reader-share" class="ghost-btn reader-toolbar-icon" type="button" title="分享这篇文章" aria-label="分享这篇文章"><span data-qm-icon="tool-share"></span><span class="button-label">分享</span></button>
               <div class="reader-more">
-                <button id="reader-more-toggle" class="ghost-btn reader-toolbar-icon reader-more-toggle" type="button" title="更多操作" aria-label="更多操作" aria-haspopup="true" aria-expanded="false" aria-controls="reader-more-menu"><span data-qm-icon="ellipsis"></span><span class="button-label">更多操作</span></button>
+                <button id="reader-more-toggle" class="ghost-btn reader-toolbar-icon reader-more-toggle" type="button" title="更多操作" aria-label="更多操作" aria-haspopup="true" aria-expanded="false" aria-controls="reader-more-menu"><span data-qm-icon="tool-more"></span><span class="button-label">更多操作</span></button>
                 <div id="reader-more-menu" class="reader-more-menu">
-                  <button id="reader-copy-link" class="ghost-btn reader-toolbar-icon" type="button" title="复制文章内容" aria-label="复制文章内容"><span data-qm-icon="copy"></span><span class="button-label">复制文章内容</span></button>
-                  <a id="reader-open" class="ghost-btn reader-toolbar-icon" href="#" target="_blank" rel="noopener" title="在浏览器中打开原网页" aria-label="在浏览器中打开原网页"><span data-qm-icon="external-link"></span><span class="button-label">打开原网页</span></a>
-                  <button id="reader-prefs-toggle" class="ghost-btn reader-prefs-toggle reader-toolbar-icon" type="button" title="字体设置" aria-label="字体设置" aria-expanded="false"><span data-qm-icon="sliders-horizontal"></span><span class="button-label">字体设置</span></button>
-                  <button id="reader-delete" class="ghost-btn danger reader-delete reader-toolbar-icon hidden" type="button" title="删除页面" aria-label="删除页面"><span data-qm-icon="trash-2"></span><span class="button-label">删除页面</span></button>
+                  <button id="reader-copy-link" class="ghost-btn reader-toolbar-icon" type="button" title="复制文章内容" aria-label="复制文章内容"><span data-qm-icon="tool-copy"></span><span class="button-label">复制文章内容</span></button>
+                  <a id="reader-open" class="ghost-btn reader-toolbar-icon" href="#" target="_blank" rel="noopener" title="在浏览器中打开原网页" aria-label="在浏览器中打开原网页"><span data-qm-icon="tool-open"></span><span class="button-label">打开原网页</span></a>
+                  <button id="reader-prefs-toggle" class="ghost-btn reader-prefs-toggle reader-toolbar-icon" type="button" title="字体设置" aria-label="字体设置" aria-expanded="false"><span data-qm-icon="tool-prefs"></span><span class="button-label">字体设置</span></button>
+                  <button id="reader-delete" class="ghost-btn danger reader-delete reader-toolbar-icon hidden" type="button" title="删除页面" aria-label="删除页面"><span data-qm-icon="tool-delete"></span><span class="button-label">删除页面</span></button>
                 </div>
               </div>
             </div>
           </div>
           <button id="agent-open" class="agent-open context-open-btn hidden" type="button" title="展开 AI 侧栏" aria-label="展开 AI 侧栏">
-            <span class="agent-open-dot" data-qm-icon="panel-right"></span>
+            <span class="agent-open-dot" data-qm-icon="tool-panel-right"></span>
           </button>
           <div id="reader-preferences" class="reader-preferences hidden" aria-label="字体设置">
             <div class="reader-pref-head">
@@ -744,7 +744,7 @@
           <span>划线评论</span>
           <strong id="context-annotation-count">0</strong>
         </button>
-        <button id="context-close" class="icon-btn context-close" title="收起 AI 侧栏" aria-label="收起 AI 侧栏"><span data-qm-icon="panel-right"></span></button>
+        <button id="context-close" class="icon-btn context-close" title="收起 AI 侧栏" aria-label="收起 AI 侧栏"><span data-qm-icon="tool-panel-right"></span></button>
       </div>
       <section id="agent-side-panel" class="context-panel agent-side-panel">
         <header class="agent-head">
@@ -1022,9 +1022,9 @@
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <script src="/purify.min.js"></script>
-  <script src="/lucide-icons.js?v=f106fe8f26dc"></script>
+  <script src="/lucide-icons.js?v=e36d28c00074"></script>
   <script src="/workspace-navigation.js?v=155a40f466a1"></script>
-  <script src="/app.js?v=57ebc8e232c0"></script>
+  <script src="/app.js?v=dd2bdc417a9c"></script>
   <script src="/periodicals.js?v=fc9fb02c7629"></script>
 </body>
 </html>
