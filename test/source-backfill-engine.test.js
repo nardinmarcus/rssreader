@@ -504,6 +504,37 @@ test('stale run tokens are rejected across pause, archive, source-change, and ne
   }), /source must be enabled and not archived/);
 });
 
+test('archive and restore preserve every unfinished checkpoint until explicit resume', async () => {
+  const count = 7;
+  const xml = buildGenericRssXml({ count });
+  for (let offset = 0; offset < count; offset++) {
+    const source = createCustomSourceFixture({ feedUrl: `https://feeds.example/checkpoint-${offset}.xml` });
+    const input = { source, feedUrl: source.feedUrl, xml, rawBuffer: Buffer.from(xml) };
+    const { run } = await backfill.discoverFromFeed(input);
+    if (offset) await backfill.runNext({ batchSize: offset });
+    store.archiveCustomSource(source.id);
+    store.restoreCustomSource(source.id);
+    assert.equal((await backfill.discoverFromFeed(input)).enqueued, false);
+    const paused = backfill.getAdminBackfillStatus(source.id);
+    assert.equal(paused.status, 'paused');
+    assert.equal(paused.run.id, run.id);
+    assert.equal(paused.counts.processedCount, offset);
+    assert.deepEqual(paused.availableActions, ['resume']);
+    assert.equal(await backfill.runNext(), null);
+
+    const resumed = backfill.applyAdminBackfillAction(source.id, { action: 'resume' });
+    assert.equal(resumed.run.id, run.id);
+    assert.equal(resumed.counts.processedCount, offset);
+    const done = await backfill.runNext({ batchSize: count });
+    assert.equal(done.status, 'succeeded');
+    assert.equal(done.insertedCount, count);
+    assert.equal(done.reusedCount, 0);
+    const entries = store.getEntriesBySourceIds([source.id]);
+    assert.deepEqual(entries.map(entry => entry.title).sort(),
+      Array.from({ length: count }, (_, i) => `Episode or Article #${i}`));
+  }
+});
+
 test('POST action validation rejects unknown actions and disallowed fields', () => {
   const source = createCustomSourceFixture({ feedUrl: 'https://feeds.example/validate.xml' });
   const fetcherStub = { getSourceById: id => (id === source.id ? source : null), isEnabled: () => true };
