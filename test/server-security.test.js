@@ -130,14 +130,14 @@ test('the homepage serves the pinned DOMPurify build through a versioned route',
     server = await startServer(dataDir);
     const homepage = await fetch(`${server.baseUrl}/`);
     const html = await homepage.text();
-    const asset = await fetch(`${server.baseUrl}/purify.min.js?v=3.4.11`);
+    const asset = await fetch(`${server.baseUrl}/purify.min.js?v=3.5.1`);
     const source = await asset.text();
 
     assert.deepEqual({
       homepageStatus: homepage.status,
-      scriptTag: html.includes('/purify.min.js?v=3.4.11'),
+      scriptTag: html.includes('/purify.min.js?v=3.5.1'),
       assetStatus: asset.status,
-      license: source.includes('DOMPurify 3.4.11'),
+      license: source.includes('DOMPurify 3.5.1'),
       cacheControl: asset.headers.get('cache-control'),
     }, {
       homepageStatus: 200,
