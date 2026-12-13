@@ -308,100 +308,44 @@ test('public fetch enforces the byte limit for streamed bodies without Content-L
   assert.equal(cancelled, 1);
 });
 
-test('fetchText preserves opt-in 429 when Retry-After stops fitting between deadline checks', async () => {
-  const { fetchText } = fetcher.__test;
-  const run = async preserve429 => {
-    const clock = [1000, 1000, 1000, 1002];
-    let clockIndex = 0;
-    let attempts = 0;
-    let sleeps = 0;
-    let failure = null;
-    await assert.rejects(fetchText('https://example.com/feed', 1000, 1024, {
-      now: () => clock[Math.min(clockIndex++, clock.length - 1)],
-      request: async () => {
-        attempts += 1;
-        return {
-          status: 429,
-          headers: new Headers({ 'retry-after': '0.999' }),
-          buffer: Buffer.alloc(0),
-        };
-      },
-      sleep: async () => { sleeps += 1; },
-      ...(preserve429 ? { preserve429WhenRetryAfterExceedsDeadline: true } : {}),
-    }), error => {
-      failure = error;
-      return error.statusCode === (preserve429 ? 429 : 504);
-    });
-    return { attempts, sleeps, failure };
-  };
-
-  const optIn = await run(true);
-  assert.equal(optIn.attempts, 1);
-  assert.equal(optIn.sleeps, 0);
-  assert.equal(optIn.failure.response.status, 429);
-
-  const unchangedDefault = await run(false);
-  assert.equal(unchangedDefault.attempts, 1);
-  assert.equal(unchangedDefault.sleeps, 0);
-  assert.equal(unchangedDefault.failure.name, 'TimeoutError');
-});
-
-test('fetchText preserves opt-in 429 when deadline expires at the sleep precheck', async () => {
-  const { fetchText } = fetcher.__test;
-  const clock = [1000, 1000, 1000, 2000];
-  let clockIndex = 0;
-  let attempts = 0;
-  let sleeps = 0;
-  await assert.rejects(fetchText('https://example.com/feed', 1000, 1024, {
-    now: () => clock[Math.min(clockIndex++, clock.length - 1)],
-    request: async () => {
-      attempts += 1;
-      return { status: 429, headers: new Headers({ 'retry-after': '0.999' }), buffer: Buffer.alloc(0) };
-    },
-    sleep: async () => { sleeps += 1; },
-    preserve429WhenRetryAfterExceedsDeadline: true,
-  }), error => error.statusCode === 429 && error.response.status === 429);
-  assert.equal(attempts, 1);
-  assert.equal(sleeps, 0);
-});
-
-test('fetchText preserves opt-in 429 when deadline expires at withDeadline precheck', async () => {
-  const { fetchText } = fetcher.__test;
-  const clock = [1000, 1000, 1000, 1000, 2000];
-  let clockIndex = 0;
-  let attempts = 0;
-  let sleeps = 0;
-  await assert.rejects(fetchText('https://example.com/feed', 1000, 1024, {
-    now: () => clock[Math.min(clockIndex++, clock.length - 1)],
-    request: async () => {
-      attempts += 1;
-      return { status: 429, headers: new Headers({ 'retry-after': '0.999' }), buffer: Buffer.alloc(0) };
-    },
-    sleep: async () => { sleeps += 1; },
-    preserve429WhenRetryAfterExceedsDeadline: true,
-  }), error => error.statusCode === 429 && error.response.status === 429);
-  assert.equal(attempts, 1);
-  assert.equal(sleeps, 0);
-});
-
-test('fetchText does not start a late lazy sleep or a second request', async () => {
-  const { fetchText } = fetcher.__test;
-  const clock = [1000, 1000, 1000, 1000, 1000, 1002];
-  let clockIndex = 0;
-  let attempts = 0;
-  let sleeps = 0;
-  await assert.rejects(fetchText('https://example.com/feed', 1000, 1024, {
-    now: () => clock[Math.min(clockIndex++, clock.length - 1)],
-    request: async () => {
-      attempts += 1;
-      return { status: 429, headers: new Headers({ 'retry-after': '0.999' }), buffer: Buffer.alloc(0) };
-    },
-    sleep: async () => { sleeps += 1; },
-    preserve429WhenRetryAfterExceedsDeadline: true,
-  }), error => error.statusCode === 429 && error.response.status === 429);
-  assert.equal(attempts, 1);
-  assert.equal(sleeps, 0);
-});
+for (const [index, phase] of ['response', 'sleep precheck', 'timer setup', 'lazy sleep'].entries()) {
+  test(`fetchText starts Retry-After only if it still fits at ${phase}`, async () => {
+    for (const preserve of [false, true]) {
+      for (const delay of [500, 999, 1000, 1001]) {
+        for (const elapsed of [0, 1, 2, 499, 500, 1000]) {
+          let now = 1000;
+          let attempts = 0;
+          let checks = 0;
+          const sleeps = [];
+          const supplier = { status: 429, headers: new Headers({ 'retry-after': String(delay / 1000) }) };
+          const result = fetcher.__test.fetchText('https://example.com/feed', 1000, 1024, {
+            now() {
+              if (attempts === 1 && checks++ === index) now += elapsed;
+              return now;
+            },
+            request: async () => ++attempts === 1 ? supplier : {
+              status: 200, headers: new Headers(), buffer: Buffer.from('ok'),
+            },
+            sleep: async ms => { sleeps.push(ms); now += ms; },
+            preserve429WhenRetryAfterExceedsDeadline: preserve,
+          });
+          const label = JSON.stringify({ phase, preserve, delay, elapsed });
+          if (elapsed + delay < 1000) {
+            assert.equal(await result, 'ok', label);
+            assert.deepEqual(sleeps, [delay], label);
+            assert.equal(attempts, 2, label);
+          } else {
+            await assert.rejects(result, error => preserve
+              ? error.statusCode === 429 && error.response === supplier
+              : error.statusCode === 504 && error.name === 'TimeoutError', label);
+            assert.deepEqual(sleeps, [], label);
+            assert.equal(attempts, 1, label);
+          }
+        }
+      }
+    }
+  });
+}
 
 test('fetchText does not classify a genuine request timeout as a supplier 429', async () => {
   const { fetchText } = fetcher.__test;
