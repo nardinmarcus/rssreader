@@ -167,6 +167,8 @@ const ICON_FALLBACK_GLYPHS = {
   'panel-left': '◧',
   'panel-right': '◨',
   'panel-left-close': '‹',
+  'tool-sidebar-close': '‹',
+  'tool-sidebar-open': '›',
   'panel-left-open': '›',
   'panel-right-close': '›',
   'panel-right-open': '‹',
@@ -2929,7 +2931,7 @@ function renderReaderStatsUi() {
     starBtn.setAttribute('aria-pressed', starred ? 'true' : 'false');
     starBtn.title = starred ? '取消收藏' : '收藏这篇文章';
     starBtn.setAttribute('aria-label', `${starred ? '取消收藏' : '收藏这篇文章'}，当前 ${favoriteText || '0'} 个收藏`);
-    starBtn.innerHTML = readerActionPillHtml('star', favoriteText || '0', starred ? '已收藏' : '收藏');
+    starBtn.innerHTML = readerActionPillHtml(starred ? 'tool-star-fill' : 'tool-star', favoriteText || '0', starred ? '已收藏' : '收藏');
   }
   const unreadBtn = $('#reader-unread');
   if (unreadBtn) {
@@ -2944,7 +2946,7 @@ function renderReaderStatsUi() {
     likeBtn.classList.toggle('active', stats.reactionByMe === 'like');
     likeBtn.setAttribute('aria-pressed', stats.reactionByMe === 'like' ? 'true' : 'false');
     likeBtn.setAttribute('aria-label', `${stats.reactionByMe === 'like' ? '取消点赞' : '点赞这篇文章'}，当前 ${formatCompactCount(stats.likeCount) || '0'} 个赞`);
-    likeBtn.innerHTML = readerActionPillHtml('thumbs-up', formatCompactCount(stats.likeCount) || '0', '赞');
+    likeBtn.innerHTML = readerActionPillHtml(stats.reactionByMe === 'like' ? 'tool-like-fill' : 'tool-like', formatCompactCount(stats.likeCount) || '0', '赞');
     likeBtn.title = state.me ? '认可这篇文章' : '登录后可以点赞';
   }
   const viewCount = $('#reader-view-count');
@@ -4772,13 +4774,19 @@ function discoveryEntryHtml(item, kind = 'catalog') {
     meta.push(`<a class="discovery-entry-site" href="${escapeHtml(item.siteUrl)}" target="_blank" rel="noopener noreferrer">节目主页</a>`);
   }
   const kindLabel = item.platform === 'podcast' ? '播客' : item.platform === 'wechat' ? '公众号' : item.platform;
+  const name = String(item.name || '');
+  const monogram = Array.from(name.trim())[0] || '·';
+  let tone = 0;
+  for (const ch of name) tone = (tone * 31 + ch.codePointAt(0)) % 6;
   return `<div class="discovery-entry discovery-entry-${kind}${item.online ? ' discovery-entry-online' : ''}">`
+    + `<span class="discovery-avatar" data-tone="${tone}" aria-hidden="true">${escapeHtml(monogram.toUpperCase())}</span>`
+    + `<div class="discovery-entry-body">`
     + `<div class="discovery-entry-main">`
     + `<span class="discovery-entry-name">${escapeHtml(item.name)}</span>`
-    + `<span class="discovery-entry-platform">${escapeHtml(kindLabel)}</span>`
     + badge
     + `</div>`
-    + (meta.length ? `<div class="discovery-entry-meta">${meta.join('')}</div>` : '')
+    + `<div class="discovery-entry-meta"><span class="discovery-entry-platform">${escapeHtml(kindLabel)}</span>${meta.join('')}</div>`
+    + `</div>`
     + action
     + `</div>`;
 }
@@ -12866,13 +12874,13 @@ function setAgentCollapsed(collapsed, { persist: shouldPersist = true, auto = fa
   const opener = $('#agent-open');
   if (opener) {
     opener.classList.toggle('hidden', !next || !hasEntry);
-    setElementIcon(opener, 'panel-right');
+    setElementIcon(opener, 'tool-panel-right');
     opener.title = '展开 AI 侧栏';
     opener.setAttribute('aria-label', '展开 AI 侧栏');
   }
   const closer = $('#context-close');
   if (closer) {
-    setElementIcon(closer, 'panel-right');
+    setElementIcon(closer, 'tool-panel-right');
     closer.title = '收起 AI 侧栏';
     closer.setAttribute('aria-label', '收起 AI 侧栏');
   }
@@ -12892,7 +12900,7 @@ function renderLeftCollapseToggle() {
   const toggle = $('#left-collapse-toggle');
   if (!toggle) return;
   const effectivelyCollapsed = Boolean(state.leftCollapsed || (state.readerImmersive && state.activeEntry));
-  setElementIcon(toggle, 'panel-left');
+  setElementIcon(toggle, 'tool-panel-left');
   toggle.title = effectivelyCollapsed ? '展开左侧' : '收起左侧';
   toggle.setAttribute('aria-label', toggle.title);
   toggle.setAttribute('aria-pressed', effectivelyCollapsed ? 'true' : 'false');
@@ -13195,7 +13203,7 @@ function setSidebarExpanded(expanded, { restoreFocus = false } = {}) {
   if (scrim) scrim.hidden = !open;
   const toggle = $('#sidebar-expand');
   if (toggle) {
-    setElementIcon(toggle, open ? 'panel-left-close' : 'panel-left-open');
+    setElementIcon(toggle, open ? 'tool-sidebar-close' : 'tool-sidebar-open');
     toggle.title = open ? '收起侧栏' : '展开侧栏';
     toggle.setAttribute('aria-label', toggle.title);
     toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -13391,7 +13399,7 @@ async function deleteCurrentEntry() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      setButtonIconLabel(btn, 'trash-2', '删除页面');
+      setButtonIconLabel(btn, 'tool-delete', '删除页面');
     }
     renderAdminEntryControls();
   }

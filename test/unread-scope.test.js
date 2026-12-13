@@ -155,7 +155,7 @@ test('sidebar unread counts subtract the read set and stay blank until the scope
 test('reader top bar toggles read state with a button and the m shortcut', () => {
   const app = fs.readFileSync(path.join(projectDir, 'public', 'app.js'), 'utf8');
   const html = fs.readFileSync(path.join(projectDir, 'public', 'index.html'), 'utf8');
-  assert.match(html, /<button id="reader-unread" class="[^"]*reader-toolbar-icon[^"]*" type="button" title="标为未读 \(M\)" aria-label="标为未读" aria-pressed="false"><span data-qm-icon="circle-dot"><\/span>/);
+  assert.match(html, /<button id="reader-unread" class="[^"]*reader-toolbar-icon[^"]*" type="button" title="标为未读 \(M\)" aria-label="标为未读" aria-pressed="false"><span data-qm-icon="tool-unread"><\/span>/);
   assert.ok(html.indexOf('id="reader-unread"') < html.indexOf('id="reader-star"'), 'unread toggle sits left of star');
 
   const handler = app.slice(app.indexOf("$('#reader-unread').onclick"), app.indexOf("$('#reader-star').onclick"));

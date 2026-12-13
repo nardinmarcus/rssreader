@@ -29,7 +29,7 @@ test('the reader leads with a labelled return control ahead of the source strip'
   assert.ok(html.indexOf('id="reader-back"') < html.indexOf('id="reader-source"'));
   assert.match(button[0], /type="button"/);
   assert.match(button[0], /aria-label="返回文章列表"/);
-  assert.match(button[0], /data-qm-icon="arrow-left"/);
+  assert.match(button[0], /data-qm-icon="tool-back"/);
   assert.match(button[0], />返回<\/span>/);
   assert.match(app, /\$\('#reader-back'\)\.onclick = backToEntryList;/);
 });
