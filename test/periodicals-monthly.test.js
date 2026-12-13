@@ -2261,6 +2261,36 @@ test('Monthly keeps the earliest Frozen Daily snapshot when one Entry is frozen 
   }
 });
 
+test('Monthly sync expires new missing inputs at the deadline but preserves scheduled polls', async () => {
+  const deadline = shanghaiDayStart('2026-05-01') + 3 * DAY_MS;
+  const poll = 5 * 60 * 1000;
+  for (const offset of [-poll, -poll + 1, -1, 0, 1]) {
+    const db = fixtureDatabase();
+    try {
+      const periodicals = createPeriodicalsModule({ db, mode: 'shadow', logger: () => {} });
+      seedFrozenDaily(db, { periodKey: '2026-04-01', volumeNo: 1 });
+      const sync = now => periodicals.syncMonthlyRollup({ now }).issues
+        .find(item => item.periodKey === '2026-04');
+      const first = sync(deadline + offset);
+      const due = deadline + offset + (offset < 0 ? poll : 0);
+      let expired = first.job;
+      if (offset < 0) {
+        assert.equal(first.job.nextRetryAt, due);
+        if (due > deadline) assert.equal(sync(deadline).action, 'noop');
+        assert.equal(await periodicals.runNextBuild({ now: due - 1 }), null);
+        expired = await periodicals.runNextBuild({ now: due });
+      }
+      assert.equal(expired.id, first.job.id);
+      assert.equal(expired.status, 'failed');
+      assert.equal(expired.errorCode, 'ERR_PERIODICAL_MONTHLY_INPUTS_EXPIRED');
+      assert.equal(expired.nextRetryAt, null);
+      assert.equal(sync(due + 1).job.completedAt, due);
+    } finally {
+      db.close();
+    }
+  }
+});
+
 test('Monthly input waits fail as expired after the deadline, stay failed on resync, and rebuild when the input changes', async () => {
   const db = fixtureDatabase();
   try {

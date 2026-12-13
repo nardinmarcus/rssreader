@@ -1371,6 +1371,10 @@ test('Weekly input waits retry every 5 minutes until the deadline, then fail as 
     assert.match(logs.at(-1), / state=retry_wait durationMs=\d+ inputs=periodical:daily:2026-08-05:missing$/);
 
     const expiredAt = retried.nextRetryAt;
+    const atDeadline = periodicals.syncWeeklyRollup({ now: WEEKLY_INPUT_DEADLINE_AT });
+    assert.equal(atDeadline.action, 'noop');
+    assert.equal(atDeadline.job.nextRetryAt, expiredAt);
+    assert.equal(await periodicals.runNextBuild({ now: expiredAt - 1 }), null);
     const expired = await periodicals.runNextBuild({ now: expiredAt });
     assert.equal(expired.id, scheduled.job.id);
     assert.equal(expired.status, 'failed');
