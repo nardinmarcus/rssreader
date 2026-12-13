@@ -2,7 +2,7 @@
  * Precaches the minimal reading shell only. APIs and non-shell assets stay network-only.
  * Bump SHELL_CACHE (and versioned asset URLs below) whenever shell files change.
  */
-const SHELL_CACHE = 'namoo-shell-v1-c6c49d6fc436-fc9fb02c7629-155a40f466a1-09fa86cdff96-f106fe8f26dc';
+const SHELL_CACHE = 'namoo-shell-v1-bd4b7544bab1-fc9fb02c7629-155a40f466a1-09fa86cdff96-f106fe8f26dc';
 const SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',
@@ -13,7 +13,7 @@ const SHELL_ASSETS = [
   '/styles.css?v=09fa86cdff96',
   '/lucide-icons.js?v=f106fe8f26dc',
   '/workspace-navigation.js?v=155a40f466a1',
-  '/app.js?v=c6c49d6fc436',
+  '/app.js?v=bd4b7544bab1',
   '/periodicals.js?v=fc9fb02c7629',
 ];
 

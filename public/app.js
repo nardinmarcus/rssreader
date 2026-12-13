@@ -863,6 +863,7 @@ const state = {
   listSort: 'latest',     // latest | hot
   unreadOnly: false,
   unreadScope: null,      // { all|article|news|podcast: entry ids on each tab's first page }
+  pendingUnreadScope: null,
   filterSource: null,
   filterCategory: null,
   assetFilter: null,
@@ -2660,24 +2661,33 @@ async function loadEntries() {
   resetSourceHistoryState('');
   if (categoryCacheKey) {
     categoryEntryCache.set(categoryCacheKey, entries);
-    if (state.unreadScope) state.unreadScope[categoryCacheKey] = entries.map(entry => entry.id);
+    const ids = entries.map(entry => entry.id);
+    if (state.unreadScope) state.unreadScope[categoryCacheKey] = ids;
+    if (state.pendingUnreadScope) state.pendingUnreadScope[categoryCacheKey] = ids;
   }
   state.entries = entries;
   state.entriesLoadState = 'ready';
   return true;
 }
 
-async function loadUnreadScope() {
+async function loadUnreadScope(owner) {
+  // Each request owns its overrides. A first page accepted while it is in
+  // flight is authoritative for that tab, regardless of response order.
+  const pages = {};
+  state.pendingUnreadScope = pages;
   try {
     const data = await api('/api/entries/unread-scope');
+    if (state.pendingUnreadScope !== pages || (owner && !owner.isCurrent())) return;
     const categories = data && data.categories && typeof data.categories === 'object' ? data.categories : {};
     state.unreadScope = Object.fromEntries(['all', 'article', 'news', 'podcast'].map(category => [
       category,
-      Array.isArray(categories[category]) ? categories[category].map(String) : [],
+      pages[category] || (Array.isArray(categories[category]) ? categories[category].map(String) : []),
     ]));
     renderSidebar();
   } catch {
     // Counts are decorative; the sidebar keeps working without them.
+  } finally {
+    if (state.pendingUnreadScope === pages) state.pendingUnreadScope = null;
   }
 }
 
@@ -11579,7 +11589,7 @@ function reload({ keepReader = false, clearUrl = true, syncUrl = false } = {}) {
 
 async function reloadContent({ keepReader = false, clearUrl = true, syncUrl = false, navigation: owner } = {}) {
   if (syncUrl) syncListUrl();
-  const requests = [loadEntries(), loadUnreadScope()];
+  const requests = [loadEntries(), loadUnreadScope(owner)];
   if (!state.contributors.length || state.view === 'contributors') requests.push(loadContributors());
   const results = await Promise.all(requests);
   if (!owner.isCurrent() || results[0] === false) return false;
