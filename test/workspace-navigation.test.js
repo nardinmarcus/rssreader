@@ -159,6 +159,60 @@ for (const name of ['loadOnepage', 'loadAnnotations', 'loadAgentMessages']) {
   }
 }
 
+test('private notes belong to the current login even when the reader stays on the same article', async () => {
+  const failures = [];
+  for (const action of ['loadAnnotations', 'submitAnnotationDraft', 'deleteAnnotation', 'loadMyComments']) {
+    for (const change of ['logout', 'switch', 'relogin', 'profile']) {
+      const f = productionFixture();
+      const c = appFunctions(f.context, ['setCurrentUser', action]);
+      const { state } = c;
+      f.navigation.go(action === 'loadMyComments' ? 'dashboard' : 'reading');
+      c.getWorkspaceNavigation = () => f.navigation;
+      c.renderAnnotations = c.hideAnnotationPopover = () => {};
+      c.requireAuth = () => true;
+      c.showConfirmDialog = () => true;
+      c.$('#annotation-popover-input').value = 'note';
+      c.window.getSelection = () => null;
+      state.activeEntry = { id: 'entry' };
+      state.annotationDraft = { quote: 'text' };
+      const args = {
+        loadAnnotations: [state.activeEntry], submitAnnotationDraft: [], deleteAnnotation: ['note'],
+        loadMyComments: [{ navigation: f.navigation.current() }],
+      };
+      const pending = c[action](...args[action]);
+      await Promise.resolve();
+      assert.ok(f.requests.some(req => req.url.includes('/annotations')), action);
+      state.annotations = state.myAnnotations = [{ id: 'previous' }];
+      if (change === 'logout' || change === 'relogin') c.setCurrentUser(null);
+      if (change !== 'logout') c.setCurrentUser({ id: change === 'switch' ? 'other' : 'me' });
+      for (const items of [state.annotations, state.myAnnotations]) {
+        assert.equal(items.length, change === 'profile' ? 1 : 0, change);
+      }
+      const field = action === 'loadMyComments' ? 'myAnnotations' : 'annotations';
+      state[field] = [{ id: 'current' }];
+      for (const request of f.requests) request.resolve({ annotations: [{ id: 'response' }] });
+      await pending;
+      if (state[field][0]?.id !== (change === 'profile' ? 'response' : 'current')) failures.push(`${action}:${change}`);
+    }
+  }
+  assert.deepEqual(failures, []);
+});
+
+test('changing accounts cancels a pending private highlight deletion before sending it', async () => {
+  const f = productionFixture();
+  const c = appFunctions(f.context, ['setCurrentUser', 'deleteAnnotation']);
+  c.renderAnnotations = c.hideAnnotationPopover = () => {};
+  c.state.activeEntry = { id: 'entry' };
+  const confirmation = deferred();
+  c.showConfirmDialog = () => confirmation.promise;
+  c.api = async () => { f.requests.push('delete'); return {}; };
+  const pending = c.deleteAnnotation('note');
+  c.setCurrentUser({ id: 'other' });
+  confirmation.resolve(true);
+  await pending;
+  assert.deepEqual(f.requests, []);
+});
+
 test('queued real administrator search cannot replace contributor URL after leaving', () => {
   const f = productionFixture();
   const mutations = [];

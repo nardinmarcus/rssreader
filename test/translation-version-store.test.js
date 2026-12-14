@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('fs');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
@@ -717,6 +718,55 @@ test('system publication cannot carry a user identity or overwrite that user con
   );
   assert.equal(store.getTranslationVersion('masquerading-system-version'), null);
   assert.equal(store.getAiAssetContribution(published.assetId, 'translation').author, user.displayName);
+});
+
+test('restarting backfills only missing legacy contributions and leaves version heads intact', () => {
+  const user = createTestUser('restart-contributions');
+  const entryId = 'restart-legacy';
+  const document = seedCurrentDocument(entryId);
+  const version = versionInput(entryId, document, {
+    ownerType: 'user', userId: user.id, author: user.displayName,
+  });
+  const published = store.publishTranslationVersion(version, { promotion: 'legacy' });
+  seedEntry('missing-legacy');
+  seedEntry('empty-legacy');
+  const db = new DatabaseSync(path.join(dataDir, 'qmreader.sqlite'));
+  try {
+    db.prepare(`
+      INSERT INTO entry_translations(entry_id, user_id, content_json, created_at, updated_at)
+      VALUES ('missing-legacy', ?, '[{"target":"legacy"}]', 10, 20), ('empty-legacy', ?, '[]', 1, 1)
+    `).run(user.id, user.id);
+    db.prepare(`
+      INSERT INTO entry_rewrites(entry_id, user_id, title, body, created_by, created_at, updated_at)
+      VALUES (?, ?, 'Title', 'legacy draft', '  Old   author ', 30, 40), ('empty-legacy', ?, '', '', '', 1, 1)
+    `).run(entryId, user.id, user.id);
+  } finally {
+    db.close();
+  }
+  const restart = () => Number(execFileSync(process.execPath, ['-e', `
+    const crypto = require('node:crypto');
+    const uuid = crypto.randomUUID;
+    let generated = 0;
+    crypto.randomUUID = () => { generated++; return uuid(); };
+    require(${JSON.stringify(require.resolve('../lib/store'))});
+    console.log(generated);
+  `], { env: { ...process.env, NAMOO_READER_DATA_DIR: dataDir }, encoding: 'utf8' }));
+  assert.equal(restart(), 1);
+  const translations = store.getUserTranslations(user.id);
+  assert.equal(translations.length, 2);
+  assert.equal(translations[1].contentSnippet, 'legacy');
+  assert.deepEqual([translations[1].createdAt, translations[1].updatedAt], [10, 20]);
+  assert.equal(restart(), 0);
+  assert.deepEqual(store.getUserTranslations(user.id), translations);
+  const reopened = new DatabaseSync(path.join(dataDir, 'qmreader.sqlite'), { readOnly: true });
+  try {
+    assert.equal(reopened.prepare('SELECT body FROM entry_rewrites WHERE entry_id = ?').get(entryId).body, 'legacy draft');
+    assert.equal(reopened.prepare(`SELECT COUNT(*) AS n FROM entry_ai_asset_contributions
+      WHERE user_id = ? AND asset_type = 'rewrite'`).get(user.id).n, 0);
+  } finally {
+    reopened.close();
+  }
+  assert.equal(store.resolveTranslationVersionAsset(entryId, published.assetId).version.id, version.id);
 });
 
 test('an off-mode legacy save atomically invalidates stale version pointers without deleting history', () => {

@@ -88,6 +88,38 @@ function buildGenericRssXml({
 </rss>`;
 }
 
+test('discovery treats exact IDs, source-local identities and legacy links as imported even after deletion', () => {
+  const sourceId = 'discovery-fixture';
+  const entries = [
+    { id: 'legacy', link: 'https://mp.weixin.qq.com/s?__biz=old&mid=42&idx=1' },
+    { id: 'bound', platformIdentity: 'wechat:current:42:1', link: 'https://mp.weixin.qq.com/s?sn=ignored' },
+    { id: 'foreign', sourceId: 'other', platformIdentity: 'wechat:other:42:1' },
+  ];
+  store.upsertEntries(entries.map(entry => ({ sourceId, title: entry.id, ...entry })));
+  const candidates = [
+    { id: 'bound' },
+    { id: 'foreign' },
+    { id: 'renamed', platformIdentity: 'wechat:current:42:1' },
+    { id: 'new-guid', platformIdentity: 'wechat:old:42:1' },
+    { platformIdentity: 'wechat:current:42:1' },
+    { id: 'legacy', platformIdentity: 'unrelated' },
+  ];
+  for (const deleted of [false, true]) {
+    if (deleted) for (const entry of entries) store.softDeleteEntry(entry.id);
+    for (const unknown of [
+      { id: 'new' },
+      { platformIdentity: 'wechat:other:42:1' },
+      { platformIdentity: 'wechat:sn:ignored' },
+    ]) {
+      for (let i = 0; i <= candidates.length; i++) {
+        const known = candidates.slice(0, i);
+        assert.equal(store.sourceBackfill.hasAnyUnimportedCandidate(sourceId, known), false);
+        assert.equal(store.sourceBackfill.hasAnyUnimportedCandidate(sourceId, [...known, unknown]), true);
+      }
+    }
+  }
+});
+
 test('snapshot pinning, <=50 item batching, reused vs inserted counts, generic RSS/enclosure/dates, and auto-AI exclusion', async () => {
   const source = createCustomSourceFixture({ category: 'podcast', feedUrl: 'https://feeds.example/podcast.xml' });
   const xml = buildGenericRssXml({
@@ -502,6 +534,37 @@ test('stale run tokens are rejected across pause, archive, source-change, and ne
   assert.throws(() => backfill.applyAdminBackfillAction(source.id, { action: 'resume' }, {
     fetcherImpl: { getSourceById: () => null, isEnabled: () => false },
   }), /source must be enabled and not archived/);
+});
+
+test('archive and restore preserve every unfinished checkpoint until explicit resume', async () => {
+  const count = 7;
+  const xml = buildGenericRssXml({ count });
+  for (let offset = 0; offset < count; offset++) {
+    const source = createCustomSourceFixture({ feedUrl: `https://feeds.example/checkpoint-${offset}.xml` });
+    const input = { source, feedUrl: source.feedUrl, xml, rawBuffer: Buffer.from(xml) };
+    const { run } = await backfill.discoverFromFeed(input);
+    if (offset) await backfill.runNext({ batchSize: offset });
+    store.archiveCustomSource(source.id);
+    store.restoreCustomSource(source.id);
+    assert.equal((await backfill.discoverFromFeed(input)).enqueued, false);
+    const paused = backfill.getAdminBackfillStatus(source.id);
+    assert.equal(paused.status, 'paused');
+    assert.equal(paused.run.id, run.id);
+    assert.equal(paused.counts.processedCount, offset);
+    assert.deepEqual(paused.availableActions, ['resume']);
+    assert.equal(await backfill.runNext(), null);
+
+    const resumed = backfill.applyAdminBackfillAction(source.id, { action: 'resume' });
+    assert.equal(resumed.run.id, run.id);
+    assert.equal(resumed.counts.processedCount, offset);
+    const done = await backfill.runNext({ batchSize: count });
+    assert.equal(done.status, 'succeeded');
+    assert.equal(done.insertedCount, count);
+    assert.equal(done.reusedCount, 0);
+    const entries = store.getEntriesBySourceIds([source.id]);
+    assert.deepEqual(entries.map(entry => entry.title).sort(),
+      Array.from({ length: count }, (_, i) => `Episode or Article #${i}`));
+  }
 });
 
 test('POST action validation rejects unknown actions and disallowed fields', () => {

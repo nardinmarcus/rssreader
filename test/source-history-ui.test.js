@@ -42,6 +42,7 @@ function createListFixture() {
     openReading: () => true,
     openDashboard: () => true,
     openContributor: () => true,
+    openPeriodicals: () => true,
   });
   const context = {
     URLSearchParams,
@@ -52,6 +53,8 @@ function createListFixture() {
     entryListRequestSequence: 0,
     state: {
       entries: [],
+      contributors: [],
+      read: new Set(),
       entryLimit: 100,
       view: 'all',
       filterSource: null,
@@ -92,11 +95,83 @@ function createListFixture() {
     'entryPublishedListLabel',
     'entryListParams',
     'loadEntries',
+    'loadUnreadScope',
+    'unreadScopeCount',
+    'reloadContent',
     'loadMoreEntries',
     'loadReaderRoute',
   ]);
   return { context, navigation, requests, effects };
 }
+
+function permutations(items) {
+  if (!items.length) return [[]];
+  return items.flatMap(item => permutations(items.filter(other => other !== item))
+    .map(rest => [item, ...rest]));
+}
+
+test('only the latest reload owns every sidebar count in all 24 response orders', async () => {
+  for (const revisit of [false, true]) {
+    for (const order of permutations([0, 1, 2, 3])) {
+      const { context, navigation, requests } = createListFixture();
+      const reload = () => context.reloadContent({ keepReader: true, navigation: navigation.current() });
+      context.state.read.add('new');
+      const first = reload();
+      if (revisit) {
+        navigation.go('periodicals');
+        navigation.go('reading');
+      }
+      const last = reload();
+      assert.equal(requests.length, 4);
+      for (const index of order) {
+        const { url, resolve } = requests[index];
+        const id = index < 2 ? 'old' : 'new';
+        resolve(url.endsWith('unread-scope')
+          ? { categories: { all: [id], article: [id], news: [id], podcast: [id] } }
+          : { entries: [{ id }] });
+        await Promise.resolve();
+      }
+      await Promise.all([first, last]);
+      assert.equal(context.state.entries[0].id, 'new');
+      for (const tab of ['all', 'article', 'news', 'podcast']) {
+        assert.equal(context.unreadScopeCount(tab), 0, `${tab}: ${order}, revisit=${revisit}`);
+      }
+    }
+  }
+});
+
+test('the accepted first page wins over a differing sidebar snapshot in either order', async () => {
+  for (const order of [[0, 1], [1, 0]]) {
+    const { context, navigation, requests } = createListFixture();
+    context.state.filterCategory = 'news';
+    const done = context.reloadContent({ keepReader: true, navigation: navigation.current() });
+    const responses = [{ entries: [{ id: 'shown' }] }, { categories: { news: ['stale'], article: ['other'] } }];
+    for (const index of order) {
+      requests[index].resolve(responses[index]);
+      await Promise.resolve();
+    }
+    await done;
+    assert.deepEqual([...context.state.unreadScope.news], ['shown']);
+    assert.deepEqual([...context.state.unreadScope.article], ['other']);
+  }
+});
+
+test('leaving a visit discards its reload but not the initial cross-view sidebar request', async () => {
+  const { context, navigation, requests, effects } = createListFixture();
+  const abandoned = context.reloadContent({ keepReader: true, navigation: navigation.current() });
+  navigation.go('periodicals');
+  requests[0].resolve({ entries: [{ id: 'old' }] });
+  requests[1].resolve({ categories: { all: ['old'] } });
+  await abandoned;
+  assert.equal(context.unreadScopeCount('all'), null);
+  assert.deepEqual(effects, []);
+
+  const initial = context.loadUnreadScope();
+  navigation.go('reading');
+  requests[2].resolve({ categories: { all: ['new'] } });
+  await initial;
+  assert.equal(context.unreadScopeCount('all'), 1);
+});
 
 test('entryPublishedListLabel explicitly surfaces unknown dates', () => {
   const { context } = createListFixture();

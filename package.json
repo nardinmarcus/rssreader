@@ -22,6 +22,9 @@
     "dev": "node server.js",
     "test": "node --require ./test/helpers/provider-dns-preload.js --test test/*.test.js",
     "icons:generate": "node scripts/generate-lucide-icons.js",
+    "posticons:generate": "npm run shell:sync",
+    "shell:sync": "node scripts/sync-shell-versions.js",
+    "shell:check": "node scripts/sync-shell-versions.js --check",
     "refresh:worker": "node scripts/refresh-worker.js --kind=refresh",
     "verify:periodicals-shadow": "node scripts/verify-periodicals-shadow.js",
     "smoke:xyzfm": "node scripts/podcast-xyzfm-smoke.js"

@@ -2,10 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const crypto = require('crypto');
-const net = require('net');
+const { EventEmitter } = require('node:events');
+const { DatabaseSync } = require('node:sqlite');
 const path = require('path');
 const vm = require('node:vm');
-const { spawn } = require('child_process');
+const { startTestServer, stopServer } = require('./helpers/test-server');
 const { createTempDataDir } = require('./helpers/temp-data-dir');
 
 const dataDir = createTempDataDir('namoo-reader-performance-');
@@ -118,55 +119,10 @@ test('YouTube podcast players are hydrated from validated ids without weakening 
   assert.match(styles, /\.youtube-podcast-player iframe\s*\{[\s\S]*?aspect-ratio:\s*16\s*\/\s*9/);
 });
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(error => error ? reject(error) : resolve(port));
-    });
+function startServer() {
+  return startTestServer(dataDir, {
+    SOURCE_INTERACTION_REFRESH_COOLDOWN_MS: String(Number.MAX_SAFE_INTEGER),
   });
-}
-
-async function startServer() {
-  const port = await freePort();
-  const logs = [];
-  const child = spawn(process.execPath, ['server.js'], {
-    cwd: projectDir,
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      HOST: '127.0.0.1',
-      PORT: String(port),
-      NAMOO_READER_DATA_DIR: dataDir,
-      STARTUP_REFRESH_DELAY_MS: '-1',
-      FRESHNESS_SWEEP_INTERVAL_MS: '-1',
-      SOURCE_INTERACTION_REFRESH_COOLDOWN_MS: String(Number.MAX_SAFE_INTEGER),
-      UMAMI_SRC: '',
-      UMAMI_WEBSITE_ID: '',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  child.stdout.on('data', chunk => logs.push(String(chunk)));
-  child.stderr.on('data', chunk => logs.push(String(chunk)));
-  const baseUrl = `http://127.0.0.1:${port}`;
-  for (let attempt = 0; attempt < 80; attempt++) {
-    if (child.exitCode !== null) throw new Error(`server exited early: ${logs.join('')}`);
-    try {
-      const response = await fetch(`${baseUrl}/api/sources`);
-      if (response.ok) return { child, baseUrl };
-    } catch { /* retry */ }
-    await new Promise(resolve => setTimeout(resolve, 50));
-  }
-  child.kill('SIGTERM');
-  throw new Error(`server did not start: ${logs.join('')}`);
-}
-
-async function stopServer(server) {
-  if (!server || server.child.exitCode !== null) return;
-  server.child.kill('SIGTERM');
-  await new Promise(resolve => server.child.once('exit', resolve));
 }
 
 test('entry lists use a slim database projection while detail keeps bounded content', { timeout: 30000 }, async () => {
@@ -257,6 +213,12 @@ test('entry lists use a slim database projection while detail keeps bounded cont
     const reactedList = await reactedListResponse.json();
     assert.match(reactedListResponse.headers.get('server-timing') || '', /entries;dur=\d+(?:\.\d+)?;desc="miss-overlay"/);
     assert.equal(reactedList.entries.find(entry => entry.id === 'performance-entry').stats.reactionByMe, 'like');
+    const viewerView = await fetch(`${server.baseUrl}/api/entry/performance-entry/view`, {
+      method: 'POST', headers: { Cookie: sessionCookie },
+    });
+    const { stats } = await viewerView.json();
+    assert.equal(stats.viewCount, 2);
+    assert.equal(stats.reactionByMe, 'like');
 
     const detailResponse = await fetch(`${server.baseUrl}/api/entry/performance-entry`);
     const detail = await detailResponse.json();
@@ -290,9 +252,10 @@ test('browser startup and entry opening keep critical requests off the old slow 
   assert.match(app, /class="favicon"[\s\S]{0,160}loading="lazy" fetchpriority="low"/);
   assert.match(app, /class="entry-thumb"[\s\S]{0,160}loading="lazy" fetchpriority="low"/);
   const assetFeedPreviews = server.match(/function assetFeedPreviews[\s\S]+?\n}\n\nfunction entryShareDescription/)[0];
-  const titleTranslationScan = server.match(/async function translateMissingTitles[\s\S]+?\n}/)[0];
+  const jobs = fs.readFileSync(path.join(projectDir, 'lib', 'background-jobs.js'), 'utf8');
+  const titleTranslationScan = jobs.match(/async function translateMissingTitles[\s\S]+?\n}/)[0];
   assert.doesNotMatch(assetFeedPreviews, /store\./);
-  assert.match(server, /fetcher\.getEntries\(\{ limit: 1000, includeContent: false, assetItemLimit \}\)/);
+  assert.match(server, /fetcher\.getEntries\(\{ limit: 1000, includeContent: false, includeStats: false, assetItemLimit \}\)/);
   assert.match(server, /publicAssetEntries\(\{ assetItemLimit: 500 \}\)/);
   assert.match(server, /PUBLIC_PROJECTION_TTL_MS = 5 \* MINUTE_MS/);
   assert.match(server, /function publicAssetEntries\(\{ assetItemLimit = 3 \} = \{\}\)/);
@@ -300,14 +263,268 @@ test('browser startup and entry opening keep critical requests off the old slow 
   assert.match(titleTranslationScan, /includeContent: false,[\s\S]*includeAssetSummaries: false,[\s\S]*includeStats: false/);
 });
 
-test('refresh completion reloads the main-process projection only once', () => {
-  const server = fs.readFileSync(path.join(projectDir, 'server.js'), 'utf8');
-  const fetchDoneHandler = server.match(/if \(message\.type === 'fetchDone'\) \{[\s\S]+?\n\s*\}\n\s*if \(message\.type === 'done'\)/)[0];
-  const finishFetchJob = server.match(/function finishFetchJob\([\s\S]+?\n\}/)[0];
+test('bulk read caps distinct visible entries in request order and preserves other reader state', async () => {
+  const ids = Array.from({ length: 1002 }, (_, i) => `bulk-read-${1002 - i}`);
+  store.upsertEntries(ids.map(id => ({ id, sourceId: 'openai', title: id })));
+  store.softDeleteEntry(ids[0]);
+  const reader = store.createUser({ email: 'bulk@example.com', displayName: 'Bulk', password: 'fixture-reader' });
+  const previous = store.setUserEntryState(reader.id, ids[1], { read: true, starred: true, viewed: true });
+  const server = await startServer();
+  try {
+    const login = await fetch(`${server.baseUrl}/api/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: reader.email, password: 'fixture-reader' }),
+    });
+    assert.equal(login.status, 200);
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const response = await fetch(`${server.baseUrl}/api/me/entry-states/read`, {
+      method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entryIds: [null, '', 'unknown', ` ${ids[1]} `, ...ids, ids[2]] }),
+    });
+    assert.equal(response.status, 200);
+    const { states } = await response.json();
+    assert.deepEqual(new Set(states.read), new Set(ids.slice(1, 1001)));
+    assert.deepEqual(store.getUserEntryState(reader.id, ids[1]), previous);
+    assert.deepEqual(states.starred, [ids[1]]);
+    assert.deepEqual(states.history, [{ entryId: ids[1], viewedAt: previous.viewedAt }]);
+  } finally {
+    await stopServer(server);
+  }
+});
 
-  assert.doesNotMatch(fetchDoneHandler, /reloadFetcherAfterWorker\(\)/);
-  assert.doesNotMatch(fetchDoneHandler, /refreshing = false/);
-  assert.equal((finishFetchJob.match(/reloadFetcherAfterWorker\(\)/g) || []).length, 1);
+test('discussion counts, previews and helpful rankings survive item limits, tied times and hidden rows', t => {
+  const id = 'discussion-entry';
+  store.upsertEntries([{ id, sourceId: 'openai', title: id }]);
+  const reader = store.createUser({ email: 'discussion@example.com', displayName: 'Reader', password: 'fixture-reader' });
+  const author = { userId: reader.id, author: 'Reader' };
+  let timestamp = 100;
+  t.mock.method(Date, 'now', () => timestamp);
+  const old = store.addChatMessage(id, { ...author, content: 'older helpful' });
+  store.setChatMessageHelpful(id, old.id, reader.id, true);
+  timestamp++;
+  store.addChatMessage(id, { ...author, content: 'first' });
+  const chat = store.addChatMessage(id, { ...author, content: 'second' });
+  timestamp++;
+  store.addAnnotation(id, { ...author, quote: 'private', body: 'body' });
+  const hidden = store.addChatMessage(id, { ...author, content: 'withdrawn' });
+  store.setChatMessageHelpful(id, hidden.id, reader.id, true);
+  store.deleteChatMessage(id, hidden.id, reader);
+
+  for (const ids of [[id], ['missing', id, id]]) {
+    for (const itemLimit of [1, 2, 500]) {
+      const result = store.getEntryAssetSummaries(ids, { itemLimit })[id];
+      assert.equal(result.chatMessages, 3);
+      assert.deepEqual(result.latestTypes, ['chat']);
+      assert.equal(result.latestAt, 101);
+      assert.equal(result.preview.id, chat.id);
+      assert.equal(result.previews.chat.text, 'second');
+      assert.equal(result.items.chat.length, Math.min(itemLimit, 3));
+      assert.equal(result.helpfulCount, 1);
+      assert.equal(result.topHelpfulChat.id, old.id);
+      assert.equal(result.topHelpfulAsset.id, old.id);
+      assert.doesNotMatch(JSON.stringify(result), /withdrawn|private|annotations|comments/i);
+    }
+  }
+});
+
+test('entry stats and contributor reads do not scan unrelated history', t => {
+  const scans = new Set();
+  const { prepare } = DatabaseSync.prototype;
+  t.mock.method(DatabaseSync.prototype, 'prepare', function (sql) {
+    const plan = prepare.call(this, `EXPLAIN QUERY PLAN ${sql}`);
+    for (const { detail } of plan.all(...Array(sql.split('?').length - 1).fill('target'))) {
+      // Iterating a caller-supplied JSON array of entry IDs is bounded by the request.
+      if (/^SCAN /.test(detail) && !detail.includes('VIRTUAL TABLE')) scans.add(detail);
+    }
+    return prepare.call(this, sql);
+  });
+  store.getAnnotations('target', { id: 'reader' });
+  store.getAnnotation('target', 'note', { id: 'reader' });
+  store.getChatMessages('target');
+  store.getChatMessage('target', 'message');
+  store.getUserAnnotations('reader');
+  store.getUserChatMessages('reader');
+  store.getUserTranslations('reader');
+  store.getUserOnepages('reader');
+  store.getUserEntryReactions('reader');
+  store.getEntryStats(['target', 'another'], { id: 'reader' });
+  assert.deepEqual([...scans], []);
+});
+
+test('contributor rankings agree with public profiles without per-author queries', t => {
+  const id = 'directory-entry';
+  store.upsertEntries([{ id, sourceId: 'openai', title: id }]);
+  const [a, b, reader] = ['first', 'second', 'voter'].map(name =>
+    store.createUser({ email: `${name}-directory@example.com`, displayName: name, password: 'fixture-reader' }));
+  let time = 100;
+  t.mock.method(Date, 'now', () => time++);
+  const first = store.addChatMessage(id, { userId: a.id, author: 'a', content: 'first' });
+  const second = store.addChatMessage(id, { userId: a.id, author: 'a', content: 'second' });
+  const chat = store.addChatMessage(id, { userId: b.id, author: 'b', content: 'latest' });
+  store.addAnnotation(id, { userId: a.id, author: 'a', quote: 'private' });
+  store.addAnnotation(id, { userId: reader.id, author: 'reader', quote: 'private' });
+  const hidden = store.addChatMessage(id, { userId: b.id, author: 'b', content: 'hidden' });
+  store.setChatMessageHelpful(id, hidden.id, a.id);
+  store.deleteChatMessage(id, hidden.id, b);
+  store.setChatMessageHelpful(id, first.id, reader.id);
+  store.setChatMessageHelpful(id, second.id, reader.id);
+  store.setChatMessageHelpful(id, chat.id, a.id);
+  store.setChatMessageHelpful(id, chat.id, reader.id);
+  store.setUserFollow(a.id, b.id, true);
+  const profiles = [a, b].map(user => store.getContributor(user.id));
+  assert.equal(store.getContributor(b.id, a).followedByMe, true);
+  const { prepare } = DatabaseSync.prototype;
+  const queries = t.mock.method(DatabaseSync.prototype, 'prepare', prepare);
+  for (const [sort, order] of [['latest', [b, a]], ['assets', [a, b]], ['helpful', [a, b]]]) {
+    const board = store.getContributors({ sort, limit: 200 });
+    const rows = board.filter(row => [a.id, b.id].includes(row.id));
+    assert.deepEqual(rows.map(row => row.id), order.map(user => user.id));
+    assert.equal(board.some(row => row.id === reader.id), false);
+    for (const profile of profiles) {
+      const row = rows.find(item => item.id === profile.id);
+      for (const key of Object.keys(profile)) assert.deepEqual(row[key], profile[key], key);
+      assert.equal(row.assetCount, row.id === a.id ? 2 : 1);
+      assert.equal(row.helpfulCount, 2);
+      assert.equal(row.helpfulAssets, row.assetCount);
+      assert.equal(row.latestAt, row.id === a.id ? second.createdAt : chat.createdAt);
+    }
+  }
+  assert.equal(queries.mock.callCount(), 3, 'one aggregate query per ranking');
+  const expected = store.getContributors({ limit: 100 }).map(({ id, latestAt }) => ({ id, latestAt }));
+  assert.deepEqual(store.getContributorSitemapEntries(), expected);
+});
+
+test('batched stats keep zero rows, independent counts and each viewer reaction', () => {
+  const ids = ['stats-views', 'stats-votes', 'stats-stars', 'stats-empty'];
+  store.upsertEntries(ids.map(id => ({ id, sourceId: 'openai', title: id })));
+  const [a, b] = ['a', 'b'].map(name =>
+    store.createUser({ email: `stats-${name}@example.com`, displayName: name, password: 'fixture-reader' }));
+  store.recordEntryView(ids[0], a);
+  store.recordEntryView(ids[0], b);
+  store.setUserEntryState(a.id, ids[1], { read: true, viewed: true });
+  store.setUserEntryState(b.id, ids[1], { starred: true });
+  store.setUserEntryState(a.id, ids[2], { starred: true });
+  store.setUserEntryState(b.id, ids[2], { starred: true });
+  for (const left of ['', 'like', 'dislike']) {
+    for (const right of ['dislike', 'like', '']) {
+      store.setEntryReaction(ids[1], a.id, left);
+      store.setEntryReaction(ids[1], b.id, right);
+      for (const [viewer, mine] of [[null, ''], [a, left], [b, right]]) {
+        const batch = store.getEntryStats([...ids, ` ${ids[1]} `, null, 'missing'], viewer);
+        assert.deepEqual(Object.keys(batch), [...ids, 'missing']);
+        assert.deepEqual(Object.values(batch).map(row => row.favoriteCount), [0, 1, 2, 0, 0]);
+        assert.deepEqual(Object.values(batch).map(row => row.viewCount), [2, 0, 0, 0, 0]);
+        assert.deepEqual(Object.values(batch).map(row => row.reactionByMe), ['', mine, '', '', '']);
+        assert.equal(batch[ids[1]].likeCount, [left, right].filter(v => v === 'like').length);
+        assert.equal(batch[ids[1]].dislikeCount, [left, right].filter(v => v === 'dislike').length);
+        for (const [id, row] of Object.entries(batch)) assert.deepEqual(store.getEntryStats([id], viewer)[id], row);
+      }
+    }
+  }
+});
+
+test('helpful toggles are idempotent, viewer-specific and limited to public items of this entry', t => {
+  const id = 'feedback-entry';
+  const other = 'other-feedback-entry';
+  store.upsertEntries([id, other].map(id => ({ id, sourceId: 'openai', title: id })));
+  const [author, reader] = ['author', 'reader'].map(name =>
+    store.createUser({ email: `${name}-feedback@example.com`, displayName: name, password: 'fixture-reader' }));
+  const data = { userId: author.id, author: 'author', body: 'hello', quote: 'excerpt', content: 'chat' };
+  let time = 100;
+  t.mock.method(Date, 'now', () => time++);
+  const first = store.addChatMessage(id, data);
+  const last = store.addChatMessage(id, data);
+  assert.deepEqual(store.getChatMessages(id), [first, last]);
+  assert.deepEqual(store.getUserChatMessages(author.id, { limit: 1 }).map(row => row.id), [last.id]);
+  assert.equal(store.setChatMessageHelpful(other, first.id, reader.id), false);
+  const votes = new Set();
+  for (const [voter, on] of [[reader, true], [reader, true], [author, true], [reader, false], [reader, false], [author, false]]) {
+    if (on) votes.add(voter.id);
+    else votes.delete(voter.id);
+    const result = store.setChatMessageHelpful(id, first.id, voter.id, on);
+    assert.equal(result.helpful_count, votes.size);
+    assert.equal(result.helpful_by_me, votes.size ? Number(on) : null);
+    for (const viewer of [null, author, reader]) {
+      const rows = store.getChatMessages(id, viewer);
+      for (const row of rows) {
+        assert.equal(row.helpfulCount, row.id === first.id ? votes.size : 0);
+        assert.equal(row.helpfulByMe, row.id === first.id && votes.has(viewer?.id));
+        assert.equal(row.canDelete, viewer === author);
+      }
+    }
+    assert.deepEqual(store.getUserChatMessages(author.id).map(row => row.helpfulCount), [0, votes.size]);
+  }
+  store.setChatMessageHelpful(id, first.id, reader.id);
+  assert.equal(store.deleteChatMessage(id, first.id, author), true);
+  assert.equal(store.setChatMessageHelpful(id, first.id, reader.id, false), false);
+  assert.deepEqual(store.getChatMessages(id), [last]);
+  assert.deepEqual(store.getUserChatMessages(author.id).map(row => row.id), [last.id]);
+  const snapshot = store.getChatMessages(id, reader);
+  store.setChatMessageHelpful(other, store.addChatMessage(other, { ...data, userId: reader.id }).id, reader.id);
+  assert.deepEqual(store.getChatMessages(id, reader), snapshot);
+  const note = store.addAnnotation(id, data);
+  assert.deepEqual(store.getAnnotation(id, note.id, author), store.getAnnotations(id, author)[0]);
+  assert.equal(store.getAnnotation(other, note.id, author), null);
+  assert.equal(store.getAnnotation(id, note.id, reader), null);
+  store.softDeleteEntry(id);
+  for (const profile of [store.getUserAnnotations, store.getUserChatMessages]) {
+    assert.deepEqual(profile(author.id), []);
+  }
+});
+
+test('refresh and AI workers release their own slots and reload only at exit', () => {
+  const server = fs.readFileSync(path.join(projectDir, 'server.js'), 'utf8');
+  const state = server.slice(server.indexOf('let refreshing ='), server.indexOf('const sourceInteractionRefreshAt'));
+  const jobs = server.slice(server.indexOf('function normalizeBackgroundJob'), server.indexOf('function doRefreshAll'));
+  for (const first of ['fetch', 'ai']) {
+    const children = [];
+    let reloads = 0;
+    const ctx = {
+      __dirname, process, REFRESH_WORKER_PATH: 'fixture', console,
+      fetcher: { loadDisk() { reloads++; } },
+      clearPublicProjectionCaches() {}, wakeTranslationWorkerIfNeeded() {},
+      wakePeriodicalWorkerIfNeeded() {}, wakeBackfillWorkerIfNeeded() {},
+      fork() {
+        const child = new EventEmitter();
+        child.stdout = new EventEmitter();
+        child.stderr = new EventEmitter();
+        child.send = ({ job }) => { child.job = job; };
+        children.push(child);
+        return child;
+      },
+    };
+    vm.runInNewContext(`${state}\n${jobs}`, ctx);
+    ctx.startFetchJob({ sourceId: 'one' });
+    const [fetch] = children;
+    fetch.emit('message', { type: 'fetchDone', refresh: { sourceId: 'one', changedEntryCount: 1 } });
+    const ai = children[1];
+    assert.equal(ai.job.kind, 'title-translation');
+    assert.equal(ai.job.sourceIds[0], 'one');
+    for (const child of children) child.emit('message', { type: 'done', result: { kind: child.job.kind } });
+    assert.equal(ctx.startFetchJob({ sourceId: 'two' }).started, false);
+    assert.equal(reloads, 0);
+    const second = first === 'fetch' ? 'ai' : 'fetch';
+    const workers = { fetch, ai };
+    workers[first].emit('exit', 0);
+    assert.equal(reloads, 1);
+    assert.equal(ctx.backgroundJobState()[first].running, false);
+    assert.equal(ctx.backgroundJobState()[second].running, true);
+    workers[second].emit('exit', 0);
+    assert.equal(reloads, 2);
+    assert.equal(ctx.backgroundJobState().running, false);
+  }
+});
+
+test('refresh scheduling reads preferences once and keeps the source list order and timestamps', t => {
+  const enabled = fetcher.getSourcesMeta().filter(source => source.enabled);
+  const expected = enabled.filter(source => !fetcher.getSourceById(source.id).manual);
+  const reads = t.mock.method(store, 'getSourcePreferences');
+  assert.deepEqual(fetcher.getRefreshCandidates().map(({ source, fetchedAt }) => [source.id, fetchedAt ?? null]),
+    expected.map(source => [source.id, source.fetchedAt ?? null]));
+  assert.equal(reads.mock.callCount(), 1);
+  assert.deepEqual(fetcher.getEnabledSourceIds({ includeManual: false }), expected.map(source => source.id));
+  assert.deepEqual(fetcher.getEnabledSourceIds(), enabled.map(source => source.id));
+  assert.equal(reads.mock.callCount(), 3);
 });
 
 test('versioned translation jobs poll with progress and reject late entry, asset, job, or request responses', () => {

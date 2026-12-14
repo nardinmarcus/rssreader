@@ -7,6 +7,7 @@ const { fork } = require('child_process');
 const compression = require('compression');
 const fetcher = require('./lib/fetcher');
 const deepseek = require('./lib/deepseek');
+const { translateMissingTitles, translateSubmittedTitle } = require('./lib/background-jobs');
 const documentPipeline = require('./lib/document-pipeline');
 const { createOnepageModule } = require('./lib/onepage');
 const { createSourceDiscovery, VERIFIED_SHOWS } = require('./lib/source-discovery');
@@ -70,7 +71,6 @@ const PERIODICAL_SWEEP_INTERVAL_MS = parseInt(process.env.PERIODICAL_SWEEP_INTER
 const NEWS_REFRESH_INTERVAL_MS = parseInt(process.env.NEWS_REFRESH_INTERVAL_MS || `${30 * MINUTE_MS}`, 10);
 const ARTICLE_REFRESH_INTERVAL_MS = parseInt(process.env.ARTICLE_REFRESH_INTERVAL_MS || `${2 * HOUR_MS}`, 10);
 const PODCAST_REFRESH_INTERVAL_MS = parseInt(process.env.PODCAST_REFRESH_INTERVAL_MS || `${6 * HOUR_MS}`, 10);
-const TITLE_TRANSLATION_LIMIT = parseInt(process.env.TITLE_TRANSLATION_LIMIT || '80', 10);
 const SESSION_COOKIE = 'namoo_session';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30;
 const INDEX_PATH = path.join(__dirname, 'public', 'index.html');
@@ -633,18 +633,23 @@ function assetDirectoryMeta(req) {
   const sort = requestAssetSort(req);
   const sortPrefix = sort === 'helpful' ? '有用 · ' : '';
   const sortDescription = sort === 'helpful' ? '按读者“有用”反馈优先浏览。' : '';
-  const q = clipText(String(req.query.q || '').trim(), 48);
+  const query = String(req.query.q || '').trim();
+  const q = clipText(query, 48);
   const stats = assetDirectoryStats(type, q);
+  // Structured search uses the original query, not the shortened display text.
+  const structuredStats = query === q ? stats : assetDirectoryStats(type, query);
   const searchSuffix = stats.summary || '';
   const latestSuffix = stats.latestText || '';
   if (!type) {
     if (q) {
       return {
+        stats: structuredStats,
         title: `${sortPrefix}公开资产搜索：${q} · Namoo Reader`,
         description: `搜索“${q}”相关的公开资产，包含中文翻译、速览和文章对话。${sortDescription}${searchSuffix}`,
       };
     }
     return {
+      stats: structuredStats,
       title: stats.assetCount ? `${sortPrefix}公开资产（${stats.assetCount} 条） · Namoo Reader` : `${sortPrefix}公开资产 · Namoo Reader`,
       description: stats.assetCount
         ? `Namoo Reader 已沉淀 ${stats.assetCount} 条公开资产，覆盖 ${stats.entryCount} 篇文章，包括中文翻译、速览和文章对话。${sortDescription}${latestSuffix}`
@@ -654,11 +659,13 @@ function assetDirectoryMeta(req) {
   const meta = ASSET_DIRECTORY_META[type];
   if (q) {
     return {
+      stats: structuredStats,
       title: `${sortPrefix}${meta.label}资产搜索：${q} · Namoo Reader`,
       description: `搜索“${q}”相关的${meta.label}资产。${sortDescription}${searchSuffix}`,
     };
   }
   return {
+    stats: structuredStats,
     title: stats.assetCount ? `${sortPrefix}${meta.label}资产（${stats.assetCount} 条） · Namoo Reader` : `${sortPrefix}${meta.label}资产 · Namoo Reader`,
     description: stats.assetCount
       ? `Namoo Reader 已沉淀 ${stats.assetCount} 条${meta.label}资产，覆盖 ${stats.entryCount} 篇文章，可通过网页或 RSS 浏览。${sortDescription}${latestSuffix}`
@@ -700,33 +707,37 @@ function contributorPageMeta(req) {
   });
 }
 
+function contributorAssets(id, limit) {
+  const translations = store.getUserTranslations(id, { limit });
+  const onepages = store.getUserOnepages(id, { limit });
+  const messages = store.getUserChatMessages(id, { limit });
+  return {
+    translations, onepages, messages,
+    counts: {
+      translation: translations.length, onepage: onepages.length, chat: messages.length,
+    },
+  };
+}
+
 function contributorPageMetaForId(id, { type = '', sort = 'latest' } = {}) {
   if (!id) return null;
   const assetType = normalizeAssetDirectoryType(type);
   const assetSort = sort === 'helpful' ? 'helpful' : 'latest';
   const contributor = store.getContributor(id);
   if (!contributor) return null;
-  const translations = store.getUserTranslations(id, { limit: 200 });
-  const onepages = store.getUserOnepages(id, { limit: 200 });
-  const messages = store.getUserChatMessages(id, { limit: 200 });
-  const translationCount = translations.length;
-  const onepageCount = onepages.length;
-  const chatCount = messages.length;
-  const assetCount = translationCount + onepageCount + chatCount;
-  const typeCounts = { translation: translationCount, onepage: onepageCount, chat: chatCount };
+  const { counts: typeCounts, ...assets } = contributorAssets(id, 200);
+  const {
+    translation: translationCount, onepage: onepageCount, chat: chatCount,
+  } = typeCounts;
+  const assetCount = Object.values(typeCounts).reduce((sum, count) => sum + count, 0);
   const visibleAssetCount = assetType ? typeCounts[assetType] || 0 : assetCount;
-  const latestAt = Math.max(
-    translations.reduce((latest, item) => Math.max(latest, Number(item.updatedAt || item.createdAt) || 0), 0),
-    onepages.reduce((latest, item) => Math.max(latest, Number(item.publishedAt || item.createdAt) || 0), 0),
-    messages.reduce((latest, message) => Math.max(latest, Number(message.createdAt) || 0), 0),
-  );
-  const typeLatestAt = assetType === 'translation'
-    ? translations.reduce((latest, item) => Math.max(latest, Number(item.updatedAt || item.createdAt) || 0), 0)
-    : assetType === 'onepage'
-    ? onepages.reduce((latest, item) => Math.max(latest, Number(item.publishedAt || item.createdAt) || 0), 0)
-    : assetType === 'chat'
-    ? messages.reduce((latest, message) => Math.max(latest, Number(message.createdAt) || 0), 0)
-    : latestAt;
+  const latest = items => items.reduce((at, item) =>
+    Math.max(at, Number(item.publishedAt || item.updatedAt || item.createdAt) || 0), 0);
+  const latestByType = {
+    translation: latest(assets.translations), onepage: latest(assets.onepages), chat: latest(assets.messages),
+  };
+  const latestAt = Math.max(...Object.values(latestByType));
+  const typeLatestAt = Object.hasOwn(latestByType, assetType) ? latestByType[assetType] : latestAt;
   const displayName = clipText(contributor.displayName || '读者', 48);
   const typeMeta = assetType ? ASSET_DIRECTORY_META[assetType] : null;
   const sortPrefix = assetSort === 'helpful' ? '有用 · ' : '';
@@ -744,12 +755,7 @@ function contributorPageMetaForId(id, { type = '', sort = 'latest' } = {}) {
       : `${displayName} 的 Namoo Reader 个人主页。`;
   return {
     contributor: { ...contributor, displayName },
-    translations,
-    onepages,
-    messages,
-    translationCount,
-    onepageCount,
-    chatCount,
+    ...assets,
     assetCount,
     visibleAssetCount,
     assetType,
@@ -764,7 +770,8 @@ function publicAssetEntries({ assetItemLimit = 3 } = {}) {
   const key = String(assetItemLimit);
   const cached = publicProjectionCache.get(key);
   if (cached && Date.now() - cached.createdAt < PUBLIC_PROJECTION_TTL_MS) return cached.entries;
-  const entries = fetcher.getEntries({ limit: 1000, includeContent: false, assetItemLimit });
+  const entries = fetcher.getEntries({ limit: 1000, includeContent: false, includeStats: false, assetItemLimit })
+    .filter(entry => entry && entry.id && hasPublicAssets(entry));
   publicProjectionCache.set(key, { createdAt: Date.now(), entries });
   return entries;
 }
@@ -856,10 +863,9 @@ function publicSourceHistoryResponse(options) {
 function assetDirectoryStats(type = '', q = '', providedEntries = null) {
   const assetType = normalizeAssetDirectoryType(type);
   const query = normalizeSearchText(q);
-  const entries = (providedEntries || publicAssetEntries())
-    .filter(entry => entry && entry.id && hasPublicAssets(entry))
-    .filter(entry => !assetType || hasPublicAssetType(entry, assetType))
-    .filter(entry => !query || normalizeSearchText(entryDirectorySearchText(entry)).includes(query));
+  const entries = (providedEntries || publicAssetEntries()).filter(entry =>
+    (!assetType || hasPublicAssetType(entry, assetType))
+    && (!query || normalizeSearchText(entryDirectorySearchText(entry)).includes(query)));
   let assetCount = 0;
   let latestAt = 0;
   for (const entry of entries) {
@@ -927,9 +933,9 @@ function formatShanghaiMinute(timestamp) {
   }
 }
 
-function socialMetaTags(req, entry) {
+function socialMetaTags(req, entry, profile) {
   const directoryMeta = entry ? null : assetDirectoryMeta(req);
-  const contributorPage = !entry && !directoryMeta ? contributorPageMeta(req) : null;
+  const contributorPage = !entry && !directoryMeta ? profile : null;
   const contributorMeta = !entry && !directoryMeta && !contributorPage && isContributorDirectoryRequest(req) ? contributorDirectoryMeta(req) : null;
   const focus = entry ? requestAssetFocus(req) : '';
   const title = entry
@@ -1106,24 +1112,9 @@ function siteStructuredData(req) {
 
 function assetDirectoryStructuredData(req, directoryMeta, { title, description, url }) {
   const type = requestAssetDirectoryType(req);
-  const stats = directoryMeta.stats || assetDirectoryStats(type, String(req.query.q || '').trim());
+  const { stats } = directoryMeta;
   const label = type ? `${ASSET_DIRECTORY_META[type].label}资产` : '公开资产';
-  const items = (stats.entries || [])
-    .flatMap(entry => {
-      const assets = entry.assets || {};
-      const previews = assets.previews || {};
-      const types = type ? [type] : publicAssetTypes(entry);
-      return types
-        .filter(itemType => hasPublicAssetType(entry, itemType))
-        .flatMap(itemType => assetFeedPreviews(entry, itemType, previews).map(preview => ({
-          entry,
-          type: itemType,
-          preview,
-          at: Number(preview.at) || entryAssetTypeTimestamp(entry, itemType),
-        })));
-    })
-    .sort((a, b) => Number(b.at || 0) - Number(a.at || 0))
-    .slice(0, 10);
+  const items = topAssetPreviews(stats.entries, type, 10, entryAssetTypeTimestamp);
   return {
     '@context': 'https://schema.org',
     '@type': 'CollectionPage',
@@ -1377,16 +1368,6 @@ function entryAssetTypeLastModified(entry, type = '', fallback = '') {
   return timestampIso(entryAssetTypeTimestamp(entry, type)) || fallback;
 }
 
-function latestAssetTypeLastModified(entries, type = '') {
-  let latest = 0;
-  for (const entry of entries) latest = Math.max(latest, entryAssetTypeTimestamp(entry, type));
-  return timestampIso(latest);
-}
-
-function assetItemLastModified(item, fallback = '') {
-  return timestampIso(item && (item.updatedAt || item.createdAt)) || fallback;
-}
-
 function sitemapUrlXml(loc, { lastmod = '', changefreq = 'weekly', priority = '0.7' } = {}) {
   const parts = [
     `  <url>`,
@@ -1439,14 +1420,10 @@ function contributorFeedUrl(req, contributorId) {
   return publicUrl(req, `/contributors/${encodeURIComponent(contributorId)}.xml`);
 }
 
-function rssAlternateTag(req) {
-  const contributorId = contributorIdFromRequest(req);
-  if (contributorId) {
-    const contributorPage = contributorPageMeta(req);
-    if (contributorPage) {
-      const title = `${contributorPage.contributor.displayName || '读者'} 的公开资产 RSS`;
-      return `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(title)}" href="${escapeHtml(contributorFeedUrl(req, contributorId))}" />`;
-    }
+function rssAlternateTag(req, contributorPage) {
+  if (contributorPage) {
+    const title = `${contributorPage.contributor.displayName || '读者'} 的公开资产 RSS`;
+    return `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(title)}" href="${escapeHtml(contributorFeedUrl(req, contributorPage.contributor.id))}" />`;
   }
   const type = isAssetDirectoryRequest(req) ? requestAssetDirectoryType(req) : '';
   const sort = isAssetDirectoryRequest(req) ? requestAssetSort(req) : 'latest';
@@ -1462,24 +1439,6 @@ function entryAssetItemUrl(req, entry, type, preview = {}, { includeHash = true 
   return publicUrl(req, entryPublicPath(entry, assetFocus, itemId, { includeHash }));
 }
 
-function publicExactAssetSitemapUrls(req, entry, lastmod = '') {
-  const urls = [];
-  const assets = entry && entry.assets ? entry.assets : {};
-  const previews = assets.previews || {};
-  for (const type of Object.keys(ASSET_DIRECTORY_META)) {
-    if (!hasPublicAssetType(entry, type)) continue;
-    const typeLastmod = entryAssetTypeLastModified(entry, type, lastmod);
-    for (const preview of assetFeedPreviews(entry, type, previews)) {
-      urls.push(sitemapUrlXml(entryAssetItemUrl(req, entry, type, preview, { includeHash: false }), {
-        lastmod: assetItemLastModified(preview, typeLastmod),
-        changefreq: 'monthly',
-        priority: '0.72',
-      }));
-    }
-  }
-  return urls;
-}
-
 function rssDate(timestamp) {
   const t = Number(timestamp) || 0;
   if (!t) return '';
@@ -1490,48 +1449,42 @@ function rssDate(timestamp) {
   }
 }
 
-function publicAssetFeedItems(req, type = '') {
-  const assetType = normalizeAssetDirectoryType(type);
-  const sort = requestAssetSort(req);
-  return publicAssetEntries({ assetItemLimit: 500 })
-    .filter(entry => entry && entry.id && hasPublicAssets(entry))
-    .flatMap(entry => {
-      const assets = entry.assets || {};
-      const previews = assets.previews || {};
-      const types = assetType ? [assetType] : publicAssetTypes(entry);
-      return types
-        .filter(itemType => hasPublicAssetType(entry, itemType))
-        .flatMap(itemType => assetFeedPreviews(entry, itemType, previews).map(preview => {
-          const label = ASSET_DIRECTORY_META[itemType].label;
-          const at = Number(preview.at) || Number(assets.latestAt) || Number(entry.publishedTs) || Date.now();
-          const source = [preview.author, preview.model].filter(Boolean).join(' · ');
-          const helpfulCount = Number(preview.helpfulCount) || 0;
-          const baseDescription = preview.text
-            ? assetPreviewDescription(itemType, preview)
-            : clipText(`${label}：${entry.summaryZh || entry.summary || entry.titleZh || entry.title || ''}`, 220);
-          const description = helpfulCount ? `有用 ${helpfulCount} 次｜${baseDescription}` : baseDescription;
-          const title = assetFeedTitle(entry, itemType, preview);
-          const link = entryAssetItemUrl(req, entry, itemType, preview);
-          return {
-            type: itemType,
-            title,
-            link,
-            description,
-            source,
-            at,
-            helpfulCount,
-            guid: `namoo-reader:${entry.id}:${itemType}:${preview.id || at}`,
-          };
-        }));
-    })
-    .sort((a, b) => {
-      if (sort === 'helpful') {
-        const helpfulDelta = Number(b.helpfulCount || 0) - Number(a.helpfulCount || 0);
-        if (helpfulDelta) return helpfulDelta;
+function topAssetPreviews(entries, type, limit, fallbackTime, sort = 'latest') {
+  const candidates = [];
+  for (const entry of entries) {
+    const types = type ? [type] : publicAssetTypes(entry);
+    if (type && !hasPublicAssetType(entry, type)) continue;
+    for (const kind of types) {
+      for (const preview of assetFeedPreviews(entry, kind, entry.assets.previews)) {
+        const at = Number(preview.at) || fallbackTime(entry, kind);
+        const score = sort === 'helpful' ? Number(preview.helpfulCount) || 0 : 0;
+        candidates.push({ entry, type: kind, preview, at, score });
       }
-      return b.at - a.at;
-    })
-    .slice(0, 80);
+    }
+  }
+  // Stable ties follow the mixed list, type and preview order. Format only the winners.
+  return candidates.sort((a, b) => b.score - a.score || b.at - a.at).slice(0, limit);
+}
+
+function publicAssetFeedItems(req, assetType, sort) {
+  const entries = publicAssetEntries({ assetItemLimit: 500 });
+  const fallbackTime = entry => Number(entry.assets.latestAt) || Number(entry.publishedTs) || Date.now();
+  return topAssetPreviews(entries, assetType, 80, fallbackTime, sort).map(({ entry, type, preview, at }) => {
+    const label = ASSET_DIRECTORY_META[type].label;
+    const helpfulCount = Number(preview.helpfulCount) || 0;
+    const description = preview.text
+      ? assetPreviewDescription(type, preview)
+      : clipText(`${label}：${entry.summaryZh || entry.summary || entry.titleZh || entry.title || ''}`, 220);
+    return {
+      type,
+      title: assetFeedTitle(entry, type, preview),
+      link: entryAssetItemUrl(req, entry, type, preview),
+      description: helpfulCount ? `有用 ${helpfulCount} 次｜${description}` : description,
+      source: [preview.author, preview.model].filter(Boolean).join(' · '),
+      at,
+      guid: `namoo-reader:${entry.id}:${type}:${preview.id || at}`,
+    };
+  });
 }
 
 function contributorFeedItems(req, contributorPage) {
@@ -1642,7 +1595,7 @@ function renderAssetFeed(req, type = '') {
   const assetType = normalizeAssetDirectoryType(type);
   const sort = requestAssetSort(req);
   const meta = assetType ? ASSET_DIRECTORY_META[assetType] : null;
-  const items = publicAssetFeedItems(req, assetType);
+  const items = publicAssetFeedItems(req, assetType, sort);
   const sortPrefix = sort === 'helpful' ? '有用 · ' : '';
   const title = meta ? `${sortPrefix}${meta.label}资产 · Namoo Reader` : `${sortPrefix}Namoo Reader 公开资产`;
   const description = `${meta ? meta.description : DEFAULT_DESCRIPTION}${sort === 'helpful' ? ' 当前订阅按读者“有用”反馈优先排序。' : ''}`;
@@ -1664,111 +1617,74 @@ function renderContributorFeed(req, contributorPage) {
 }
 
 function renderSitemap(req) {
-  const entries = publicAssetEntries({ assetItemLimit: 500 })
-    .filter(entry => entry && entry.id)
-    .sort((a, b) => {
-      const assetDelta = Number(hasPublicAssets(b)) - Number(hasPublicAssets(a));
-      if (assetDelta) return assetDelta;
-      return Math.max(Number(b.assets?.latestAt) || 0, Number(b.publishedTs) || 0)
-        - Math.max(Number(a.assets?.latestAt) || 0, Number(a.publishedTs) || 0);
-    });
-
+  // Never reorder the cached projection: its original order breaks RSS ties.
+  const entries = publicAssetEntries({ assetItemLimit: 500 }).slice()
+    .sort((a, b) => entryAssetTypeTimestamp(b) - entryAssetTypeTimestamp(a));
   const urls = [
-    [
-      `  <url>`,
-      `    <loc>${escapeHtml(publicUrl(req, '/'))}</loc>`,
-      `    <changefreq>daily</changefreq>`,
-      `    <priority>1.0</priority>`,
-      `  </url>`,
-    ].join('\n'),
+    sitemapUrlXml(publicUrl(req, '/'), { changefreq: 'daily', priority: '1.0' }),
   ];
-
-  const assetEntries = entries.filter(hasPublicAssets);
-  if (assetEntries.length) {
-    const latestAssetLastmod = latestAssetTypeLastModified(assetEntries);
-    urls.push([
-      `  <url>`,
-      `    <loc>${escapeHtml(assetDirectoryUrl(req))}</loc>`,
-      latestAssetLastmod ? `    <lastmod>${escapeHtml(latestAssetLastmod)}</lastmod>` : '',
-      `    <changefreq>daily</changefreq>`,
-      `    <priority>0.7</priority>`,
-      `  </url>`,
-    ].filter(Boolean).join('\n'));
-
+  const articles = [];
+  const latest = new Map();
+  for (const entry of entries) {
+    const articleUrl = entryPublicUrl(req, entry);
+    const lastmod = entryLastModified(entry);
+    articles.push(sitemapUrlXml(articleUrl, { lastmod, priority: '0.8' }));
+    const types = publicAssetTypes(entry).map(type => {
+      const at = entryAssetTypeTimestamp(entry, type);
+      latest.set(type, Math.max(latest.get(type) || 0, at));
+      const loc = `${articleUrl}/${type}`;
+      const modified = timestampIso(at) || lastmod;
+      articles.push(sitemapUrlXml(loc, { lastmod: modified, priority: '0.75' }));
+      return { type, loc, modified };
+    });
+    // All type pages precede exact item links, including legacy previews without IDs.
+    for (const { type, loc, modified } of types) {
+      for (const preview of assetFeedPreviews(entry, type, entry.assets.previews)) {
+        const item = encodePathSegment(preview.id);
+        articles.push(sitemapUrlXml(item ? `${loc}/${item}` : loc, {
+          lastmod: timestampIso(preview.updatedAt || preview.createdAt) || modified,
+          changefreq: 'monthly', priority: '0.72',
+        }));
+      }
+    }
+  }
+  if (entries.length) {
+    urls.push(sitemapUrlXml(assetDirectoryUrl(req), {
+      lastmod: entryLastModified(entries[0]), changefreq: 'daily',
+    }));
     for (const type of Object.keys(ASSET_DIRECTORY_META)) {
-      const typeEntries = assetEntries.filter(entry => hasPublicAssetType(entry, type));
-      if (!typeEntries.length) continue;
-      const typeLastmod = latestAssetTypeLastModified(typeEntries, type);
-      urls.push([
-        `  <url>`,
-        `    <loc>${escapeHtml(assetDirectoryUrl(req, type))}</loc>`,
-        typeLastmod ? `    <lastmod>${escapeHtml(typeLastmod)}</lastmod>` : '',
-        `    <changefreq>weekly</changefreq>`,
-        `    <priority>0.65</priority>`,
-        `  </url>`,
-      ].filter(Boolean).join('\n'));
+      if (!latest.has(type)) continue;
+      urls.push(sitemapUrlXml(assetDirectoryUrl(req, type), {
+        lastmod: timestampIso(latest.get(type)), priority: '0.65',
+      }));
     }
   }
 
-  const contributors = store.getContributors({ limit: 100 });
+  const contributors = store.getContributorSitemapEntries();
   if (contributors.length) {
     const latestContributorAt = contributors.reduce((latest, contributor) => Math.max(latest, Number(contributor.latestAt) || 0), 0);
-    urls.push([
-      `  <url>`,
-      `    <loc>${escapeHtml(publicUrl(req, '/contributors'))}</loc>`,
-      latestContributorAt ? `    <lastmod>${escapeHtml(new Date(latestContributorAt).toISOString())}</lastmod>` : '',
-      `    <changefreq>daily</changefreq>`,
-      `    <priority>0.7</priority>`,
-      `  </url>`,
-    ].filter(Boolean).join('\n'));
+    urls.push(sitemapUrlXml(publicUrl(req, '/contributors'), {
+      lastmod: timestampIso(latestContributorAt), changefreq: 'daily',
+    }));
     for (const contributor of contributors) {
-      urls.push([
-        `  <url>`,
-        `    <loc>${escapeHtml(publicUrl(req, `/contributors/${encodeURIComponent(contributor.id)}`))}</loc>`,
-        contributor.latestAt ? `    <lastmod>${escapeHtml(new Date(contributor.latestAt).toISOString())}</lastmod>` : '',
-        `    <changefreq>weekly</changefreq>`,
-        `    <priority>0.65</priority>`,
-        `  </url>`,
-      ].filter(Boolean).join('\n'));
+      urls.push(sitemapUrlXml(contributorPageUrl(req, contributor.id), {
+        lastmod: timestampIso(contributor.latestAt), priority: '0.65',
+      }));
     }
-  }
-
-  for (const entry of assetEntries) {
-    const lastmod = entryLastModified(entry);
-    urls.push([
-      `  <url>`,
-      `    <loc>${escapeHtml(entryPublicUrl(req, entry))}</loc>`,
-      lastmod ? `    <lastmod>${escapeHtml(lastmod)}</lastmod>` : '',
-      `    <changefreq>weekly</changefreq>`,
-      `    <priority>0.8</priority>`,
-      `  </url>`,
-    ].filter(Boolean).join('\n'));
-
-    for (const type of publicAssetTypes(entry)) {
-      const typeLastmod = entryAssetTypeLastModified(entry, type, lastmod);
-      urls.push([
-        `  <url>`,
-        `    <loc>${escapeHtml(entryPublicUrl(req, entry, type))}</loc>`,
-        typeLastmod ? `    <lastmod>${escapeHtml(typeLastmod)}</lastmod>` : '',
-        `    <changefreq>weekly</changefreq>`,
-        `    <priority>0.75</priority>`,
-        `  </url>`,
-      ].filter(Boolean).join('\n'));
-    }
-    urls.push(...publicExactAssetSitemapUrls(req, entry, lastmod));
   }
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-    urls.join('\n'),
+    urls.concat(articles).join('\n'),
     '</urlset>',
     '',
   ].join('\n');
 }
 
 function renderIndex(req, entry = null) {
-  const { title, tags } = socialMetaTags(req, entry);
+  const profile = contributorPageMeta(req);
+  const { title, tags } = socialMetaTags(req, entry, profile);
   const umami = umamiScriptTag();
   return INDEX_TEMPLATE
     .replace(
@@ -1776,7 +1692,7 @@ function renderIndex(req, entry = null) {
       `<body data-periodicals-mode="${store.periodicals.isPublic ? 'on' : 'off'}">`,
     )
     .replace(/src="\/purify\.min\.js(?:\?v=[^"]*)?"/, `src="/purify.min.js?v=${escapeHtml(DOMPURIFY_VERSION)}"`)
-    .replace(/<link rel="alternate" type="application\/rss\+xml" title="[^"]*" href="[^"]*" \/>/, rssAlternateTag(req))
+    .replace(/<link rel="alternate" type="application\/rss\+xml" title="[^"]*" href="[^"]*" \/>/, rssAlternateTag(req, profile))
     .replace(/<title>.*?<\/title>/, `<title>${escapeHtml(title)}</title>`)
     .replace(
       /  <!-- social-meta:start -->[\s\S]*?  <!-- social-meta:end -->/,
@@ -1786,10 +1702,8 @@ function renderIndex(req, entry = null) {
 }
 
 function renderLlmsTxt(req) {
-  const assetEntries = publicAssetEntries({ assetItemLimit: 500 })
-    .filter(entry => entry && entry.id && hasPublicAssets(entry))
-    .sort((a, b) => entryAssetTypeTimestamp(b) - entryAssetTypeTimestamp(a));
-  const stats = assetDirectoryStats('', '', assetEntries);
+  const stats = assetDirectoryStats('', '', publicAssetEntries({ assetItemLimit: 500 }));
+  const assetEntries = stats.entries.sort((a, b) => entryAssetTypeTimestamp(b) - entryAssetTypeTimestamp(a));
   const recent = assetEntries.slice(0, 12).map(entry => {
     const types = publicAssetTypes(entry).map(type => ASSET_DIRECTORY_META[type].label).join('、');
     const title = entry.titleZh || entry.title || entry.id;
@@ -2108,54 +2022,6 @@ function onepageResponse(onepage, viewer = null) {
   };
 }
 
-function isUnregisteredWechatCatalogSourceId(sourceId) {
-  const source = fetcher.getSourceById(sourceId);
-  return Boolean(source
-    && sourceDiscovery.wechatCatalogKeyForSource(source)
-    && !store.getSourceIngestionBySourceId(source.id));
-}
-
-async function translateMissingTitles(limit = TITLE_TRANSLATION_LIMIT) {
-  if (!deepseek.getConfig().configured) return 0;
-  const sourceEligibility = new Map();
-  const entries = fetcher.getEntries({
-    limit: 1000,
-    includeContent: false,
-    includeAssetSummaries: false,
-    includeStats: false,
-    excludeAutoAi: true,
-    excludeUnregisteredWechatCatalogSources: true,
-  })
-    .filter(entry => {
-      const sourceId = String(entry && entry.sourceId || '').trim();
-      if (!sourceId) return true;
-      if (!sourceEligibility.has(sourceId)) {
-        sourceEligibility.set(sourceId, !isUnregisteredWechatCatalogSourceId(sourceId));
-      }
-      return sourceEligibility.get(sourceId);
-    })
-    .filter(entry => !entry.autoAiExcludedAt)
-    .filter(entry => deepseek.isLikelyEnglish(entry.title) && !entry.titleZh)
-    .slice(0, limit);
-  let translated = 0;
-  for (let i = 0; i < entries.length; i += 20) {
-    const result = await deepseek.translateTitleBatch(entries.slice(i, i + 20), { author: 'system' });
-    translated += result.translations.length;
-  }
-  return translated;
-}
-
-async function translateSubmittedTitle(entry) {
-  if (!entry || !entry.id || !deepseek.getConfig().configured || !deepseek.isLikelyEnglish(entry.title)) return null;
-  try {
-    const result = await deepseek.translateTitleBatch([entry], { author: 'system' });
-    return result.translations && result.translations[0] ? result.translations[0] : null;
-  } catch (error) {
-    console.warn(`Submit link title translation skipped for ${entry.id}:`, error.message || error);
-    return null;
-  }
-}
-
 function notifyTarget(target, actor, { type, objectType, entryId, fallbackMessage }) {
   if (!target || !target.userId || !actor || !actor.id) return;
   store.createNotification({
@@ -2200,23 +2066,6 @@ function normalizeBackgroundJob(job = {}) {
     fetchOnly: Boolean(job.fetchOnly),
     requestedAt: Date.now(),
   };
-}
-
-function defaultTitleTranslationSourceIds() {
-  return fetcher.getSourcesMeta()
-    .filter(source => source && source.enabled)
-    .map(source => source.id)
-    .filter(Boolean);
-}
-
-function defaultRefreshSourceIds() {
-  return fetcher.getSourcesMeta()
-    .filter(source => {
-      const src = fetcher.getSourceById(source.id);
-      return source && source.enabled && src && !src.manual;
-    })
-    .map(source => source.id)
-    .filter(Boolean);
 }
 
 function backgroundJobState() {
@@ -2322,6 +2171,38 @@ function finishAiJob({ result = null, error = null, code = 0, signal = '' } = {}
   }
 }
 
+function runBackgroundWorker(job, onMessage, finish) {
+  const ai = job.kind === 'title-translation';
+  const worker = fork(REFRESH_WORKER_PATH, [], {
+    cwd: __dirname,
+    env: process.env,
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+  });
+  let result = null;
+  let error = null;
+  for (const [stream, log] of [[worker.stdout, console.log], [worker.stderr, console.warn]]) {
+    stream.on('data', chunk => {
+      for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) {
+        log(`[${ai ? 'ai' : 'refresh'}-worker] ${line}`);
+      }
+    });
+  }
+  worker.on('message', message => {
+    if (!message || typeof message !== 'object') return;
+    if (message.type === 'done') result = message.result || {};
+    else if (message.type === 'error') error = message.error || { message: ai ? 'AI worker failed' : 'worker failed' };
+    else onMessage?.(message);
+  });
+  worker.on('error', cause => { error = cause; });
+  // IPC completion precedes exit. Keep the slot occupied until the worker exits.
+  worker.once('exit', (code, signal) => {
+    if (error || code) console.warn(`${ai ? 'AI' : 'Refresh'} worker exited with error:`, error?.message || code);
+    finish({ result, error, code, signal });
+  });
+  worker.send({ type: 'run', job });
+  return worker;
+}
+
 function startFetchJob(job = {}) {
   if (refreshWorker) {
     return {
@@ -2341,27 +2222,7 @@ function startFetchJob(job = {}) {
     ? { done: 0, total: 1, sourceId: normalized.sourceId }
     : { done: 0, total: normalized.sourceIds.length || 0, sourceId: '' };
 
-  const worker = fork(REFRESH_WORKER_PATH, [], {
-    cwd: __dirname,
-    env: process.env,
-    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-  });
-  refreshWorker = worker;
-  let workerResult = null;
-  let workerError = null;
-
-  worker.stdout.on('data', chunk => {
-    for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) {
-      console.log(`[refresh-worker] ${line}`);
-    }
-  });
-  worker.stderr.on('data', chunk => {
-    for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) {
-      console.warn(`[refresh-worker] ${line}`);
-    }
-  });
-  worker.on('message', message => {
-    if (!message || typeof message !== 'object') return;
+  refreshWorker = runBackgroundWorker(normalized, message => {
     if (message.type === 'progress') {
       refreshProgress = {
         done: Number(message.done) || 0,
@@ -2389,25 +2250,8 @@ function startFetchJob(job = {}) {
       if (message.periodical && message.periodical.action === 'queued') {
         wakePeriodicalWorkerIfNeeded();
       }
-      return;
     }
-    if (message.type === 'done') {
-      workerResult = message.result || {};
-      return;
-    }
-    if (message.type === 'error') {
-      workerError = message.error || { message: 'worker failed' };
-    }
-  });
-  worker.on('error', error => {
-    workerError = error;
-  });
-  worker.on('exit', (code, signal) => {
-    const failed = workerError || code;
-    if (failed) console.warn('Refresh worker exited with error:', workerError && workerError.message ? workerError.message : code);
-    finishFetchJob({ result: workerResult, error: workerError, code, signal });
-  });
-  worker.send({ type: 'run', job: normalized });
+  }, finishFetchJob);
 
   return {
     started: true,
@@ -2419,7 +2263,7 @@ function startFetchJob(job = {}) {
 
 function startTitleTranslationJob(job = {}) {
   const normalized = { ...normalizeBackgroundJob(job), kind: 'title-translation' };
-  const sourceIds = normalized.sourceIds.length ? normalized.sourceIds : defaultTitleTranslationSourceIds();
+  const sourceIds = normalized.sourceIds.length ? normalized.sourceIds : fetcher.getEnabledSourceIds();
   const uniqueSourceIds = [...new Set(sourceIds)];
   if (!uniqueSourceIds.length) return { started: false, skipped: 'no sources configured' };
   if (aiWorker) {
@@ -2436,44 +2280,7 @@ function startTitleTranslationJob(job = {}) {
   aiJob = { ...normalized, sourceIds: uniqueSourceIds, startedAt };
   aiLast = null;
 
-  const worker = fork(REFRESH_WORKER_PATH, [], {
-    cwd: __dirname,
-    env: process.env,
-    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-  });
-  aiWorker = worker;
-  let workerResult = null;
-  let workerError = null;
-
-  worker.stdout.on('data', chunk => {
-    for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) {
-      console.log(`[ai-worker] ${line}`);
-    }
-  });
-  worker.stderr.on('data', chunk => {
-    for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) {
-      console.warn(`[ai-worker] ${line}`);
-    }
-  });
-  worker.on('message', message => {
-    if (!message || typeof message !== 'object') return;
-    if (message.type === 'done') {
-      workerResult = message.result || {};
-      return;
-    }
-    if (message.type === 'error') {
-      workerError = message.error || { message: 'AI worker failed' };
-    }
-  });
-  worker.on('error', error => {
-    workerError = error;
-  });
-  worker.on('exit', (code, signal) => {
-    const failed = workerError || code;
-    if (failed) console.warn('AI worker exited with error:', workerError && workerError.message ? workerError.message : code);
-    finishAiJob({ result: workerResult, error: workerError, code, signal });
-  });
-  worker.send({ type: 'run', job: { ...normalized, sourceIds: uniqueSourceIds } });
+  aiWorker = runBackgroundWorker({ ...normalized, sourceIds: uniqueSourceIds }, null, finishAiJob);
 
   return {
     started: true,
@@ -2482,16 +2289,9 @@ function startTitleTranslationJob(job = {}) {
   };
 }
 
-function startBackgroundJob(job = {}) {
-  const normalized = normalizeBackgroundJob(job);
-  if (normalized.kind === 'title-translation') return startTitleTranslationJob(normalized);
-  return startFetchJob(normalized);
-}
-
 function doRefreshAll() {
-  return startBackgroundJob({
-    kind: 'refresh',
-    sourceIds: defaultRefreshSourceIds(),
+  return startFetchJob({
+    sourceIds: fetcher.getEnabledSourceIds({ includeManual: false }),
     reason: 'full-refresh',
   });
 }
@@ -2514,8 +2314,7 @@ function triggerSourceInteractionRefresh(sourceId, reason = 'interaction') {
   if (cooldown && now - last < cooldown) {
     return { started: false, skipped: 'cooldown', nextAllowedAt: last + cooldown };
   }
-  const result = startBackgroundJob({
-    kind: 'refresh',
+  const result = startFetchJob({
     sourceId: src.id,
     sourceIds: [src.id],
     reason,
@@ -2549,26 +2348,18 @@ function sourceRefreshCost(source) {
 
 function freshnessCandidates() {
   const now = Date.now();
-  return fetcher.getSourcesMeta()
-    .map(meta => {
-      const source = fetcher.getSourceById(meta.id);
+  return fetcher.getRefreshCandidates()
+    .map(({ source, fetchedAt }) => {
       const interval = sourceRefreshInterval(source);
-      const fetchedAt = Number(meta.fetchedAt) || 0;
-      const age = fetchedAt ? now - fetchedAt : Infinity;
+      const age = Number(fetchedAt) ? now - Number(fetchedAt) : Infinity;
       const overdueRatio = interval ? age / interval : 0;
       const priority = sourceRefreshPriority(source);
       const cost = sourceRefreshCost(source);
       const starvationBoost = overdueRatio >= 2 ? Math.min(4, overdueRatio - 1) : 0;
       const score = (overdueRatio * priority) + starvationBoost - (cost * 0.15);
-      return { meta, source, interval, age, overdueRatio, priority, cost, score };
+      return { source, interval, age, overdueRatio, cost, score };
     })
-    .filter(item => (
-      item.source
-      && item.interval
-      && item.meta.enabled
-      && !item.source.manual
-      && item.age >= item.interval
-    ))
+    .filter(item => item.interval && item.age >= item.interval)
     .sort((a, b) => (
       b.score - a.score
       || b.overdueRatio - a.overdueRatio
@@ -2590,8 +2381,7 @@ function triggerFreshnessRefresh() {
     cost += item.cost;
   }
   if (!selected.length) return { started: false, skipped: 'no stale sources' };
-  return startBackgroundJob({
-    kind: 'refresh',
+  return startFetchJob({
     sourceIds: selected.map(item => item.source.id),
     reason: 'freshness-sweep',
   });
@@ -2918,6 +2708,7 @@ app.get('/api/me/entry-states', requireLogin, (req, res) => {
 });
 
 app.get('/api/me/annotations', requireLogin, (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
   const limit = Math.max(1, Math.min(200, Number.parseInt(req.query.limit, 10) || 100));
   res.json({ annotations: store.getUserAnnotations(req.user.id, { limit }) });
 });
@@ -3423,20 +3214,14 @@ app.get('/api/contributors/:id', (req, res) => {
   const contributor = store.getContributor(req.params.id, req.user);
   if (!contributor) return res.status(404).json({ error: 'contributor not found' });
   const limit = Math.max(1, Math.min(200, Number.parseInt(req.query.limit, 10) || 100));
-  const translations = store.getUserTranslations(contributor.id, { limit });
-  const onepages = store.getUserOnepages(contributor.id, { limit });
-  const messages = store.getUserChatMessages(contributor.id, { limit });
+  const { counts, ...assets } = contributorAssets(contributor.id, limit);
   const likedEntries = store.getUserEntryReactions(contributor.id, { limit, reaction: 'like' });
   res.json({
     contributor,
-    translations,
-    onepages,
-    messages,
+    ...assets,
     likedEntries,
     counts: {
-      translation: translations.length,
-      onepage: onepages.length,
-      chat: messages.length,
+      ...counts,
       likes: likedEntries.length,
       helpful: Number(contributor.helpfulCount) || 0,
       helpfulAssets: Number(contributor.helpfulAssets) || 0,
@@ -3456,7 +3241,7 @@ app.post('/api/contributors/:id/follow', requireLogin, (req, res) => {
 
 app.post('/api/me/entry-state', requireLogin, (req, res) => {
   const { entryId, read, starred, viewed } = req.body || {};
-  const entry = fetcher.getEntryById(entryId, req.user);
+  const entry = store.getEntryReference(entryId);
   if (!entry) return res.status(404).json({ error: 'entry not found' });
   try {
     const entryState = store.setUserEntryState(req.user.id, entry.id, {
@@ -3472,12 +3257,8 @@ app.post('/api/me/entry-state', requireLogin, (req, res) => {
 
 app.post('/api/me/entry-states/read', requireLogin, (req, res) => {
   const requested = Array.isArray(req.body && req.body.entryIds) ? req.body.entryIds : [];
-  const entryIds = requested
-    .map(id => fetcher.getEntryById(id))
-    .filter(Boolean)
-    .map(entry => entry.id);
   try {
-    res.json({ states: store.markEntriesRead(req.user.id, entryIds) });
+    res.json({ states: store.markEntriesRead(req.user.id, requested) });
   } catch (e) {
     sendError(res, e, 'entry states update failed');
   }
@@ -3580,21 +3361,24 @@ app.delete('/api/entry/:id', requireAdmin, (req, res) => {
   }
 });
 
-app.post('/api/entry/:id/view', (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id, req.user);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+function requireEntryReference(req, res, next) {
+  req.entry = store.getEntryReference(req.params.id);
+  if (!req.entry) return res.status(404).json({ error: 'entry not found' });
+  next();
+}
+
+app.post('/api/entry/:id/view', requireEntryReference, (req, res) => {
   try {
-    store.recordEntryView(entry.id);
-    triggerSourceInteractionRefresh(entry.sourceId, 'entry-view');
-    res.json({ stats: store.getEntryStats([entry.id], req.user)[entry.id] });
+    const stats = store.recordEntryView(req.entry.id, req.user);
+    triggerSourceInteractionRefresh(req.entry.sourceId, 'entry-view');
+    res.json({ stats });
   } catch (e) {
     sendError(res, e, 'record entry view failed');
   }
 });
 
-app.post('/api/entry/:id/reaction', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id, req.user);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+app.post('/api/entry/:id/reaction', requireLogin, requireEntryReference, (req, res) => {
+  const { entry } = req;
   try {
     const reaction = String((req.body && req.body.reaction) || '').trim().toLowerCase();
     const stats = store.setEntryReaction(entry.id, req.user.id, reaction);
@@ -3804,16 +3588,14 @@ app.post('/api/entry/:id/assets/:type/helpful', requireLogin, (req, res) => {
   }
 });
 
-app.get('/api/entry/:id/annotations', (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+app.get('/api/entry/:id/annotations', requireEntryReference, (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
-  res.json({ annotations: store.getAnnotations(entry.id, req.user) });
+  res.json({ annotations: store.getAnnotations(req.entry.id, req.user) });
 });
 
-app.post('/api/entry/:id/annotations', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+app.post('/api/entry/:id/annotations', requireLogin, requireEntryReference, (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const { entry } = req;
   try {
     const quote = String((req.body && req.body.quote) || '').trim();
     if (!quote) return res.status(400).json({ error: 'annotation quote is required' });
@@ -3834,9 +3616,9 @@ app.post('/api/entry/:id/annotations', requireLogin, (req, res) => {
   }
 });
 
-app.delete('/api/entry/:id/annotations/:annotationId', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+app.delete('/api/entry/:id/annotations/:annotationId', requireLogin, requireEntryReference, (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const { entry } = req;
   try {
     const deleted = store.deleteAnnotation(entry.id, req.params.annotationId, req.user);
     if (!deleted) return res.status(404).json({ error: 'annotation not found' });
@@ -3861,15 +3643,12 @@ app.post('/api/entry/:id/chat', requireLogin, async (req, res) => {
   }
 });
 
-app.get('/api/entry/:id/chat', (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
-  res.json({ messages: store.getChatMessages(entry.id, req.user) });
+app.get('/api/entry/:id/chat', requireEntryReference, (req, res) => {
+  res.json({ messages: store.getChatMessages(req.entry.id, req.user) });
 });
 
-app.post('/api/entry/:id/chat/:messageId/helpful', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+app.post('/api/entry/:id/chat/:messageId/helpful', requireLogin, requireEntryReference, (req, res) => {
+  const { entry } = req;
   try {
     const helpful = req.body && typeof req.body.helpful === 'boolean'
       ? req.body.helpful
@@ -3896,9 +3675,8 @@ app.post('/api/entry/:id/chat/:messageId/helpful', requireLogin, (req, res) => {
   }
 });
 
-app.delete('/api/entry/:id/chat/:messageId', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
+app.delete('/api/entry/:id/chat/:messageId', requireLogin, requireEntryReference, (req, res) => {
+  const { entry } = req;
   try {
     const deleted = store.deleteChatMessage(entry.id, req.params.messageId, req.user);
     if (!deleted) return res.status(404).json({ error: 'chat message not found' });
@@ -3910,7 +3688,7 @@ app.delete('/api/entry/:id/chat/:messageId', requireLogin, (req, res) => {
 
 app.post('/api/translate-titles', requireAdmin, async (req, res) => {
   try {
-    const translated = await translateMissingTitles(parseInt((req.body && req.body.limit) || TITLE_TRANSLATION_LIMIT, 10));
+    const translated = await translateMissingTitles(req.body?.limit ? parseInt(req.body.limit, 10) : undefined);
     res.json({ translated });
   } catch (e) {
     sendError(res, e, 'title translation failed');
@@ -3925,8 +3703,7 @@ app.post('/api/refresh', requireLogin, async (req, res) => {
     if (!fetcher.isEnabled(src) && req.user.role !== 'admin') {
       return res.status(403).json({ error: '这个信息源暂未启用' });
     }
-    const result = startBackgroundJob({
-      kind: 'refresh',
+    const result = startFetchJob({
       sourceId: src.id,
       sourceIds: [src.id],
     });
@@ -3970,8 +3747,7 @@ app.post('/api/sources', requireAdmin, async (req, res) => {
       return res.status(result.created ? 201 : 200).json(result);
     }
     const source = fetcher.createCustomSource(req.body);
-    const refresh = startBackgroundJob({
-      kind: 'refresh',
+    const refresh = startFetchJob({
       sourceId: source.id,
       sourceIds: [source.id],
       reason: 'custom-source-created',
@@ -3994,8 +3770,7 @@ app.post('/api/sources/:id/toggle', requireAdmin, async (req, res) => {
     return res.status(400).json({ error: '这个信息源没有可用的订阅地址' });
   }
   const source = fetcher.setEnabled(src.id, enabled);
-  if (enabled) startBackgroundJob({
-    kind: 'refresh',
+  if (enabled) startFetchJob({
     sourceId: src.id,
     sourceIds: [src.id],
   });
@@ -4063,8 +3838,7 @@ app.patch('/api/sources/:id', requireAdmin, (req, res) => {
       });
     }
     if (source.enabled && (!current.enabled || hasCustomConfig)) {
-      startBackgroundJob({
-        kind: 'refresh',
+      startFetchJob({
         sourceId: source.id,
         sourceIds: [source.id],
       });

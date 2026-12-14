@@ -8,45 +8,16 @@ const { DatabaseSync } = require('node:sqlite');
 const { createPeriodicalsModule } = require('../lib/periodicals');
 const { computePeriodicalContentHash } = require('../lib/periodical-summary');
 const { createTempDataDir } = require('./helpers/temp-data-dir');
+const { createPeriodicalDatabase } = require('./helpers/periodical-database');
+const { shanghaiDayStart, naturalMonthKeys, seedFrozenDaily } = require('./helpers/periodical-rollup');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const execFileAsync = promisify(execFile);
 const projectDir = path.resolve(__dirname, '..');
 
-function shanghaiDayStart(periodKey) {
-  return Date.parse(`${periodKey}T00:00:00.000+08:00`);
-}
-
-function naturalMonthKeys(periodKey) {
-  const [year, month] = periodKey.split('-').map(Number);
-  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  return Array.from({ length: days }, (_, index) => (
-    `${year}-${String(month).padStart(2, '0')}-${String(index + 1).padStart(2, '0')}`
-  ));
-}
-
-function fixtureDatabase(databasePath = ':memory:') {
-  const db = new DatabaseSync(databasePath);
+function fixtureDatabase(databasePath) {
+  const db = createPeriodicalDatabase(databasePath);
   db.exec(`
-    PRAGMA foreign_keys = ON;
-    CREATE TABLE entries (
-      id TEXT PRIMARY KEY,
-      source_id TEXT NOT NULL,
-      title TEXT NOT NULL,
-      link TEXT,
-      published_ts INTEGER DEFAULT 0,
-      summary TEXT,
-      content TEXT,
-      content_hash TEXT,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      deleted_at INTEGER
-    );
-    CREATE TABLE entry_translations (
-      entry_id TEXT PRIMARY KEY,
-      title_zh TEXT,
-      summary_zh TEXT
-    );
     CREATE TABLE entry_stats (
       entry_id TEXT PRIMARY KEY,
       view_count INTEGER NOT NULL DEFAULT 0,
@@ -54,275 +25,8 @@ function fixtureDatabase(databasePath = ':memory:') {
       updated_at INTEGER NOT NULL,
       FOREIGN KEY(entry_id) REFERENCES entries(id) ON DELETE CASCADE
     );
-    CREATE TABLE source_preferences (
-      source_id TEXT PRIMARY KEY,
-      enabled INTEGER NOT NULL,
-      editorial_priority TEXT NOT NULL,
-      display_order INTEGER NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE TABLE custom_sources (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      feed_url TEXT NOT NULL,
-      site_url TEXT NOT NULL DEFAULT '',
-      category TEXT NOT NULL,
-      description TEXT NOT NULL DEFAULT '',
-      labels_json TEXT NOT NULL DEFAULT '[]',
-      archived_at INTEGER,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL
-    );
   `);
   return db;
-}
-
-function seedFrozenDaily(db, {
-  periodKey,
-  volumeNo,
-  events = [],
-  frozen = true,
-  storedPeriodKey = periodKey,
-  contentHashOverride,
-  coverageStartedAt,
-}) {
-  const issueId = `periodical:daily:${periodKey}`;
-  const periodStartAt = shanghaiDayStart(periodKey);
-  const periodEndAt = periodStartAt + DAY_MS;
-  const themes = [];
-  const themeByKey = new Map();
-  const dailyEvents = [];
-  const evidence = [];
-
-  events.forEach((fixture, displayOrder) => {
-    const themeKey = fixture.themeKey || 'products_tools';
-    if (!themeByKey.has(themeKey)) {
-      const theme = {
-        id: `${issueId}:theme:${themeKey}`,
-        themeKey,
-        title: fixture.themeTitle || '产品与工具',
-        trendNote: '本日主题趋势来自冻结快照。',
-        displayOrder: themes.length,
-      };
-      themes.push(theme);
-      themeByKey.set(themeKey, theme);
-    }
-    const eventId = `${issueId}:event:${fixture.key}`;
-    const fixtureEvidence = fixture.evidence || [{
-      entryId: `${periodKey}:${fixture.key}:entry`,
-      sourceId: fixture.sourceId || `source-${volumeNo}`,
-      sourceName: fixture.sourceName || `Source ${volumeNo}`,
-      title: fixture.title,
-      titleZh: null,
-      link: fixture.link || `https://source-${volumeNo}.example/${fixture.key}`,
-      summary: fixture.summary || '冻结日报摘要。',
-      contentHash: `${periodKey}-${fixture.key}-content`,
-      publishedAt: fixture.publishedAt || periodStartAt + (12 * 60 * 60 * 1000),
-    }];
-    const dailyEvidence = fixtureEvidence.map((item, evidenceOrder) => {
-      db.prepare(`
-        INSERT OR IGNORE INTO entries (
-          id, source_id, title, link, published_ts, summary, content,
-          content_hash, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        item.entryId,
-        item.sourceId,
-        item.title,
-        item.link,
-        item.publishedAt,
-        item.summary,
-        item.summary,
-        `current-${item.contentHash}`,
-        item.publishedAt,
-        item.publishedAt,
-      );
-      return {
-        eventId,
-        entryId: item.entryId,
-        sourceId: item.sourceId,
-        sourceName: item.sourceName,
-        sourceLabels: ['产品'],
-        editorialPriority: 'high',
-        entryTitle: item.title,
-        entryTitleZh: item.titleZh,
-        entryLink: item.link,
-        canonicalUrl: item.link,
-        summaryExcerpt: item.summary,
-        contentHash: item.contentHash,
-        effectivePublishedAt: item.publishedAt,
-        timestampFallback: Boolean(item.timestampFallback),
-        isPrimary: evidenceOrder === 0,
-        displayOrder: evidenceOrder,
-      };
-    });
-    evidence.push(...dailyEvidence);
-    dailyEvents.push({
-      id: eventId,
-      themeId: themeByKey.get(themeKey).id,
-      eventKey: `${periodKey}:${fixture.key}`,
-      topicKey: fixture.topicKey || `topic:${fixture.key}`,
-      title: fixture.title,
-      summary: fixture.summary || '冻结日报摘要。',
-      summaryEvidenceIds: [dailyEvidence[0].entryId],
-      whySelected: `日报重要性 ${fixture.score} 分。`,
-      effectiveAt: Math.max(...dailyEvidence.map(item => item.effectivePublishedAt)),
-      firstSeenAt: Math.min(...dailyEvidence.map(item => item.effectivePublishedAt)),
-      lastSeenAt: Math.max(...dailyEvidence.map(item => item.effectivePublishedAt)),
-      importanceScore: fixture.score,
-      score: {
-        version: 'importance-v1',
-        confirmation: { independentSourceCount: dailyEvidence.length },
-      },
-      cluster: {
-        version: 'event-cluster-v1',
-        entryIds: dailyEvidence.map(item => item.entryId),
-      },
-      displayOrder,
-    });
-  });
-
-  const issue = {
-    id: issueId,
-    cadence: 'daily',
-    periodKey,
-    volumeNo,
-    timezone: 'Asia/Shanghai',
-    periodStartAt,
-    periodEndAt,
-    coverageStartedAt: coverageStartedAt === undefined ? periodStartAt : coverageStartedAt,
-    status: 'frozen',
-    revision: 1,
-    overview: events.length ? '本日冻结日报包含可复核事件。第二句。' : '本日为空日报。第二句。',
-    selectionVersion: 'importance-v1',
-    summaryVersion: 'constrained-summary-v1',
-    sourceInputHash: `source-input:${periodKey}`,
-    selectionContext: { fixture: true },
-    inputHash: `input:${periodKey}`,
-    contentHash: '',
-    summaryStatus: 'fallback',
-    provider: null,
-    model: null,
-    lastBuiltAt: periodEndAt,
-    frozenAt: periodEndAt + 1,
-  };
-  issue.contentHash = computePeriodicalContentHash({
-    issue,
-    themes,
-    events: dailyEvents,
-    evidence,
-  });
-  const storedContentHash = contentHashOverride === undefined
-    ? issue.contentHash
-    : contentHashOverride;
-  db.prepare(`
-    INSERT INTO periodical_issues (
-      id, cadence, period_key, volume_no, timezone,
-      period_start_at, period_end_at, coverage_started_at,
-      status, revision, overview, selection_version, summary_version,
-      source_input_hash, selection_context_json, input_hash, content_hash,
-      summary_status, provider, model, last_built_at, frozen_at,
-      created_at, updated_at
-    ) VALUES (
-      ?, 'daily', ?, ?, 'Asia/Shanghai',
-      ?, ?, ?,
-      'finalizing', 1, ?, ?, ?,
-      ?, ?, ?, ?,
-      'fallback', NULL, NULL, ?, ?,
-      ?, ?
-    )
-  `).run(
-    issue.id,
-    storedPeriodKey,
-    issue.volumeNo,
-    issue.periodStartAt,
-    issue.periodEndAt,
-    issue.coverageStartedAt,
-    issue.overview,
-    issue.selectionVersion,
-    issue.summaryVersion,
-    issue.sourceInputHash,
-    JSON.stringify(issue.selectionContext),
-    issue.inputHash,
-    storedContentHash,
-    issue.lastBuiltAt,
-    issue.frozenAt,
-    issue.periodStartAt,
-    issue.frozenAt,
-  );
-  const insertTheme = db.prepare(`
-    INSERT INTO periodical_themes (
-      id, issue_id, theme_key, title, trend_note, display_order
-    ) VALUES (?, ?, ?, ?, ?, ?)
-  `);
-  themes.forEach(theme => insertTheme.run(
-    theme.id,
-    issueId,
-    theme.themeKey,
-    theme.title,
-    theme.trendNote,
-    theme.displayOrder,
-  ));
-  const insertEvent = db.prepare(`
-    INSERT INTO periodical_events (
-      id, issue_id, theme_id, event_key, topic_key, title, summary,
-      summary_evidence_json, why_selected, effective_at,
-      first_seen_at, last_seen_at, importance_score,
-      score_json, cluster_json, display_order
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  dailyEvents.forEach(event => insertEvent.run(
-    event.id,
-    issueId,
-    event.themeId,
-    event.eventKey,
-    event.topicKey,
-    event.title,
-    event.summary,
-    JSON.stringify(event.summaryEvidenceIds),
-    event.whySelected,
-    event.effectiveAt,
-    event.firstSeenAt,
-    event.lastSeenAt,
-    event.importanceScore,
-    JSON.stringify(event.score),
-    JSON.stringify(event.cluster),
-    event.displayOrder,
-  ));
-  const insertEvidence = db.prepare(`
-    INSERT INTO periodical_event_evidence (
-      event_id, entry_id, source_id, source_name, source_labels_json,
-      editorial_priority, entry_title, entry_title_zh, entry_link,
-      canonical_url, summary_excerpt, content_hash,
-      effective_published_at, timestamp_fallback, is_primary, display_order
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  evidence.forEach(item => insertEvidence.run(
-    item.eventId,
-    item.entryId,
-    item.sourceId,
-    item.sourceName,
-    JSON.stringify(item.sourceLabels),
-    item.editorialPriority,
-    item.entryTitle,
-    item.entryTitleZh,
-    item.entryLink,
-    item.canonicalUrl,
-    item.summaryExcerpt,
-    item.contentHash,
-    item.effectivePublishedAt,
-    item.timestampFallback ? 1 : 0,
-    item.isPrimary ? 1 : 0,
-    item.displayOrder,
-  ));
-  if (frozen) {
-    db.prepare(`
-      UPDATE periodical_issues
-      SET status = 'frozen'
-      WHERE id = ? AND status = 'finalizing'
-    `).run(issue.id);
-  }
-  return { issue, themes, events: dailyEvents, evidence };
 }
 
 function seedRawMonthlyIssue(db, {
@@ -2258,6 +1962,36 @@ test('Monthly keeps the earliest Frozen Daily snapshot when one Entry is frozen 
     assert.equal(monthly.evidence[0].timestampFallback, true);
   } finally {
     db.close();
+  }
+});
+
+test('Monthly sync expires new missing inputs at the deadline but preserves scheduled polls', async () => {
+  const deadline = shanghaiDayStart('2026-05-01') + 3 * DAY_MS;
+  const poll = 5 * 60 * 1000;
+  for (const offset of [-poll, -poll + 1, -1, 0, 1]) {
+    const db = fixtureDatabase();
+    try {
+      const periodicals = createPeriodicalsModule({ db, mode: 'shadow', logger: () => {} });
+      seedFrozenDaily(db, { periodKey: '2026-04-01', volumeNo: 1 });
+      const sync = now => periodicals.syncMonthlyRollup({ now }).issues
+        .find(item => item.periodKey === '2026-04');
+      const first = sync(deadline + offset);
+      const due = deadline + offset + (offset < 0 ? poll : 0);
+      let expired = first.job;
+      if (offset < 0) {
+        assert.equal(first.job.nextRetryAt, due);
+        if (due > deadline) assert.equal(sync(deadline).action, 'noop');
+        assert.equal(await periodicals.runNextBuild({ now: due - 1 }), null);
+        expired = await periodicals.runNextBuild({ now: due });
+      }
+      assert.equal(expired.id, first.job.id);
+      assert.equal(expired.status, 'failed');
+      assert.equal(expired.errorCode, 'ERR_PERIODICAL_MONTHLY_INPUTS_EXPIRED');
+      assert.equal(expired.nextRetryAt, null);
+      assert.equal(sync(due + 1).job.completedAt, due);
+    } finally {
+      db.close();
+    }
   }
 });
 

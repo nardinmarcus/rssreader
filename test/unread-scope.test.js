@@ -1,71 +1,21 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
-const net = require('net');
 const path = require('path');
-const { spawn } = require('child_process');
 const { DatabaseSync } = require('node:sqlite');
+const { startTestServer, stopServer } = require('./helpers/test-server');
 const { createTempDataDir } = require('./helpers/temp-data-dir');
 const appFunctions = require('./helpers/workspace-app');
 
 const projectDir = path.join(__dirname, '..');
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(error => error ? reject(error) : resolve(port));
-    });
+function startServer(dataDir) {
+  return startTestServer(dataDir, {
+    SOURCE_INTERACTION_REFRESH_COOLDOWN_MS: String(Number.MAX_SAFE_INTEGER),
+    ADMIN_EMAIL: 'admin@example.com',
+    ADMIN_PASSWORD: 'test-password-123',
+    COOKIE_SECURE: '0',
   });
-}
-
-async function startServer(dataDir) {
-  const port = await freePort();
-  const logs = [];
-  const child = spawn(process.execPath, ['server.js'], {
-    cwd: projectDir,
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      HOST: '127.0.0.1',
-      PORT: String(port),
-      NAMOO_READER_DATA_DIR: dataDir,
-      STARTUP_REFRESH_DELAY_MS: '-1',
-      FRESHNESS_SWEEP_INTERVAL_MS: '-1',
-      SOURCE_INTERACTION_REFRESH_COOLDOWN_MS: String(Number.MAX_SAFE_INTEGER),
-      ADMIN_EMAIL: 'admin@example.com',
-      ADMIN_PASSWORD: 'test-password-123',
-      COOKIE_SECURE: '0',
-      UMAMI_SRC: '',
-      UMAMI_WEBSITE_ID: '',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  child.stdout.on('data', chunk => logs.push(String(chunk)));
-  child.stderr.on('data', chunk => logs.push(String(chunk)));
-  const baseUrl = `http://127.0.0.1:${port}`;
-  for (let attempt = 0; attempt < 80; attempt++) {
-    if (child.exitCode !== null) throw new Error(`server exited early: ${logs.join('')}`);
-    try {
-      const response = await fetch(`${baseUrl}/api/sources`);
-      if (response.ok) return { child, baseUrl };
-    } catch { /* retry */ }
-    await new Promise(resolve => setTimeout(resolve, 50));
-  }
-  child.kill('SIGTERM');
-  throw new Error(`server did not start: ${logs.join('')}`);
-}
-
-async function stopServer(server) {
-  if (!server || server.child.exitCode !== null) return;
-  server.child.kill('SIGTERM');
-  await Promise.race([
-    new Promise(resolve => server.child.once('exit', resolve)),
-    new Promise(resolve => setTimeout(resolve, 2000)),
-  ]);
-  if (server.child.exitCode === null) server.child.kill('SIGKILL');
 }
 
 function seedSource(dataDir, { sourceId, category, count, baseTime }) {
@@ -122,6 +72,59 @@ test('unread scope lists exactly the entry ids each sidebar tab loads on its fir
     }
     // Newest five news entries are newer than every article, so they lead the "all" page.
     assert.deepEqual(scope.categories.all.slice(0, 5), scope.categories.news);
+  } finally {
+    await stopServer(server);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('mixed pages extend the cached unread scope and drop deleted or hidden entries', { timeout: 60000 }, async () => {
+  const dataDir = createTempDataDir('namoo-unread-pages-');
+  let server;
+  try {
+    server = await startServer(dataDir);
+    const { baseUrl } = server;
+    const sourceId = 'custom-episodes';
+    seedSource(dataDir, { sourceId, category: 'podcast', count: 401, baseTime: Date.now() - 500 * 60000 });
+    const db = new DatabaseSync(path.join(dataDir, 'qmreader.sqlite'));
+    try {
+      // The last arrival has no publication date. It must not displace any dated episode.
+      db.prepare(`UPDATE entries SET platform_identity = 'xiaoyuzhou:show:episode:last',
+        published = NULL, published_ts = 0 WHERE id = ?`).run('u-custom-episodes-0400');
+    } finally {
+      db.close();
+    }
+
+    const readScope = () => getJson(baseUrl, '/api/entries/unread-scope');
+    const scope = await readScope();
+    const expected = Array.from({ length: 400 }, (_, i) => `u-custom-episodes-${String(399 - i).padStart(4, '0')}`);
+    for (const tab of ['all', 'podcast']) {
+      assert.deepEqual(scope.categories[tab], expected.slice(0, 100));
+      for (const limit of [100, 200, 400]) {
+        const url = `/api/entries?limit=${limit}${tab === 'all' ? '' : '&category=podcast'}`;
+        const response = await fetch(baseUrl + url);
+        assert.equal(response.status, 200);
+        if (limit === 100) assert.match(response.headers.get('server-timing'), /desc="hit"/);
+        const { entries } = await response.json();
+        assert.deepEqual(entries.map(item => item.id), expected.slice(0, limit), url);
+      }
+    }
+    const login = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@example.com', password: 'test-password-123' }),
+    });
+    assert.equal(login.status, 200);
+    const headers = { Cookie: login.headers.get('set-cookie').split(';')[0], 'Content-Type': 'application/json' };
+    const deleted = await fetch(`${baseUrl}/api/entry/${expected[0]}`, { method: 'DELETE', headers });
+    assert.equal(deleted.status, 200);
+    assert.deepEqual((await readScope()).categories.podcast, expected.slice(1, 101));
+    const disabled = await fetch(`${baseUrl}/api/sources/${sourceId}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ enabled: false }),
+    });
+    assert.equal(disabled.status, 200);
+    const hidden = await readScope();
+    assert.deepEqual(hidden.categories.podcast, []);
+    assert.deepEqual(hidden.categories.all, []);
   } finally {
     await stopServer(server);
     fs.rmSync(dataDir, { recursive: true, force: true });

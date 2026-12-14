@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const fs = require('fs');
 const path = require('path');
+const { setTimeout: delay } = require('node:timers/promises');
 const { createTempDataDir } = require('./helpers/temp-data-dir');
 
 const dataDir = createTempDataDir('translation-worker-retry-wake-');
@@ -85,32 +86,19 @@ test('retry and abandoned-lease jobs expose a durable next wake time to the work
   assert.match(workerSource, /Math\.min\(1000,/);
 });
 
-async function waitForWorkerStarts(stateFile, expected, timeoutMs = 1_500) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const count = Number(fs.readFileSync(stateFile, 'utf8'));
-      if (count >= expected) return count;
-    } catch { /* worker has not started yet */ }
-    await new Promise(resolve => setTimeout(resolve, 25));
-  }
-  return 0;
-}
-
 test('server boundedly restarts an abnormal translation worker while durable jobs remain active', {
   timeout: 5_000,
-}, async () => {
+}, async t => {
   seedJob();
   const workerFile = path.join(dataDir, 'crash-once-translation-worker.js');
   const stateFile = path.join(dataDir, 'crash-once-worker-state');
+  fs.writeFileSync(stateFile, '');
   fs.writeFileSync(workerFile, `
     const fs = require('fs');
     const stateFile = process.env.TRANSLATION_WORKER_TEST_STATE;
-    let count = 0;
-    try { count = Number(fs.readFileSync(stateFile, 'utf8')) || 0; } catch {}
-    count += 1;
-    fs.writeFileSync(stateFile, String(count));
-    if (count === 1) process.exit(23);
+    const first = fs.statSync(stateFile).size === 0;
+    fs.appendFileSync(stateFile, process.hrtime.bigint() + '\\n');
+    if (first) process.exit(23);
     setInterval(() => {}, 1000);
   `);
 
@@ -131,7 +119,15 @@ test('server boundedly restarts an abnormal translation worker while durable job
   });
 
   try {
-    assert.equal(await waitForWorkerStarts(stateFile, 2), 2);
+    // Measure the restart itself, not server boot or the test runner's polling delay.
+    let starts;
+    do {
+      await delay(25, undefined, { signal: t.signal });
+      starts = fs.readFileSync(stateFile, 'utf8').trim().split('\n');
+    } while (starts.length < 2);
+    assert.equal(starts.length, 2);
+    const restartMs = Number(BigInt(starts[1]) - BigInt(starts[0])) / 1e6;
+    assert.ok(restartMs <= 1_500, `translation worker restart took ${restartMs}ms`);
   } finally {
     try { process.kill(-child.pid, 'SIGTERM'); } catch { /* process already exited */ }
   }

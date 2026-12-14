@@ -18,6 +18,14 @@ _Avoid_: bundled feed, default subscription, hard-coded source
 A publication subscribed by an administrator for the current workspace without making it part of Namoo Reader's shared curation.
 _Avoid_: built-in source, temporary feed
 
+**Mixed List**:
+The chronological reading list across enabled sources, either for all categories or one category. Undated ordinary feed entries take their place by first arrival, but undated WeChat and Xiaoyuzhou imports do not count as newly published.
+_Avoid_: source history
+
+**Unread Scope**:
+The first 100 entries (or fewer if the list is shorter) in a sidebar tab's **Mixed List**, before subtracting the reader's read entries.
+_Avoid_: all unread entries, time window
+
 ## Curated Periodicals
 
 **Daily Input Snapshot**:

@@ -2,11 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
 const fs = require('fs');
-const net = require('net');
 const path = require('path');
 const vm = require('vm');
 const { spawn } = require('child_process');
 const { DatabaseSync } = require('node:sqlite');
+const { startTestServer, stopServer } = require('./helpers/test-server');
 const { createTempDataDir } = require('./helpers/temp-data-dir');
 
 const projectDir = path.join(__dirname, '..');
@@ -16,68 +16,19 @@ const BANNATIE_KEY = 'xiaoyuzhou:62382c1103bea1ebfffa1c00';
 const BANNATIE_FEED_URL = 'https://proxy.wavpub.com/caffebreve.xml';
 const WAVPUB_LICENSE_URL = 'https://wav.pub/copyright/podcast-license-v2';
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(error => error ? reject(error) : resolve(port));
-    });
+function startServer(dataDir, env = {}) {
+  return startTestServer(dataDir, {
+    SOURCE_CATALOG_REFRESH_INTERVAL_MS: '-1',
+    SOURCE_BACKFILL_BATCH_DELAY_MS: '5',
+    SOURCE_BACKFILL_RETRY_BASE_MS: '10',
+    ADMIN_EMAIL: 'admin@example.com',
+    ADMIN_PASSWORD: 'test-password-123',
+    ADMIN_NAME: '大月 Namoo',
+    COOKIE_SECURE: '0',
+    NODE_OPTIONS: `--require=${preloadPath}`,
+    SOURCE_CATALOG_FEED_URL: 'https://catalog-fixtures.example/opml/bestblogs_wechat2rss.xml',
+    ...env,
   });
-}
-
-async function startServer(dataDir, env = {}) {
-  const port = await freePort();
-  const logs = [];
-  const child = spawn(process.execPath, ['server.js'], {
-    cwd: projectDir,
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      HOST: '127.0.0.1',
-      PORT: String(port),
-      NAMOO_READER_DATA_DIR: dataDir,
-      STARTUP_REFRESH_DELAY_MS: '-1',
-      FRESHNESS_SWEEP_INTERVAL_MS: '-1',
-      SOURCE_CATALOG_REFRESH_INTERVAL_MS: '-1',
-      SOURCE_BACKFILL_BATCH_DELAY_MS: '5',
-      SOURCE_BACKFILL_RETRY_BASE_MS: '10',
-      ADMIN_EMAIL: 'admin@example.com',
-      ADMIN_PASSWORD: 'test-password-123',
-      ADMIN_NAME: '大月 Namoo',
-      COOKIE_SECURE: '0',
-      UMAMI_SRC: '',
-      UMAMI_WEBSITE_ID: '',
-      NODE_OPTIONS: `--require=${preloadPath}`,
-      SOURCE_CATALOG_FEED_URL: 'https://catalog-fixtures.example/opml/bestblogs_wechat2rss.xml',
-      ...env,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  child.stdout.on('data', chunk => logs.push(String(chunk)));
-  child.stderr.on('data', chunk => logs.push(String(chunk)));
-  const baseUrl = `http://127.0.0.1:${port}`;
-  for (let attempt = 0; attempt < 80; attempt += 1) {
-    if (child.exitCode !== null) throw new Error(`server exited early: ${logs.join('')}`);
-    try {
-      const response = await fetch(`${baseUrl}/api/sources`);
-      if (response.ok) {
-        return {
-          child,
-          baseUrl,
-          logs,
-          async stop() {
-            child.kill('SIGTERM');
-            await new Promise(resolve => child.once('exit', resolve));
-          },
-        };
-      }
-    } catch { /* wait for boot */ }
-    await new Promise(resolve => setTimeout(resolve, 50));
-  }
-  child.kill('SIGTERM');
-  throw new Error(`server did not start: ${logs.join('')}`);
 }
 
 async function jsonRequest(baseUrl, pathname, options = {}) {
@@ -304,7 +255,7 @@ test('verified show registration, >5 MiB snapshot -> restart -> full backfill/hi
 
     // 4. Restart server WITH backfill worker enabled (no new fetch needed: reads persisted >5 MiB snapshot!)
     const fetchCountBeforeRestart = readCaptures(capturePath).filter(r => r.url === BANNATIE_FEED_URL).length;
-    await server.stop();
+    await stopServer(server);
     server = await startServer(dataDir, {
       MOCK_BANNATIE_CAPTURE_PATH: capturePath,
       MOCK_BANNATIE_AI_CAPTURE_PATH: aiCapturePath,
@@ -420,7 +371,7 @@ test('verified show registration, >5 MiB snapshot -> restart -> full backfill/hi
     }
     throw err;
   } finally {
-    if (server) await server.stop();
+    await stopServer(server);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
@@ -612,7 +563,7 @@ test('conditional requests (max-age + 304), >16 MiB rejection, ordinary 5 MiB bo
     const srcSsrf = afterSsrf.body.sources.find(s => s.id === sourceId);
     assert.match(String(srcSsrf.error || ''), /本机|内网|private|loopback/i);
   } finally {
-    if (server) await server.stop();
+    await stopServer(server);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

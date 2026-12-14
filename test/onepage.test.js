@@ -190,3 +190,46 @@ test('only published Onepages enter public asset summaries, profiles, and helpfu
   assert.equal(reaction.helpful_count, 1);
   assert.equal(store.getEntryAssetReaction(entry.id, 'onepage', reader, generated.onepage.id).helpfulByMe, true);
 });
+
+test('public profiles preserve tied order, item-specific feedback and title ownership across limits', async t => {
+  const owner = user('profile-owner');
+  const reader = user('profile-reader');
+  const onepage = createOnepageModule({
+    store,
+    generatePayload: async () => ({ payload: payload(), provider: 'fake', model: 'fake-onepage' }),
+  });
+  t.mock.method(Date, 'now', () => 1700000000000);
+  for (const id of ['profile-z', 'profile-a', 'profile-hidden']) {
+    const { entry } = seedEntry(id);
+    const translation = { userId: owner.id, titleZh: `owner-${id}`, content: [{ target: 'translated' }] };
+    const tr = store.saveTranslation(id, translation);
+    const { onepage: page } = await onepage.generateOnepage(entry, { viewer: owner });
+    onepage.publishOnepage(page.id, { viewer: owner });
+    await onepage.generateOnepage(entry, { viewer: owner, force: true });
+    for (const [type, item] of [['translation', tr], ['onepage', page]]) {
+      assert.ok(store.setEntryAssetHelpful(id, type, reader.id, true, item.id));
+      assert.ok(store.setEntryAssetHelpful(id, type, owner.id, true, ''));
+    }
+    store.saveTranslation(id, { ...translation, userId: reader.id, titleZh: `latest-${id}` });
+  }
+  store.softDeleteEntry('profile-hidden');
+  for (const limit of [1, 2, 100, 201]) {
+    for (const [list, order] of [
+      [store.getUserTranslations, ['profile-z', 'profile-a']],
+      [store.getUserOnepages, ['profile-a', 'profile-z']],
+    ]) {
+      const rows = list(owner.id, { limit });
+      assert.deepEqual(rows.map(row => row.entryId), order.slice(0, limit));
+      for (const row of rows) {
+        assert.equal(row.helpfulCount, 1);
+        assert.equal(row.entry.titleZh, `${row.type === 'translation' ? 'owner' : 'latest'}-${row.entryId}`);
+      }
+    }
+  }
+  assert.deepEqual(store.getUserTranslations(reader.id).map(row => row.helpfulCount), [0, 0]);
+  const contributor = store.getContributor(owner.id);
+  assert.deepEqual([contributor.helpfulCount, contributor.helpfulAssets], [4, 4]);
+  const row = store.getContributors().find(item => item.id === owner.id);
+  assert.deepEqual([row.translationCount, row.onepageCount], [2, 2]);
+  assert.deepEqual([row.assetCount, row.helpfulCount, row.helpfulAssets], [4, 4, 4]);
+});

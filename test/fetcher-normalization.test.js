@@ -724,6 +724,51 @@ test('Hacker News original fetch and boot cleanup store a chrome-free summary', 
   }
 });
 
+test('Hacker News boot repair preserves fetched descriptions when the page has no usable lead', async t => {
+  const restoreDns = stubPublicDns(['hn-summary.example']);
+  t.after(restoreDns);
+  const meta = 'This book explains how to think about a change without losing sight of the problem.';
+  const lead = 'Reading carefully sometimes means following the links back to the original sources.';
+  const request = t.mock.method(globalThis, 'fetch');
+  for (const banner of ['Log in or sign up', 'Accept all cookies', 'You must be signed in']) {
+    for (const hasLead of [false, true]) {
+      const id = `hn-meta-${banner.length}-${hasLead}`;
+      store.upsertEntries([{
+        id, sourceId: 'hackernews', title: 'Book', link: `https://hn-summary.example/${id}`,
+        content: '<article class="hackernews-brief">HN</article>',
+      }]);
+      request.mock.mockImplementation(async () => new Response(`<html><head>
+        <meta name="description" content="${meta}"></head><body><main>
+        <p>${banner} to see all updates and receive notifications for every post on this website.</p>
+        <p>${hasLead ? lead : 'Tuesday 16:30.'}</p></main></body></html>`,
+      { headers: { 'content-type': 'text/html; charset=utf-8' } }));
+      const fetched = await fetcher.fetchEntryOriginal(store.getEntry(id));
+      assert.equal(fetched.summary, hasLead ? lead : meta);
+      fetcher.cleanupHackerNewsOriginalSummaries();
+      assert.equal(store.getEntry(id).summary, fetched.summary);
+      assert.equal(fetcher.cleanupHackerNewsOriginalSummaries(), 0);
+    }
+  }
+});
+
+test('Hacker News summary repair reaches a Unicode-safe fixed point at the storage limit', () => {
+  const id = 'hn-unicode';
+  store.upsertEntries([{ id, sourceId: 'hackernews', title: 'Unicode' }]);
+  for (const glyph of ['\u{1f33f}', '\u{20bb7}', 'x', ' ']) {
+    for (let size = 316; size <= 322; size++) {
+      const text = 'a'.repeat(size) + glyph + 'abcde';
+      store.updateEntryContent(id, {
+        content: `<article class="hn-original-article"><p>${text}</p></article>`,
+        summary: 'legacy', originalFetched: true,
+      });
+      fetcher.cleanupHackerNewsOriginalSummaries();
+      const { summary } = store.getEntry(id);
+      assert.ok(text.startsWith(summary) && summary.length >= 319 && summary.length <= 320);
+      assert.equal(fetcher.cleanupHackerNewsOriginalSummaries(), 0, `${size} before ${glyph}`);
+    }
+  }
+});
+
 test('Product Hunt API enrichment persists a detailed product brief and raw evidence', async () => {
   const previousToken = process.env.PRODUCTHUNT_API_TOKEN;
   const previousMode = process.env.VERSIONED_TRANSLATION_MODE;
@@ -1054,6 +1099,91 @@ test('failed automatic hydration observes the retry cooldown', async () => {
     globalThis.fetch = originalFetch;
     console.warn = originalWarn;
   }
+});
+
+test('refresh keeps the richer body at the 80 and 240 character boundaries without freezing metadata', () => {
+  for (const fetched of [false, true]) {
+    for (const length of [0, 79, 80, 81]) {
+      for (const difference of [239, 240, 241]) {
+        const id = `refresh-${fetched}-${length}-${difference}`;
+        const old = `<p>${'x'.repeat(length + difference)}</p>`;
+        const incoming = `<div>${'y'.repeat(length)}</div><style>ignored</style>`;
+        const entry = { id, sourceId: 'fixture', title: 'first', content: old, summary: 'lead', autoAiExcludedAt: 42 };
+        store.upsertEntries([entry]);
+        if (fetched) store.updateEntryContent(id, { content: old, originalFetched: true });
+        const before = store.getEntry(id);
+        const update = { id, sourceId: 'fixture', title: 'second', content: incoming, author: 'new' };
+        store.upsertEntries([update, update]);
+        const after = store.getEntry(id);
+        const expected = (fetched && length < 80) || difference > 240 ? old : incoming;
+        assert.equal(after.content, expected, id);
+        assert.equal(after.contentHash, crypto.createHash('sha256').update(`second\n${expected}`).digest('hex'), id);
+        assert.equal(after.summary, 'lead');
+        assert.equal(after.author, 'new');
+        assert.equal(after.autoAiExcludedAt, 42);
+        assert.equal(after.originalFetchedAt, before.originalFetchedAt);
+        assert.equal(after.createdAt, before.createdAt);
+      }
+    }
+  }
+});
+
+test('cache projection observes deletion and enrichment during asynchronous document capture', async t => {
+  const previous = process.env.VERSIONED_TRANSLATION_MODE;
+  process.env.VERSIONED_TRANSLATION_MODE = 'shadow';
+  t.after(() => {
+    if (previous === undefined) delete process.env.VERSIONED_TRANSLATION_MODE;
+    else process.env.VERSIONED_TRANSLATION_MODE = previous;
+  });
+  const source = { id: 'capture-changes', name: 'Capture changes' };
+  const entries = ['enrich', 'delete'].map(id => ({ id: `capture-${id}`, sourceId: source.id, title: id }));
+  store.upsertEntries(entries);
+  t.mock.method(require('../lib/document-pipeline'), 'captureFeed', async ({ entry }) => {
+    if (entry.id === entries[1].id) {
+      store.updateEntryContent(entries[0].id, { content: 'Recovered during capture', originalFetched: true });
+      store.softDeleteEntry(entry.id);
+    }
+  });
+  const result = await fetcher.recordIngestedSource(source, entries);
+  assert.deepEqual(result.entries, [store.getEntry(entries[0].id)]);
+  assert.equal(result.entries[0].content, 'Recovered during capture');
+});
+
+test('repeated feed IDs compare the final persisted body to the pre-refresh snapshot', async t => {
+  t.after(stubPublicDns(['feeds.example']));
+  const source = { id: 'repeated-guid', name: 'Repeated', feeds: ['https://feeds.example/repeated.xml'] };
+  let titles = ['original'];
+  t.mock.method(globalThis, 'fetch', async () => new Response(`<rss version="2.0"><channel>
+    <title>Repeated</title>${titles.map(title => `<item><title>${title}</title>
+      <link>https://feeds.example/repeated</link><guid>same</guid></item>`).join('')}
+    </channel></rss>`));
+  const first = await fetcher.fetchSource(source);
+  assert.equal(first.changedEntries.length, 1);
+  titles = ['intermediate', 'original'];
+  const replay = await fetcher.fetchSource(source);
+  assert.deepEqual(replay.entries.map(entry => entry.title), ['original', 'original']);
+  assert.deepEqual(replay.changedEntries, []);
+  const id = first.entries[0].id;
+  store.softDeleteEntry(id);
+  const deleted = await fetcher.fetchSource(source);
+  assert.equal(deleted.status, 'ok');
+  assert.deepEqual(deleted.entries, []);
+  assert.deepEqual(deleted.changedEntries, []);
+  assert.equal(store.getEntry(id), null);
+});
+
+test('a failed refresh batch rolls back earlier writes including repeated IDs', () => {
+  const entry = { id: 'refresh-rollback', sourceId: 'fixture', title: 'original' };
+  store.upsertEntries([entry]);
+  const before = store.getEntry(entry.id);
+  assert.throws(() => store.upsertEntries([
+    { ...entry, title: 'first change' },
+    { ...entry, title: 'second change' },
+    { ...entry, id: 'conflict-a', platformIdentity: 'fixture:collision' },
+    { ...entry, id: 'conflict-b', platformIdentity: 'fixture:collision' },
+  ]), /UNIQUE constraint/);
+  assert.deepEqual(store.getEntry(entry.id), before);
+  assert.equal(store.getEntry('conflict-a'), null);
 });
 
 test('RSS refresh cannot erase content that was recovered from the original page', () => {

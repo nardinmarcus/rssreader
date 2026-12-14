@@ -1,62 +1,20 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
-const net = require('net');
 const path = require('path');
-const { spawn } = require('child_process');
 const { DatabaseSync } = require('node:sqlite');
+const { startTestServer, stopServer } = require('./helpers/test-server');
 const { createTempDataDir } = require('./helpers/temp-data-dir');
 const { computePeriodicalContentHash } = require('../lib/periodical-summary');
 const { createPeriodicalsModule } = require('../lib/periodicals');
 const { seedEmptyFrozenDailyMonths } = require('./helpers/periodical-monthly-fixture');
 
-const projectDir = path.resolve(__dirname, '..');
-
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const listener = net.createServer();
-    listener.once('error', reject);
-    listener.listen(0, '127.0.0.1', () => {
-      const { port } = listener.address();
-      listener.close(error => error ? reject(error) : resolve(port));
-    });
+function startServer(dataDir, mode, extraEnv = {}) {
+  return startTestServer(dataDir, {
+    PERIODICALS_MODE: mode,
+    TRANSLATION_WORKER_DISABLED: '1',
+    ...extraEnv,
   });
-}
-
-async function startServer(dataDir, mode, extraEnv = {}) {
-  const port = await freePort();
-  const logs = [];
-  const child = spawn(process.execPath, ['server.js'], {
-    cwd: projectDir,
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      HOST: '127.0.0.1',
-      PORT: String(port),
-      NAMOO_READER_DATA_DIR: dataDir,
-      PERIODICALS_MODE: mode,
-      STARTUP_REFRESH_DELAY_MS: '-1',
-      FRESHNESS_SWEEP_INTERVAL_MS: '-1',
-      TRANSLATION_WORKER_DISABLED: '1',
-      UMAMI_SRC: '',
-      UMAMI_WEBSITE_ID: '',
-      ...extraEnv,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  child.stdout.on('data', chunk => logs.push(String(chunk)));
-  child.stderr.on('data', chunk => logs.push(String(chunk)));
-  const baseUrl = `http://127.0.0.1:${port}`;
-  for (let attempt = 0; attempt < 80; attempt += 1) {
-    if (child.exitCode !== null) throw new Error(`server exited early: ${logs.join('')}`);
-    try {
-      const response = await fetch(`${baseUrl}/api/sources`);
-      if (response.ok) return { child, baseUrl };
-    } catch { /* retry */ }
-    await new Promise(resolve => setTimeout(resolve, 50));
-  }
-  child.kill('SIGTERM');
-  throw new Error(`server did not start: ${logs.join('')}`);
 }
 
 async function jsonRequest(baseUrl, pathname, options = {}) {
@@ -88,16 +46,6 @@ async function registerReader(baseUrl) {
   });
   assert.equal(response.status, 200, JSON.stringify(body));
   return String(response.headers.get('set-cookie') || '').split(';')[0];
-}
-
-async function stopServer(server) {
-  if (!server || server.child.exitCode !== null) return;
-  server.child.kill('SIGTERM');
-  await Promise.race([
-    new Promise(resolve => server.child.once('exit', resolve)),
-    new Promise(resolve => setTimeout(resolve, 2000)),
-  ]);
-  if (server.child.exitCode === null) server.child.kill('SIGKILL');
 }
 
 test('periodical index is public only when PERIODICALS_MODE is on', { timeout: 30000 }, async () => {

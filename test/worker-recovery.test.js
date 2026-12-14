@@ -49,6 +49,31 @@ test('worker crash deduplicates error and exit, cancels pending restart on expli
   assert.equal(f.delay(), 500);
 });
 
+test('only the current worker can own a restart across terminal events, wakes and late output', () => {
+  for (const first of ['error', 'exit']) {
+    for (const restart of ['timer', 'wake']) {
+      for (const late of ['output', 'error', 'exit']) {
+        const f = fixture();
+        f.recovery.wake();
+        const old = f.children[0];
+        old.emit(first, first === 'error' ? new Error('crashed') : 1);
+        assert.equal(f.timers.size, 1);
+        if (restart === 'timer') f.tick();
+        else f.recovery.wake();
+        if (late === 'output') old.stdout.emit('data', 'late');
+        else old.emit(late, late === 'error' ? new Error('late') : 1);
+        assert.equal(f.recovery.wake(), false);
+        assert.equal(f.children.length, 2);
+        assert.equal(f.timers.size, 0);
+        assert.equal(f.failures.length, 1);
+        assert.deepEqual(f.output, []);
+        f.children[1].emit('exit', 1);
+        assert.equal(f.delay(), 500, 'old output must not reset the current backoff');
+      }
+    }
+  }
+});
+
 test('worker restart is capped, current stdout resets backoff, and no remaining durable work stops recovery', () => {
   const f = fixture();
   f.recovery.wake();

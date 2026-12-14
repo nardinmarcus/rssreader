@@ -1,11 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const net = require('net');
 const path = require('path');
 const vm = require('vm');
-const { spawn } = require('child_process');
 const { DatabaseSync } = require('node:sqlite');
+const { startTestServer, stopServer } = require('./helpers/test-server');
 const { createTempDataDir } = require('./helpers/temp-data-dir');
 const appFunctions = require('./helpers/workspace-app');
 
@@ -17,66 +16,17 @@ const LATETALK_PID = '61933ace1b4320461e91fd55';
 const OFFICIAL_RSS_URL = 'https://podcast.latepost.com/rss';
 const FIRESIDE_RSS_URL = 'https://feeds.fireside.fm/latetalk/rss';
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(err => (err ? reject(err) : resolve(port)));
-    });
-  });
-}
-
-async function startServer(dataDir, env = {}) {
-  const port = await freePort();
-  const logs = [];
-  const child = spawn(process.execPath, ['server.js'], {
-    cwd: projectDir,
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      HOST: '127.0.0.1',
-      PORT: String(port),
-      NAMOO_READER_DATA_DIR: dataDir,
-      STARTUP_REFRESH_DELAY_MS: '-1',
-      FRESHNESS_SWEEP_INTERVAL_MS: '-1',
-      SOURCE_CATALOG_REFRESH_INTERVAL_MS: '-1',
-      SOURCE_CATALOG_FEED_URL: CATALOG_URL,
-      ADMIN_EMAIL: 'admin@example.com',
-      ADMIN_PASSWORD: 'test-password-123',
-      ADMIN_NAME: '大月 Namoo',
-      COOKIE_SECURE: '0',
-      UMAMI_SRC: '',
-      UMAMI_WEBSITE_ID: '',
-      NODE_OPTIONS: `--require=${preloadPath}`,
-      ...env,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  child.stdout.on('data', chunk => logs.push(String(chunk)));
-  child.stderr.on('data', chunk => logs.push(String(chunk)));
-  const baseUrl = `http://127.0.0.1:${port}`;
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (child.exitCode !== null) throw new Error(`server exited early: ${logs.join('')}`);
-    try {
-      const res = await fetch(`${baseUrl}/api/sources`);
-      if (res.ok) return { child, baseUrl, logs };
-    } catch { /* wait */ }
-    await new Promise(resolve => setTimeout(resolve, 40));
-  }
-  child.kill('SIGTERM');
-  throw new Error(`server did not start: ${logs.join('')}`);
-}
-
-async function stopServer(server) {
-  if (!server || server.child.exitCode !== null) return;
-  server.child.kill('SIGTERM');
-  await Promise.race([
-    new Promise(resolve => server.child.once('exit', resolve)),
-    new Promise(resolve => setTimeout(resolve, 2000)),
-  ]);
-  if (server.child.exitCode === null) server.child.kill('SIGKILL');
+function startServer(dataDir, env = {}) {
+  return startTestServer(dataDir, {
+    SOURCE_CATALOG_REFRESH_INTERVAL_MS: '-1',
+    SOURCE_CATALOG_FEED_URL: CATALOG_URL,
+    ADMIN_EMAIL: 'admin@example.com',
+    ADMIN_PASSWORD: 'test-password-123',
+    ADMIN_NAME: '大月 Namoo',
+    COOKIE_SECURE: '0',
+    NODE_OPTIONS: `--require=${preloadPath}`,
+    ...env,
+  }, { attempts: 100, intervalMs: 40 });
 }
 
 async function jsonRequest(baseUrl, pathname, options = {}) {

@@ -1,6 +1,7 @@
 require('./provider-dns-preload');
 const dns = require('dns').promises;
 const fs = require('fs');
+const { setTimeout: delay } = require('node:timers/promises');
 
 const realLookup = dns.lookup.bind(dns);
 const realFetch = globalThis.fetch;
@@ -250,6 +251,9 @@ globalThis.fetch = async (input, init) => {
 
   if (parsed.hostname === 'wechat2rss.bestblogs.dev') {
     if (parsed.pathname === '/feed/archive-page-2.xml') {
+      // Hold only the mock archive response while the independent refresh runs.
+      const gate = process.env.MOCK_CROSS_ARCHIVE_GATE;
+      while (gate && fs.existsSync(gate)) await delay(20, undefined, { signal: init.signal });
       if (state.wechatArchiveDelayMs) {
         await new Promise(resolve => setTimeout(resolve, Number(state.wechatArchiveDelayMs)));
       }
