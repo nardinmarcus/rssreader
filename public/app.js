@@ -632,7 +632,19 @@ function normalizeReaderOpenTab(tab) {
 }
 
 function setCurrentUser(user) {
+  const changed = state.me?.id !== user?.id;
+  const leaving = changed && Boolean(state.me);
   state.me = user || null;
+  // A reader visit can outlive a login, including logout and login as the same user.
+  if (changed) state.annotationSession = Symbol();
+  if (leaving) {
+    state.annotations = [];
+    state.myAnnotations = [];
+    $('#my-comments-list').textContent = '';
+    hideAnnotationPopover();
+    $('#annotation-popover-input').value = '';
+    renderAnnotations();
+  }
 }
 
 function activeSourceForEntry(entry = state.activeEntry) {
@@ -5002,8 +5014,6 @@ async function logout() {
   resetRoleDiscoveryAndModerationState();
   state.pendingSourceRequest = null;
   setCurrentUser(null);
-  state.annotations = [];
-  state.myAnnotations = [];
   state.myChatMessages = [];
   resetChangePasswordForm();
   if (wasDashboardOpen) closeMyCommentsModal();
@@ -5014,7 +5024,6 @@ async function logout() {
   renderEntryStateUi();
   renderAgent();
   renderAiSettings();
-  renderAnnotations();
   if (discoveryState.open) await loadSourceCatalog({ reset: true });
   toast('已退出登录');
 }
@@ -7715,22 +7724,24 @@ function copyAnnotation(annotationId) {
 
 async function loadAnnotations(entry) {
   const owner = getWorkspaceNavigation().current();
+  const { annotationSession } = state;
   state.annotations = [];
   renderAnnotations();
   if (!state.me) return;
   try {
     const data = await api(`/api/entry/${entry.id}/annotations`);
-    if (!owner.isCurrent()) return false;
+    if (!owner.isCurrent() || annotationSession !== state.annotationSession) return false;
     if (state.activeEntry?.id !== entry.id) return;
     state.annotations = data.annotations || [];
     renderAnnotations();
   } catch {
-    if (!owner.isCurrent()) return false;
+    if (!owner.isCurrent() || annotationSession !== state.annotationSession) return false;
     renderAnnotations();
   }
 }
 
 async function submitAnnotationDraft() {
+  const { annotationSession } = state;
   const entry = state.activeEntry;
   const draft = state.annotationDraft;
   const body = $('#annotation-popover-input').value.trim();
@@ -7753,7 +7764,7 @@ async function submitAnnotationDraft() {
         body,
       }),
     });
-    if (state.activeEntry?.id !== entry.id) return;
+    if (annotationSession !== state.annotationSession || state.activeEntry?.id !== entry.id) return;
     state.annotations = data.annotations || [];
     hideAnnotationPopover();
     window.getSelection()?.removeAllRanges();
@@ -7769,6 +7780,7 @@ async function submitAnnotationDraft() {
 }
 
 async function deleteAnnotation(annotationId) {
+  const { annotationSession } = state;
   const entry = state.activeEntry;
   if (!entry || !annotationId) return;
   const ok = await showConfirmDialog({
@@ -7777,10 +7789,10 @@ async function deleteAnnotation(annotationId) {
     confirmText: '删除',
     danger: true,
   });
-  if (!ok) return;
+  if (!ok || annotationSession !== state.annotationSession) return;
   try {
     const data = await api(`/api/entry/${entry.id}/annotations/${encodeURIComponent(annotationId)}`, { method: 'DELETE' });
-    if (state.activeEntry?.id !== entry.id) return;
+    if (annotationSession !== state.annotationSession || state.activeEntry?.id !== entry.id) return;
     state.annotations = data.annotations || [];
     renderAnnotations();
     toast('划线已删除');
@@ -9336,6 +9348,7 @@ function openMyCommentsModal(options = {}) {
 }
 
 async function loadMyComments({ push = true, tab = state.dashboardTab, navigation = null } = {}) {
+  const { annotationSession } = state;
   if (!state.me) {
     openAuth('login');
     return false;
@@ -9361,7 +9374,7 @@ async function loadMyComments({ push = true, tab = state.dashboardTab, navigatio
       api('/api/me/annotations?limit=100'),
       api('/api/me/chat-messages?limit=100'),
     ]);
-    if (!owner.isCurrent()) return false;
+    if (!owner.isCurrent() || annotationSession !== state.annotationSession) return false;
     state.myTranslations = translationData.translations || [];
     state.myOnepages = onepageData.onepages || [];
     state.myAnnotations = annotationData.annotations || [];
@@ -9369,7 +9382,7 @@ async function loadMyComments({ push = true, tab = state.dashboardTab, navigatio
     renderMyAssets();
     return true;
   } catch (err) {
-    if (!owner.isCurrent()) return false;
+    if (!owner.isCurrent() || annotationSession !== state.annotationSession) return false;
     $('#my-comments-list').innerHTML = `<div class="my-comments-empty">读取失败：${escapeHtml(err.message)}</div>`;
     return false;
   }
