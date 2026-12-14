@@ -199,6 +199,10 @@ test('ordinary members can generate private Onepages, explicitly publish and rea
 
     const privateRead = await jsonRequest(server.baseUrl, `/api/entry/${entryId}/onepage?onepageId=${onepageId}`);
     assert.equal(privateRead.response.status, 404);
+    const profileUrl = `${server.baseUrl}/contributors/${contributorId}?type=onepage&sort=helpful`;
+    const privateProfile = await (await fetch(profileUrl)).text();
+    assert.equal(privateProfile.includes(onepageId), false);
+    assert.match(privateProfile, /<title>[^<]*速览（0 条）/);
     const ownerRead = await jsonRequest(server.baseUrl, `/api/entry/${entryId}/onepage?onepageId=${onepageId}`, {
       headers: { Cookie: cookie },
     });
@@ -230,6 +234,10 @@ test('ordinary members can generate private Onepages, explicitly publish and rea
 
     const contributor = await jsonRequest(server.baseUrl, `/api/contributors/${contributorId}`);
     assert.equal(contributor.body.onepages[0].id, onepageId);
+    const publicProfile = await (await fetch(profileUrl)).text();
+    assert.match(publicProfile, /<title>[^<]*速览（1 条）/);
+    assert.ok(publicProfile.includes(onepageId));
+    assert.ok(publicProfile.includes(`href="${server.baseUrl}/contributors/${contributorId}.xml"`));
     const contributors = await jsonRequest(server.baseUrl, '/api/contributors');
     const listedContributor = contributors.body.contributors.find(item => item.id === contributorId);
     assert.equal(listedContributor.onepageCount, 1);

@@ -359,6 +359,45 @@ test('entry stats and contributor reads do not scan unrelated history', t => {
   assert.deepEqual([...scans], []);
 });
 
+test('contributor rankings agree with public profiles without per-author queries', t => {
+  const id = 'directory-entry';
+  store.upsertEntries([{ id, sourceId: 'openai', title: id }]);
+  const [a, b, reader] = ['first', 'second', 'voter'].map(name =>
+    store.createUser({ email: `${name}-directory@example.com`, displayName: name, password: 'fixture-reader' }));
+  let time = 100;
+  t.mock.method(Date, 'now', () => time++);
+  const comment = store.addComment(id, { userId: a.id, author: 'a', body: 'first' });
+  const note = store.addAnnotation(id, { userId: a.id, author: 'a', quote: 'text', body: 'second' });
+  const chat = store.addChatMessage(id, { userId: b.id, author: 'b', content: 'latest' });
+  const hidden = store.addComment(id, { userId: b.id, author: 'b', body: 'hidden' });
+  store.setCommentHelpful(id, hidden.id, a.id);
+  store.deleteComment(id, hidden.id, b);
+  store.setCommentHelpful(id, comment.id, reader.id);
+  store.setAnnotationHelpful(id, note.id, reader.id);
+  store.setChatMessageHelpful(id, chat.id, a.id);
+  store.setChatMessageHelpful(id, chat.id, reader.id);
+  store.setUserFollow(a.id, b.id, true);
+  const profiles = [a, b].map(user => store.getContributor(user.id));
+  assert.equal(store.getContributor(b.id, a).followedByMe, true);
+  const { prepare } = DatabaseSync.prototype;
+  const queries = t.mock.method(DatabaseSync.prototype, 'prepare', prepare);
+  for (const [sort, order] of [['latest', [b, a]], ['assets', [a, b]], ['helpful', [a, b]]]) {
+    const board = store.getContributors({ sort, limit: 200 });
+    const rows = board.filter(row => [a.id, b.id].includes(row.id));
+    assert.deepEqual(rows.map(row => row.id), order.map(user => user.id));
+    assert.equal(board.some(row => row.id === reader.id), false);
+    for (const profile of profiles) {
+      const row = rows.find(item => item.id === profile.id);
+      for (const key of Object.keys(profile)) assert.deepEqual(row[key], profile[key], key);
+      assert.equal(row.assetCount, row.id === a.id ? 2 : 1);
+      assert.equal(row.helpfulCount, 2);
+      assert.equal(row.helpfulAssets, row.assetCount);
+      assert.equal(row.latestAt, row.id === a.id ? note.updatedAt : chat.createdAt);
+    }
+  }
+  assert.equal(queries.mock.callCount(), 3, 'one aggregate query per ranking');
+});
+
 test('batched stats keep zero rows, independent counts and each viewer reaction', () => {
   const ids = ['stats-views', 'stats-votes', 'stats-stars', 'stats-empty'];
   store.upsertEntries(ids.map(id => ({ id, sourceId: 'openai', title: id })));

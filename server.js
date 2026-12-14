@@ -719,48 +719,43 @@ function contributorPageMeta(req) {
   });
 }
 
+function contributorAssets(id, limit) {
+  const translations = store.getUserTranslations(id, { limit });
+  const rewrites = store.getUserRewrites(id, { limit });
+  const onepages = store.getUserOnepages(id, { limit });
+  const comments = store.getUserComments(id, { limit });
+  const annotations = store.getUserAnnotations(id, { limit });
+  const messages = store.getUserChatMessages(id, { limit });
+  return {
+    translations, rewrites, onepages, comments, annotations, messages,
+    counts: {
+      translation: translations.length, rewrite: rewrites.length, onepage: onepages.length,
+      annotations: annotations.length, comments: comments.length, chat: messages.length,
+    },
+  };
+}
+
 function contributorPageMetaForId(id, { type = '', sort = 'latest' } = {}) {
   if (!id) return null;
   const assetType = normalizeAssetDirectoryType(type);
   const assetSort = sort === 'helpful' ? 'helpful' : 'latest';
   const contributor = store.getContributor(id);
   if (!contributor) return null;
-  const translations = store.getUserTranslations(id, { limit: 200 });
-  const rewrites = store.getUserRewrites(id, { limit: 200 });
-  const onepages = store.getUserOnepages(id, { limit: 200 });
-  const comments = store.getUserComments(id, { limit: 200 });
-  const annotations = store.getUserAnnotations(id, { limit: 200 });
-  const messages = store.getUserChatMessages(id, { limit: 200 });
-  const translationCount = translations.length;
-  const rewriteCount = rewrites.length;
-  const onepageCount = onepages.length;
-  const commentCount = comments.length;
-  const annotationCount = annotations.length;
-  const chatCount = messages.length;
-  const assetCount = translationCount + rewriteCount + onepageCount + annotationCount + commentCount + chatCount;
-  const typeCounts = { translation: translationCount, rewrite: rewriteCount, onepage: onepageCount, annotations: annotationCount, comments: commentCount, chat: chatCount };
+  const { counts: typeCounts, ...assets } = contributorAssets(id, 200);
+  const {
+    translation: translationCount, rewrite: rewriteCount, onepage: onepageCount,
+    annotations: annotationCount, comments: commentCount, chat: chatCount,
+  } = typeCounts;
+  const assetCount = Object.values(typeCounts).reduce((sum, count) => sum + count, 0);
   const visibleAssetCount = assetType ? typeCounts[assetType] || 0 : assetCount;
-  const latestAt = Math.max(
-    translations.reduce((latest, item) => Math.max(latest, Number(item.updatedAt || item.createdAt) || 0), 0),
-    rewrites.reduce((latest, item) => Math.max(latest, Number(item.updatedAt || item.createdAt) || 0), 0),
-    onepages.reduce((latest, item) => Math.max(latest, Number(item.publishedAt || item.createdAt) || 0), 0),
-    annotations.reduce((latest, annotation) => Math.max(latest, Number(annotation.updatedAt || annotation.createdAt) || 0), 0),
-    comments.reduce((latest, comment) => Math.max(latest, Number(comment.updatedAt || comment.createdAt) || 0), 0),
-    messages.reduce((latest, message) => Math.max(latest, Number(message.createdAt) || 0), 0),
-  );
-  const typeLatestAt = assetType === 'translation'
-    ? translations.reduce((latest, item) => Math.max(latest, Number(item.updatedAt || item.createdAt) || 0), 0)
-    : assetType === 'rewrite'
-    ? rewrites.reduce((latest, item) => Math.max(latest, Number(item.updatedAt || item.createdAt) || 0), 0)
-    : assetType === 'onepage'
-    ? onepages.reduce((latest, item) => Math.max(latest, Number(item.publishedAt || item.createdAt) || 0), 0)
-    : assetType === 'annotations'
-    ? annotations.reduce((latest, annotation) => Math.max(latest, Number(annotation.updatedAt || annotation.createdAt) || 0), 0)
-    : assetType === 'comments'
-    ? comments.reduce((latest, comment) => Math.max(latest, Number(comment.updatedAt || comment.createdAt) || 0), 0)
-    : assetType === 'chat'
-    ? messages.reduce((latest, message) => Math.max(latest, Number(message.createdAt) || 0), 0)
-    : latestAt;
+  const latest = items => items.reduce((at, item) =>
+    Math.max(at, Number(item.publishedAt || item.updatedAt || item.createdAt) || 0), 0);
+  const latestByType = {
+    translation: latest(assets.translations), rewrite: latest(assets.rewrites), onepage: latest(assets.onepages),
+    annotations: latest(assets.annotations), comments: latest(assets.comments), chat: latest(assets.messages),
+  };
+  const latestAt = Math.max(...Object.values(latestByType));
+  const typeLatestAt = Object.hasOwn(latestByType, assetType) ? latestByType[assetType] : latestAt;
   const displayName = clipText(contributor.displayName || '读者', 48);
   const typeMeta = assetType ? ASSET_DIRECTORY_META[assetType] : null;
   const sortPrefix = assetSort === 'helpful' ? '有用 · ' : '';
@@ -778,18 +773,7 @@ function contributorPageMetaForId(id, { type = '', sort = 'latest' } = {}) {
       : `${displayName} 的 Namoo Reader 个人主页。`;
   return {
     contributor: { ...contributor, displayName },
-    translations,
-    rewrites,
-    onepages,
-    annotations,
-    comments,
-    messages,
-    translationCount,
-    rewriteCount,
-    onepageCount,
-    annotationCount,
-    commentCount,
-    chatCount,
+    ...assets,
     assetCount,
     visibleAssetCount,
     assetType,
@@ -970,9 +954,9 @@ function formatShanghaiMinute(timestamp) {
   }
 }
 
-function socialMetaTags(req, entry) {
+function socialMetaTags(req, entry, profile) {
   const directoryMeta = entry ? null : assetDirectoryMeta(req);
-  const contributorPage = !entry && !directoryMeta ? contributorPageMeta(req) : null;
+  const contributorPage = !entry && !directoryMeta ? profile : null;
   const contributorMeta = !entry && !directoryMeta && !contributorPage && isContributorDirectoryRequest(req) ? contributorDirectoryMeta(req) : null;
   const focus = entry ? requestAssetFocus(req) : '';
   const title = entry
@@ -1544,14 +1528,10 @@ function contributorFeedUrl(req, contributorId) {
   return publicUrl(req, `/contributors/${encodeURIComponent(contributorId)}.xml`);
 }
 
-function rssAlternateTag(req) {
-  const contributorId = contributorIdFromRequest(req);
-  if (contributorId) {
-    const contributorPage = contributorPageMeta(req);
-    if (contributorPage) {
-      const title = `${contributorPage.contributor.displayName || '读者'} 的公开资产 RSS`;
-      return `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(title)}" href="${escapeHtml(contributorFeedUrl(req, contributorId))}" />`;
-    }
+function rssAlternateTag(req, contributorPage) {
+  if (contributorPage) {
+    const title = `${contributorPage.contributor.displayName || '读者'} 的公开资产 RSS`;
+    return `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(title)}" href="${escapeHtml(contributorFeedUrl(req, contributorPage.contributor.id))}" />`;
   }
   const type = isAssetDirectoryRequest(req) ? requestAssetDirectoryType(req) : '';
   const sort = isAssetDirectoryRequest(req) ? requestAssetSort(req) : 'latest';
@@ -1940,7 +1920,8 @@ function renderSitemap(req) {
 }
 
 function renderIndex(req, entry = null) {
-  const { title, tags } = socialMetaTags(req, entry);
+  const profile = contributorPageMeta(req);
+  const { title, tags } = socialMetaTags(req, entry, profile);
   const umami = umamiScriptTag();
   return INDEX_TEMPLATE
     .replace(
@@ -1948,7 +1929,7 @@ function renderIndex(req, entry = null) {
       `<body data-periodicals-mode="${store.periodicals.isPublic ? 'on' : 'off'}">`,
     )
     .replace(/src="\/purify\.min\.js(?:\?v=[^"]*)?"/, `src="/purify.min.js?v=${escapeHtml(DOMPURIFY_VERSION)}"`)
-    .replace(/<link rel="alternate" type="application\/rss\+xml" title="[^"]*" href="[^"]*" \/>/, rssAlternateTag(req))
+    .replace(/<link rel="alternate" type="application\/rss\+xml" title="[^"]*" href="[^"]*" \/>/, rssAlternateTag(req, profile))
     .replace(/<title>.*?<\/title>/, `<title>${escapeHtml(title)}</title>`)
     .replace(
       /  <!-- social-meta:start -->[\s\S]*?  <!-- social-meta:end -->/,
@@ -3560,29 +3541,14 @@ app.get('/api/contributors/:id', (req, res) => {
   const contributor = store.getContributor(req.params.id, req.user);
   if (!contributor) return res.status(404).json({ error: 'contributor not found' });
   const limit = Math.max(1, Math.min(200, Number.parseInt(req.query.limit, 10) || 100));
-  const translations = store.getUserTranslations(contributor.id, { limit });
-  const rewrites = store.getUserRewrites(contributor.id, { limit });
-  const onepages = store.getUserOnepages(contributor.id, { limit });
-  const comments = store.getUserComments(contributor.id, { limit });
-  const annotations = store.getUserAnnotations(contributor.id, { limit });
-  const messages = store.getUserChatMessages(contributor.id, { limit });
+  const { counts, ...assets } = contributorAssets(contributor.id, limit);
   const likedEntries = store.getUserEntryReactions(contributor.id, { limit, reaction: 'like' });
   res.json({
     contributor,
-    translations,
-    rewrites,
-    onepages,
-    comments,
-    annotations,
-    messages,
+    ...assets,
     likedEntries,
     counts: {
-      translation: translations.length,
-      rewrite: rewrites.length,
-      onepage: onepages.length,
-      annotations: annotations.length,
-      comments: comments.length,
-      chat: messages.length,
+      ...counts,
       likes: likedEntries.length,
       helpful: Number(contributor.helpfulCount) || 0,
       helpfulAssets: Number(contributor.helpfulAssets) || 0,

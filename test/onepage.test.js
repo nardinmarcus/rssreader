@@ -231,4 +231,7 @@ test('public profiles preserve tied order, item-specific feedback and title owne
   assert.deepEqual(store.getUserTranslations(reader.id).map(row => row.helpfulCount), [0, 0]);
   const contributor = store.getContributor(owner.id);
   assert.deepEqual([contributor.helpfulCount, contributor.helpfulAssets], [6, 6]);
+  const row = store.getContributors().find(item => item.id === owner.id);
+  assert.deepEqual([row.translationCount, row.rewriteCount, row.onepageCount], [2, 2, 2]);
+  assert.deepEqual([row.assetCount, row.helpfulCount, row.helpfulAssets], [6, 6, 6]);
 });
