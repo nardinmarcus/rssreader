@@ -10,6 +10,7 @@ const PROVIDER_TEST_HOSTS = new Set([
   'api.openai.com',
   'openrouter.ai',
   'api.moonshot.cn',
+  'api.kimi.com',
   'open.bigmodel.cn',
   'gateway.example',
 ]);

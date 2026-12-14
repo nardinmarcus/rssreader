@@ -72,8 +72,8 @@ test('Onepage follows the default profile until the reader chooses one, even whe
   assert.equal(context.aiProfileForPurpose('onepage').id, 'alpha');
   const config = context.onepageAiConfig();
   assert.equal(config.profileId, 'alpha');
-  assert.equal(config.temperature, 0.2);
-  assert.equal(config.maxTokens, 4500);
+  assert.equal('temperature' in config, false);
+  assert.equal('maxTokens' in config, false);
 
   context.state.activeAiProfileId = 'beta';
   assert.equal(context.aiProfileForPurpose('onepage').id, 'beta');
