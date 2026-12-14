@@ -652,18 +652,23 @@ function assetDirectoryMeta(req) {
   const sort = requestAssetSort(req);
   const sortPrefix = sort === 'helpful' ? '有用 · ' : '';
   const sortDescription = sort === 'helpful' ? '按读者“有用”反馈优先浏览。' : '';
-  const q = clipText(String(req.query.q || '').trim(), 48);
+  const query = String(req.query.q || '').trim();
+  const q = clipText(query, 48);
   const stats = assetDirectoryStats(type, q);
+  // Structured search uses the original query, not the shortened display text.
+  const structuredStats = query === q ? stats : assetDirectoryStats(type, query);
   const searchSuffix = stats.summary || '';
   const latestSuffix = stats.latestText || '';
   if (!type) {
     if (q) {
       return {
+        stats: structuredStats,
         title: `${sortPrefix}公开资产搜索：${q} · Namoo Reader`,
         description: `搜索“${q}”相关的公开资产，包含中文翻译、Namoo 创作草稿、速览、划线点评、人工点评和文章对话。${sortDescription}${searchSuffix}`,
       };
     }
     return {
+      stats: structuredStats,
       title: stats.assetCount ? `${sortPrefix}公开资产（${stats.assetCount} 条） · Namoo Reader` : `${sortPrefix}公开资产 · Namoo Reader`,
       description: stats.assetCount
         ? `Namoo Reader 已沉淀 ${stats.assetCount} 条公开资产，覆盖 ${stats.entryCount} 篇文章，包括中文翻译、Namoo 创作草稿、速览、划线点评、人工点评和文章对话。${sortDescription}${latestSuffix}`
@@ -673,11 +678,13 @@ function assetDirectoryMeta(req) {
   const meta = ASSET_DIRECTORY_META[type];
   if (q) {
     return {
+      stats: structuredStats,
       title: `${sortPrefix}${meta.label}资产搜索：${q} · Namoo Reader`,
       description: `搜索“${q}”相关的${meta.label}资产。${sortDescription}${searchSuffix}`,
     };
   }
   return {
+    stats: structuredStats,
     title: stats.assetCount ? `${sortPrefix}${meta.label}资产（${stats.assetCount} 条） · Namoo Reader` : `${sortPrefix}${meta.label}资产 · Namoo Reader`,
     description: stats.assetCount
       ? `Namoo Reader 已沉淀 ${stats.assetCount} 条${meta.label}资产，覆盖 ${stats.entryCount} 篇文章，可通过网页或 RSS 浏览。${sortDescription}${latestSuffix}`
@@ -788,7 +795,8 @@ function publicAssetEntries({ assetItemLimit = 3 } = {}) {
   const key = String(assetItemLimit);
   const cached = publicProjectionCache.get(key);
   if (cached && Date.now() - cached.createdAt < PUBLIC_PROJECTION_TTL_MS) return cached.entries;
-  const entries = fetcher.getEntries({ limit: 1000, includeContent: false, assetItemLimit });
+  const entries = fetcher.getEntries({ limit: 1000, includeContent: false, includeStats: false, assetItemLimit })
+    .filter(entry => entry && entry.id && hasPublicAssets(entry));
   publicProjectionCache.set(key, { createdAt: Date.now(), entries });
   return entries;
 }
@@ -880,10 +888,9 @@ function publicSourceHistoryResponse(options) {
 function assetDirectoryStats(type = '', q = '', providedEntries = null) {
   const assetType = normalizeAssetDirectoryType(type);
   const query = normalizeSearchText(q);
-  const entries = (providedEntries || publicAssetEntries())
-    .filter(entry => entry && entry.id && hasPublicAssets(entry))
-    .filter(entry => !assetType || hasPublicAssetType(entry, assetType))
-    .filter(entry => !query || normalizeSearchText(entryDirectorySearchText(entry)).includes(query));
+  const entries = (providedEntries || publicAssetEntries()).filter(entry =>
+    (!assetType || hasPublicAssetType(entry, assetType))
+    && (!query || normalizeSearchText(entryDirectorySearchText(entry)).includes(query)));
   let assetCount = 0;
   let latestAt = 0;
   for (const entry of entries) {
@@ -1157,24 +1164,9 @@ function siteStructuredData(req) {
 
 function assetDirectoryStructuredData(req, directoryMeta, { title, description, url }) {
   const type = requestAssetDirectoryType(req);
-  const stats = directoryMeta.stats || assetDirectoryStats(type, String(req.query.q || '').trim());
+  const { stats } = directoryMeta;
   const label = type ? `${ASSET_DIRECTORY_META[type].label}资产` : '公开资产';
-  const items = (stats.entries || [])
-    .flatMap(entry => {
-      const assets = entry.assets || {};
-      const previews = assets.previews || {};
-      const types = type ? [type] : publicAssetTypes(entry);
-      return types
-        .filter(itemType => hasPublicAssetType(entry, itemType))
-        .flatMap(itemType => assetFeedPreviews(entry, itemType, previews).map(preview => ({
-          entry,
-          type: itemType,
-          preview,
-          at: Number(preview.at) || entryAssetTypeTimestamp(entry, itemType),
-        })));
-    })
-    .sort((a, b) => Number(b.at || 0) - Number(a.at || 0))
-    .slice(0, 10);
+  const items = topAssetPreviews(stats.entries, type, 10, entryAssetTypeTimestamp);
   return {
     '@context': 'https://schema.org',
     '@type': 'CollectionPage',
@@ -1575,48 +1567,42 @@ function rssDate(timestamp) {
   }
 }
 
-function publicAssetFeedItems(req, type = '') {
-  const assetType = normalizeAssetDirectoryType(type);
-  const sort = requestAssetSort(req);
-  return publicAssetEntries({ assetItemLimit: 500 })
-    .filter(entry => entry && entry.id && hasPublicAssets(entry))
-    .flatMap(entry => {
-      const assets = entry.assets || {};
-      const previews = assets.previews || {};
-      const types = assetType ? [assetType] : publicAssetTypes(entry);
-      return types
-        .filter(itemType => hasPublicAssetType(entry, itemType))
-        .flatMap(itemType => assetFeedPreviews(entry, itemType, previews).map(preview => {
-          const label = ASSET_DIRECTORY_META[itemType].label;
-          const at = Number(preview.at) || Number(assets.latestAt) || Number(entry.publishedTs) || Date.now();
-          const source = [preview.author, preview.model].filter(Boolean).join(' · ');
-          const helpfulCount = Number(preview.helpfulCount) || 0;
-          const baseDescription = preview.text
-            ? assetPreviewDescription(itemType, preview)
-            : clipText(`${label}：${entry.summaryZh || entry.summary || entry.titleZh || entry.title || ''}`, 220);
-          const description = helpfulCount ? `有用 ${helpfulCount} 次｜${baseDescription}` : baseDescription;
-          const title = assetFeedTitle(entry, itemType, preview);
-          const link = entryAssetItemUrl(req, entry, itemType, preview);
-          return {
-            type: itemType,
-            title,
-            link,
-            description,
-            source,
-            at,
-            helpfulCount,
-            guid: `namoo-reader:${entry.id}:${itemType}:${preview.id || at}`,
-          };
-        }));
-    })
-    .sort((a, b) => {
-      if (sort === 'helpful') {
-        const helpfulDelta = Number(b.helpfulCount || 0) - Number(a.helpfulCount || 0);
-        if (helpfulDelta) return helpfulDelta;
+function topAssetPreviews(entries, type, limit, fallbackTime, sort = 'latest') {
+  const candidates = [];
+  for (const entry of entries) {
+    const types = type ? [type] : publicAssetTypes(entry);
+    if (type && !hasPublicAssetType(entry, type)) continue;
+    for (const kind of types) {
+      for (const preview of assetFeedPreviews(entry, kind, entry.assets.previews)) {
+        const at = Number(preview.at) || fallbackTime(entry, kind);
+        const score = sort === 'helpful' ? Number(preview.helpfulCount) || 0 : 0;
+        candidates.push({ entry, type: kind, preview, at, score });
       }
-      return b.at - a.at;
-    })
-    .slice(0, 80);
+    }
+  }
+  // Stable ties follow the mixed list, type and preview order. Format only the winners.
+  return candidates.sort((a, b) => b.score - a.score || b.at - a.at).slice(0, limit);
+}
+
+function publicAssetFeedItems(req, assetType, sort) {
+  const entries = publicAssetEntries({ assetItemLimit: 500 });
+  const fallbackTime = entry => Number(entry.assets.latestAt) || Number(entry.publishedTs) || Date.now();
+  return topAssetPreviews(entries, assetType, 80, fallbackTime, sort).map(({ entry, type, preview, at }) => {
+    const label = ASSET_DIRECTORY_META[type].label;
+    const helpfulCount = Number(preview.helpfulCount) || 0;
+    const description = preview.text
+      ? assetPreviewDescription(type, preview)
+      : clipText(`${label}：${entry.summaryZh || entry.summary || entry.titleZh || entry.title || ''}`, 220);
+    return {
+      type,
+      title: assetFeedTitle(entry, type, preview),
+      link: entryAssetItemUrl(req, entry, type, preview),
+      description: helpfulCount ? `有用 ${helpfulCount} 次｜${description}` : description,
+      source: [preview.author, preview.model].filter(Boolean).join(' · '),
+      at,
+      guid: `namoo-reader:${entry.id}:${type}:${preview.id || at}`,
+    };
+  });
 }
 
 function contributorFeedItems(req, contributorPage) {
@@ -1794,7 +1780,7 @@ function renderAssetFeed(req, type = '') {
   const assetType = normalizeAssetDirectoryType(type);
   const sort = requestAssetSort(req);
   const meta = assetType ? ASSET_DIRECTORY_META[assetType] : null;
-  const items = publicAssetFeedItems(req, assetType);
+  const items = publicAssetFeedItems(req, assetType, sort);
   const sortPrefix = sort === 'helpful' ? '有用 · ' : '';
   const title = meta ? `${sortPrefix}${meta.label}资产 · Namoo Reader` : `${sortPrefix}Namoo Reader 公开资产`;
   const description = `${meta ? meta.description : DEFAULT_DESCRIPTION}${sort === 'helpful' ? ' 当前订阅按读者“有用”反馈优先排序。' : ''}`;
@@ -1939,10 +1925,8 @@ function renderIndex(req, entry = null) {
 }
 
 function renderLlmsTxt(req) {
-  const assetEntries = publicAssetEntries({ assetItemLimit: 500 })
-    .filter(entry => entry && entry.id && hasPublicAssets(entry))
-    .sort((a, b) => entryAssetTypeTimestamp(b) - entryAssetTypeTimestamp(a));
-  const stats = assetDirectoryStats('', '', assetEntries);
+  const stats = assetDirectoryStats('', '', publicAssetEntries({ assetItemLimit: 500 }));
+  const assetEntries = stats.entries.sort((a, b) => entryAssetTypeTimestamp(b) - entryAssetTypeTimestamp(a));
   const recent = assetEntries.slice(0, 12).map(entry => {
     const types = publicAssetTypes(entry).map(type => ASSET_DIRECTORY_META[type].label).join('、');
     const title = entry.titleZh || entry.title || entry.id;

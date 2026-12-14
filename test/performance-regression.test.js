@@ -255,7 +255,7 @@ test('browser startup and entry opening keep critical requests off the old slow 
   const jobs = fs.readFileSync(path.join(projectDir, 'lib', 'background-jobs.js'), 'utf8');
   const titleTranslationScan = jobs.match(/async function translateMissingTitles[\s\S]+?\n}/)[0];
   assert.doesNotMatch(assetFeedPreviews, /store\./);
-  assert.match(server, /fetcher\.getEntries\(\{ limit: 1000, includeContent: false, assetItemLimit \}\)/);
+  assert.match(server, /fetcher\.getEntries\(\{ limit: 1000, includeContent: false, includeStats: false, assetItemLimit \}\)/);
   assert.match(server, /publicAssetEntries\(\{ assetItemLimit: 500 \}\)/);
   assert.match(server, /PUBLIC_PROJECTION_TTL_MS = 5 \* MINUTE_MS/);
   assert.match(server, /function publicAssetEntries\(\{ assetItemLimit = 3 \} = \{\}\)/);
