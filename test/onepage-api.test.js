@@ -203,6 +203,9 @@ test('ordinary members can generate private Onepages, explicitly publish and rea
     const privateProfile = await (await fetch(profileUrl)).text();
     assert.equal(privateProfile.includes(onepageId), false);
     assert.match(privateProfile, /<title>[^<]*速览（0 条）/);
+    const privateFeed = await fetch(`${server.baseUrl}/assets/onepage.xml`);
+    assert.equal(privateFeed.status, 200);
+    assert.equal((await privateFeed.text()).includes(onepageId), false);
     const ownerRead = await jsonRequest(server.baseUrl, `/api/entry/${entryId}/onepage?onepageId=${onepageId}`, {
       headers: { Cookie: cookie },
     });

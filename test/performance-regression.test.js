@@ -255,7 +255,6 @@ test('browser startup and entry opening keep critical requests off the old slow 
   const jobs = fs.readFileSync(path.join(projectDir, 'lib', 'background-jobs.js'), 'utf8');
   const titleTranslationScan = jobs.match(/async function translateMissingTitles[\s\S]+?\n}/)[0];
   assert.doesNotMatch(assetFeedPreviews, /store\./);
-  assert.match(server, /fetcher\.getEntries\(\{ limit: 1000, includeContent: false, includeStats: false, assetItemLimit \}\)/);
   assert.match(server, /publicAssetEntries\(\{ assetItemLimit: 500 \}\)/);
   assert.match(server, /PUBLIC_PROJECTION_TTL_MS = 5 \* MINUTE_MS/);
   assert.match(server, /function publicAssetEntries\(\{ assetItemLimit = 3 \} = \{\}\)/);
@@ -325,6 +324,25 @@ test('discussion counts, previews and helpful rankings survive item limits, tied
       assert.doesNotMatch(JSON.stringify(result), /withdrawn|private|annotations|comments/i);
     }
   }
+});
+
+test('public asset discovery looks up articles by ID and skips title-only translations', t => {
+  const id = 'asset-query-plan';
+  store.upsertEntries([{ id, sourceId: 'openai', title: 'Article', content: 'Not needed in feeds' }]);
+  store.addChatMessage(id, { author: 'Reader', content: 'Public message' });
+  const { prepare } = DatabaseSync.prototype;
+  const plans = [];
+  t.mock.method(DatabaseSync.prototype, 'prepare', function (sql) {
+    const plan = prepare.call(this, `EXPLAIN QUERY PLAN ${sql}`);
+    plans.push(...plan.all(...Array(sql.split('?').length - 1).fill('[]')).map(row => row.detail));
+    return prepare.call(this, sql);
+  });
+  const entries = store.getPublicAssetEntries(['openai']);
+  assert.equal(entries.find(entry => entry.id === id).assets.chatMessages, 1);
+  assert.ok(entries.every(entry => !('content' in entry) && !('stats' in entry)));
+  assert.ok(plans.some(line => line.startsWith('SEARCH e ') && line.includes('(id=?)')), plans.join('\n'));
+  assert.ok(plans.some(line => line.includes('idx_entry_translations_with_content')), plans.join('\n'));
+  assert.equal(plans.some(line => /user_entry_states|entry_views|entry_reactions/.test(line)), false);
 });
 
 test('entry stats and contributor reads do not scan unrelated history', t => {

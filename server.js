@@ -770,8 +770,8 @@ function publicAssetEntries({ assetItemLimit = 3 } = {}) {
   const key = String(assetItemLimit);
   const cached = publicProjectionCache.get(key);
   if (cached && Date.now() - cached.createdAt < PUBLIC_PROJECTION_TTL_MS) return cached.entries;
-  const entries = fetcher.getEntries({ limit: 1000, includeContent: false, includeStats: false, assetItemLimit })
-    .filter(entry => entry && entry.id && hasPublicAssets(entry));
+  const entries = store.getPublicAssetEntries(fetcher.getEnabledSourceIds(), { itemLimit: assetItemLimit })
+    .filter(hasPublicAssets);
   publicProjectionCache.set(key, { createdAt: Date.now(), entries });
   return entries;
 }
