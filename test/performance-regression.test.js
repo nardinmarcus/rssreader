@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const crypto = require('crypto');
 const { EventEmitter } = require('node:events');
+const { DatabaseSync } = require('node:sqlite');
 const path = require('path');
 const vm = require('node:vm');
 const { startTestServer, stopServer } = require('./helpers/test-server');
@@ -329,6 +330,83 @@ test('discussion counts, previews and helpful rankings survive item limits, tied
       assert.equal(result.topHelpfulAsset.id, annotation.id);
       assert.equal(JSON.stringify(result).includes('withdrawn'), false);
     }
+  }
+});
+
+test('single-entry and contributor discussion reads do not scan unrelated history', t => {
+  const scans = new Set();
+  const { prepare } = DatabaseSync.prototype;
+  t.mock.method(DatabaseSync.prototype, 'prepare', function (sql) {
+    const plan = prepare.call(this, `EXPLAIN QUERY PLAN ${sql}`);
+    for (const { detail } of plan.all(...Array(sql.split('?').length - 1).fill('target'))) {
+      if (/^SCAN /.test(detail)) scans.add(detail);
+    }
+    return prepare.call(this, sql);
+  });
+  store.getComments('target');
+  store.getAnnotations('target');
+  store.getChatMessages('target');
+  store.getChatMessage('target', 'message');
+  store.getUserComments('reader');
+  store.getUserAnnotations('reader');
+  store.getUserChatMessages('reader');
+  assert.deepEqual([...scans], []);
+});
+
+test('helpful toggles are idempotent, viewer-specific and limited to public items of this entry', t => {
+  const id = 'feedback-entry';
+  const other = 'other-feedback-entry';
+  store.upsertEntries([id, other].map(id => ({ id, sourceId: 'openai', title: id })));
+  const [author, reader] = ['author', 'reader'].map(name =>
+    store.createUser({ email: `${name}-feedback@example.com`, displayName: name, password: 'fixture-reader' }));
+  const data = { userId: author.id, author: 'author', body: 'hello', quote: 'excerpt', content: 'chat' };
+  let time = 100;
+  t.mock.method(Date, 'now', () => time++);
+  for (const [add, list, profile, toggle, hide, oldestFirst] of [
+    [store.addComment, store.getComments, store.getUserComments, store.setCommentHelpful, store.deleteComment, false],
+    [store.addAnnotation, store.getAnnotations, store.getUserAnnotations, store.setAnnotationHelpful, store.deleteAnnotation, false],
+    [store.addChatMessage, store.getChatMessages, store.getUserChatMessages, store.setChatMessageHelpful, store.deleteChatMessage, true],
+  ]) {
+    const first = add(id, data);
+    const last = add(id, data);
+    assert.deepEqual(list(id), oldestFirst ? [first, last] : [last, first]);
+    assert.deepEqual(profile(author.id, { limit: 1 }).map(row => row.id), [last.id]);
+    assert.equal(toggle(other, first.id, reader.id), false);
+    const votes = new Set();
+    for (const [voter, on] of [[reader, true], [reader, true], [author, true], [reader, false], [reader, false], [author, false]]) {
+      if (on) votes.add(voter.id);
+      else votes.delete(voter.id);
+      const result = toggle(id, first.id, voter.id, on);
+      assert.equal(result.helpful_count, votes.size);
+      assert.equal(result.helpful_by_me, votes.size ? Number(on) : null);
+      for (const viewer of [null, author, reader]) {
+        const rows = list(id, viewer);
+        for (const row of rows) {
+          assert.equal(row.helpfulCount, row.id === first.id ? votes.size : 0);
+          assert.equal(row.helpfulByMe, row.id === first.id && votes.has(viewer?.id));
+          assert.equal(row.canDelete, viewer === author);
+        }
+      }
+      assert.deepEqual(profile(author.id).map(row => row.helpfulCount), [0, votes.size]);
+    }
+    toggle(id, first.id, reader.id);
+    assert.equal(hide(id, first.id, author), true);
+    assert.equal(toggle(id, first.id, reader.id, false), false);
+    assert.deepEqual(list(id), [last]);
+    assert.deepEqual(profile(author.id).map(row => row.id), [last.id]);
+    const snapshot = list(id, reader);
+    toggle(other, add(other, { ...data, userId: reader.id }).id, reader.id);
+    assert.deepEqual(list(id, reader), snapshot);
+  }
+  const [note] = store.getAnnotations(id);
+  const updated = store.addAnnotationReply(id, note.id, { ...data, userId: reader.id });
+  assert.equal(updated.replyCount, 1);
+  assert.deepEqual(store.getAnnotation(id, note.id, reader), store.getAnnotations(id, reader)[0]);
+  assert.equal(store.getAnnotation(other, note.id, reader), null);
+  assert.equal(store.getUserAnnotations(author.id)[0].replyCount, 1);
+  store.softDeleteEntry(id);
+  for (const profile of [store.getUserComments, store.getUserAnnotations, store.getUserChatMessages]) {
+    assert.deepEqual(profile(author.id), []);
   }
 });
 
