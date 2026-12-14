@@ -396,6 +396,8 @@ test('contributor rankings agree with public profiles without per-author queries
     }
   }
   assert.equal(queries.mock.callCount(), 3, 'one aggregate query per ranking');
+  const expected = store.getContributors({ limit: 100 }).map(({ id, latestAt }) => ({ id, latestAt }));
+  assert.deepEqual(store.getContributorSitemapEntries(), expected);
 });
 
 test('batched stats keep zero rows, independent counts and each viewer reaction', () => {

@@ -1456,16 +1456,6 @@ function entryAssetTypeLastModified(entry, type = '', fallback = '') {
   return timestampIso(entryAssetTypeTimestamp(entry, type)) || fallback;
 }
 
-function latestAssetTypeLastModified(entries, type = '') {
-  let latest = 0;
-  for (const entry of entries) latest = Math.max(latest, entryAssetTypeTimestamp(entry, type));
-  return timestampIso(latest);
-}
-
-function assetItemLastModified(item, fallback = '') {
-  return timestampIso(item && (item.updatedAt || item.createdAt)) || fallback;
-}
-
 function sitemapUrlXml(loc, { lastmod = '', changefreq = 'weekly', priority = '0.7' } = {}) {
   const parts = [
     `  <url>`,
@@ -1537,24 +1527,6 @@ function entryAssetItemUrl(req, entry, type, preview = {}, { includeHash = true 
   const assetFocus = normalizeAssetDirectoryType(type);
   const itemId = String(preview.id || '').trim();
   return publicUrl(req, entryPublicPath(entry, assetFocus, itemId, { includeHash }));
-}
-
-function publicExactAssetSitemapUrls(req, entry, lastmod = '') {
-  const urls = [];
-  const assets = entry && entry.assets ? entry.assets : {};
-  const previews = assets.previews || {};
-  for (const type of Object.keys(ASSET_DIRECTORY_META)) {
-    if (!hasPublicAssetType(entry, type)) continue;
-    const typeLastmod = entryAssetTypeLastModified(entry, type, lastmod);
-    for (const preview of assetFeedPreviews(entry, type, previews)) {
-      urls.push(sitemapUrlXml(entryAssetItemUrl(req, entry, type, preview, { includeHash: false }), {
-        lastmod: assetItemLastModified(preview, typeLastmod),
-        changefreq: 'monthly',
-        priority: '0.72',
-      }));
-    }
-  }
-  return urls;
 }
 
 function rssDate(timestamp) {
@@ -1802,104 +1774,66 @@ function renderContributorFeed(req, contributorPage) {
 }
 
 function renderSitemap(req) {
-  const entries = publicAssetEntries({ assetItemLimit: 500 })
-    .filter(entry => entry && entry.id)
-    .sort((a, b) => {
-      const assetDelta = Number(hasPublicAssets(b)) - Number(hasPublicAssets(a));
-      if (assetDelta) return assetDelta;
-      return Math.max(Number(b.assets?.latestAt) || 0, Number(b.publishedTs) || 0)
-        - Math.max(Number(a.assets?.latestAt) || 0, Number(a.publishedTs) || 0);
-    });
-
+  // Never reorder the cached projection: its original order breaks RSS ties.
+  const entries = publicAssetEntries({ assetItemLimit: 500 }).slice()
+    .sort((a, b) => entryAssetTypeTimestamp(b) - entryAssetTypeTimestamp(a));
   const urls = [
-    [
-      `  <url>`,
-      `    <loc>${escapeHtml(publicUrl(req, '/'))}</loc>`,
-      `    <changefreq>daily</changefreq>`,
-      `    <priority>1.0</priority>`,
-      `  </url>`,
-    ].join('\n'),
+    sitemapUrlXml(publicUrl(req, '/'), { changefreq: 'daily', priority: '1.0' }),
   ];
-
-  const assetEntries = entries.filter(hasPublicAssets);
-  if (assetEntries.length) {
-    const latestAssetLastmod = latestAssetTypeLastModified(assetEntries);
-    urls.push([
-      `  <url>`,
-      `    <loc>${escapeHtml(assetDirectoryUrl(req))}</loc>`,
-      latestAssetLastmod ? `    <lastmod>${escapeHtml(latestAssetLastmod)}</lastmod>` : '',
-      `    <changefreq>daily</changefreq>`,
-      `    <priority>0.7</priority>`,
-      `  </url>`,
-    ].filter(Boolean).join('\n'));
-
+  const articles = [];
+  const latest = new Map();
+  for (const entry of entries) {
+    const articleUrl = entryPublicUrl(req, entry);
+    const lastmod = entryLastModified(entry);
+    articles.push(sitemapUrlXml(articleUrl, { lastmod, priority: '0.8' }));
+    const types = publicAssetTypes(entry).map(type => {
+      const at = entryAssetTypeTimestamp(entry, type);
+      latest.set(type, Math.max(latest.get(type) || 0, at));
+      const loc = `${articleUrl}/${type}`;
+      const modified = timestampIso(at) || lastmod;
+      articles.push(sitemapUrlXml(loc, { lastmod: modified, priority: '0.75' }));
+      return { type, loc, modified };
+    });
+    // All type pages precede exact item links, including legacy previews without IDs.
+    for (const { type, loc, modified } of types) {
+      for (const preview of assetFeedPreviews(entry, type, entry.assets.previews)) {
+        const item = encodePathSegment(preview.id);
+        articles.push(sitemapUrlXml(item ? `${loc}/${item}` : loc, {
+          lastmod: timestampIso(preview.updatedAt || preview.createdAt) || modified,
+          changefreq: 'monthly', priority: '0.72',
+        }));
+      }
+    }
+  }
+  if (entries.length) {
+    urls.push(sitemapUrlXml(assetDirectoryUrl(req), {
+      lastmod: entryLastModified(entries[0]), changefreq: 'daily',
+    }));
     for (const type of Object.keys(ASSET_DIRECTORY_META)) {
-      const typeEntries = assetEntries.filter(entry => hasPublicAssetType(entry, type));
-      if (!typeEntries.length) continue;
-      const typeLastmod = latestAssetTypeLastModified(typeEntries, type);
-      urls.push([
-        `  <url>`,
-        `    <loc>${escapeHtml(assetDirectoryUrl(req, type))}</loc>`,
-        typeLastmod ? `    <lastmod>${escapeHtml(typeLastmod)}</lastmod>` : '',
-        `    <changefreq>weekly</changefreq>`,
-        `    <priority>0.65</priority>`,
-        `  </url>`,
-      ].filter(Boolean).join('\n'));
+      if (!latest.has(type)) continue;
+      urls.push(sitemapUrlXml(assetDirectoryUrl(req, type), {
+        lastmod: timestampIso(latest.get(type)), priority: '0.65',
+      }));
     }
   }
 
-  const contributors = store.getContributors({ limit: 100 });
+  const contributors = store.getContributorSitemapEntries();
   if (contributors.length) {
     const latestContributorAt = contributors.reduce((latest, contributor) => Math.max(latest, Number(contributor.latestAt) || 0), 0);
-    urls.push([
-      `  <url>`,
-      `    <loc>${escapeHtml(publicUrl(req, '/contributors'))}</loc>`,
-      latestContributorAt ? `    <lastmod>${escapeHtml(new Date(latestContributorAt).toISOString())}</lastmod>` : '',
-      `    <changefreq>daily</changefreq>`,
-      `    <priority>0.7</priority>`,
-      `  </url>`,
-    ].filter(Boolean).join('\n'));
+    urls.push(sitemapUrlXml(publicUrl(req, '/contributors'), {
+      lastmod: timestampIso(latestContributorAt), changefreq: 'daily',
+    }));
     for (const contributor of contributors) {
-      urls.push([
-        `  <url>`,
-        `    <loc>${escapeHtml(publicUrl(req, `/contributors/${encodeURIComponent(contributor.id)}`))}</loc>`,
-        contributor.latestAt ? `    <lastmod>${escapeHtml(new Date(contributor.latestAt).toISOString())}</lastmod>` : '',
-        `    <changefreq>weekly</changefreq>`,
-        `    <priority>0.65</priority>`,
-        `  </url>`,
-      ].filter(Boolean).join('\n'));
+      urls.push(sitemapUrlXml(contributorPageUrl(req, contributor.id), {
+        lastmod: timestampIso(contributor.latestAt), priority: '0.65',
+      }));
     }
-  }
-
-  for (const entry of assetEntries) {
-    const lastmod = entryLastModified(entry);
-    urls.push([
-      `  <url>`,
-      `    <loc>${escapeHtml(entryPublicUrl(req, entry))}</loc>`,
-      lastmod ? `    <lastmod>${escapeHtml(lastmod)}</lastmod>` : '',
-      `    <changefreq>weekly</changefreq>`,
-      `    <priority>0.8</priority>`,
-      `  </url>`,
-    ].filter(Boolean).join('\n'));
-
-    for (const type of publicAssetTypes(entry)) {
-      const typeLastmod = entryAssetTypeLastModified(entry, type, lastmod);
-      urls.push([
-        `  <url>`,
-        `    <loc>${escapeHtml(entryPublicUrl(req, entry, type))}</loc>`,
-        typeLastmod ? `    <lastmod>${escapeHtml(typeLastmod)}</lastmod>` : '',
-        `    <changefreq>weekly</changefreq>`,
-        `    <priority>0.75</priority>`,
-        `  </url>`,
-      ].filter(Boolean).join('\n'));
-    }
-    urls.push(...publicExactAssetSitemapUrls(req, entry, lastmod));
   }
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-    urls.join('\n'),
+    urls.concat(articles).join('\n'),
     '</urlset>',
     '',
   ].join('\n');
