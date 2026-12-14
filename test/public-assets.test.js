@@ -9,10 +9,14 @@ const dataDir = createTempDataDir('public-assets-');
 process.env.NAMOO_READER_DATA_DIR = dataDir;
 const store = require('../lib/store');
 
+store.upsertEntries(Array.from({ length: 1000 }, (_, i) => ({
+  id: `recent-${i}`, sourceId: 'openai', title: 'Recent article', publishedTs: 1000 + i,
+})));
+
 test('directory, RSS and sitemap keep their own limits and refresh together on withdrawal', async t => {
   const id = 'public-entry-001';
   const query = 'needle '.repeat(10).trim();
-  store.upsertEntries([{ id, title: 'News & Updates', sourceId: 'openai', summary: query }]);
+  store.upsertEntries([{ id, title: 'News & Updates', sourceId: 'openai', summary: query, publishedTs: 100 }]);
   const user = store.createUser({ email: 'feed@example.com', password: 'fixture-reader', displayName: 'Reader' });
   const db = new DatabaseSync(resolveDataPaths().databaseFile);
   try {
@@ -46,6 +50,8 @@ test('directory, RSS and sitemap keep their own limits and refresh together on w
     .matchAll(/\/articles\/news-and-updates--public-entry\/chat\/msg-(\d+)<\/loc>/g)].map(match => Number(match[1]));
   const all = store.getEntryAssetSummaries([id], { itemLimit: 500 })[id].items.chat.map(item => Number(item.id.slice(4)));
   assert.equal(all.length, 500);
+  assert.ok((await read('/assets.xml')).includes(`/chat/msg-${all[0]}#chat-msg-${all[0]}`));
+  assert.match(await read('/llms.txt'), /news-and-updates--public-entry/);
   assert.deepEqual(await feed('latest'), all.slice(0, 80));
   const helpful = all.filter(n => [0, 1, 90].includes(n));
   assert.deepEqual(await feed('helpful'), [...helpful, ...all.filter(n => !helpful.includes(n))].slice(0, 80));
@@ -71,4 +77,47 @@ test('directory, RSS and sitemap keep their own limits and refresh together on w
   assert.deepEqual(await feed('latest'), all.slice(1, 81));
   assert.equal((await directory(query)).numberOfItems, 500);
   assert.deepEqual(await sitemap(), [...all.slice(1), 0]);
+});
+
+test('translation feeds rank assets across article ages and exclude ineligible rows', async t => {
+  const user = store.createUser({ email: 'translator@example.com', password: 'fixture-reader' });
+  const ids = ['archived-old', 'legacy-only', 'disabled', 'deleted', 'title-only'];
+  store.upsertEntries(ids.map((id, i) => ({
+    id, sourceId: id === 'disabled' ? 'claude-blog' : 'openai', title: id, publishedTs: i + 1,
+  })));
+  store.saveSourcePreference({ sourceId: 'claude-blog', enabled: false, editorialPriority: 'high', displayOrder: 1 });
+  const content = [{ target: 'Public translation' }];
+  const saved = store.saveTranslation(ids[0], { userId: user.id, titleZh: 'Old article', content });
+  for (const id of ids.slice(1, 4)) store.saveTranslation(id, { content });
+  store.softDeleteEntry('deleted');
+  store.saveTitleTranslations([{ entryId: 'title-only', titleZh: 'Title without body' }]);
+  store.setEntryAssetHelpful(ids[0], 'translation', user.id, true, saved.id);
+
+  // Even a window of 1000 *asset-bearing* articles would miss the helpful winner.
+  const db = new DatabaseSync(resolveDataPaths().databaseFile);
+  try {
+    db.exec(`
+      INSERT INTO entry_translations (entry_id, content_json, created_at, updated_at)
+      SELECT id, '[{"target":"Recent translation"}]', published_ts, published_ts
+      FROM entries WHERE id LIKE 'recent-%'
+    `);
+  } finally {
+    db.close();
+  }
+  const server = await startTestServer(dataDir, { TRANSLATION_WORKER_DISABLED: '1' });
+  t.after(() => stopServer(server));
+  const feed = async sort => {
+    const response = await fetch(`${server.baseUrl}/assets/translation.xml?sort=${sort}`);
+    assert.equal(response.status, 200);
+    return [...(await response.text()).matchAll(/<guid[^>]*>namoo-reader:([^:]+):translation:([^<]+)<\/guid>/g)];
+  };
+  const latest = await feed('latest');
+  assert.equal(latest.length, 80);
+  assert.deepEqual(new Set(latest.slice(0, 2).map(match => match[1])), new Set(ids.slice(0, 2)));
+  assert.equal(latest[2][1], 'recent-999');
+  const helpful = await feed('helpful');
+  assert.deepEqual(helpful[0].slice(1), [ids[0], saved.id]);
+  const sitemap = await (await fetch(`${server.baseUrl}/sitemap.xml`)).text();
+  assert.ok(sitemap.includes(`/translation/${saved.id}</loc>`));
+  assert.doesNotMatch(sitemap, /\/articles\/(?:disabled|deleted|title-only)--/);
 });
