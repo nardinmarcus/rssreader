@@ -115,7 +115,7 @@ test('administrators manage site AI providers and routing without the key ever l
     assert.deepEqual(initial.body.providers, []);
     assert.equal(initial.body.routing.default, null);
     assert.equal(initial.body.siteAi.configured, false);
-    assert.deepEqual(initial.body.tasks.map(task => task.key), ['title', 'translation', 'rewrite', 'onepage', 'chat', 'periodical']);
+    assert.deepEqual(initial.body.tasks.map(task => task.key), ['title', 'translation', 'onepage', 'chat', 'periodical']);
 
     const privateUrl = await jsonRequest(server.baseUrl, '/api/admin/ai/providers', {
       method: 'POST',
@@ -155,11 +155,11 @@ test('administrators manage site AI providers and routing without the key ever l
       cookie,
       body: {
         default: { providerId: 'mock', model: 'mock-model-a' },
-        tasks: { rewrite: { providerId: 'mock', model: 'mock-model-b' } },
+        tasks: { onepage: { providerId: 'mock', model: 'mock-model-b' } },
       },
     });
     assert.equal(routed.response.status, 200, JSON.stringify(routed.body));
-    assert.deepEqual(routed.body.routing.tasks.rewrite, { providerId: 'mock', model: 'mock-model-b' });
+    assert.deepEqual(routed.body.routing.tasks.onepage, { providerId: 'mock', model: 'mock-model-b' });
 
     const me = await jsonRequest(server.baseUrl, '/api/me', { cookie });
     assert.equal(me.body.siteAi.configured, true);

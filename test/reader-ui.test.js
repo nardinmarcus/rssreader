@@ -82,10 +82,9 @@ function assertNoMatch(source, pattern, message) {
   assert.ok(!match, match ? `${message}: found ${JSON.stringify(match[0])}` : message);
 }
 
-test('reader exposes four stable, accessible reading-mode tabs', () => {
+test('reader exposes three stable, accessible reading-mode tabs', () => {
   const tabs = {
     original: 'reader-original-panel',
-    rewrite: 'reader-rewrite-panel',
     onepage: 'reader-onepage-panel',
     translation: 'reader-translation',
   };
@@ -106,20 +105,20 @@ test('reader exposes four stable, accessible reading-mode tabs', () => {
     const className = match[0].match(/\bclass="([^"]*)"/)?.[1] || '';
     return className.split(/\s+/).includes('reader-tab');
   });
-  assert.equal(tabButtons.length, 4);
+  assert.equal(tabButtons.length, 3);
 
   const setReaderTab = sourceForFunction(app, 'setReaderTab');
   assert.match(setReaderTab, /aria-selected|ariaSelected/);
 });
 
-test('reader tabs use four equal columns in every declared grid layout', () => {
+test('reader tabs use three equal columns in every declared grid layout', () => {
   const gridRules = [...styles.matchAll(/(?:#app\.reading\s+)?\.reader-tabs\s*\{([^}]*)\}/g)]
     .map(match => match[1])
     .filter(rule => /grid-template-columns:/.test(rule));
 
   assert.ok(gridRules.length > 0, 'expected at least one reader-tab grid rule');
   for (const rule of gridRules) {
-    assert.match(rule, /grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
+    assert.match(rule, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
   }
 });
 
@@ -244,14 +243,12 @@ test('reader context target respects entry state, viewport, preference, and rout
 
 test('asset open options preserve the correct immutable asset or item id', () => {
   const globals = {
-    ASSET_FILTER_TYPES: ['translation', 'rewrite', 'onepage', 'annotations', 'comments', 'chat'],
+    ASSET_FILTER_TYPES: ['translation', 'onepage', 'chat'],
   };
   const cases = {
     translation: { aiAssetId: 'translation-id' },
-    rewrite: { aiAssetId: 'rewrite-id' },
     onepage: { aiAssetId: 'onepage-id' },
     annotations: { annotationId: 'annotations-id' },
-    comments: { commentId: 'comments-id' },
     chat: { chatMessageId: 'chat-id' },
   };
 
@@ -263,7 +260,6 @@ test('asset open options preserve the correct immutable asset or item id', () =>
         focus: type,
         aiAssetId: '',
         annotationId: '',
-        commentId: '',
         chatMessageId: '',
         ...routedId,
       },
@@ -283,13 +279,6 @@ test('helpful Onepage previews and item lists select topHelpfulOnepage', () => {
   const entry = {
     assets: {
       topHelpfulOnepage,
-      topHelpfulComment: {
-        id: 'comment-top',
-        type: 'comments',
-        text: 'Top comment',
-        helpfulCount: 99,
-        at: 99,
-      },
       items: {
         onepage: [{
           id: 'onepage-other',
@@ -313,14 +302,13 @@ test('helpful Onepage previews and item lists select topHelpfulOnepage', () => {
 
   const listHtml = evaluatePureFunction('assetItemListHtml', [entry], {
     state,
-    ASSET_FILTER_TYPES: ['translation', 'rewrite', 'onepage', 'annotations', 'comments', 'chat'],
+    ASSET_FILTER_TYPES: ['translation', 'onepage', 'chat'],
     ASSET_TYPE_LABELS: { onepage: 'Onepage' },
     assetCountForType: () => 2,
     assetPreviewHtml: item => `<article data-id="${item.id}"></article>`,
     escapeHtml: value => String(value ?? ''),
   });
   assert.match(listHtml, /data-id="onepage-top"/);
-  assert.doesNotMatch(listHtml, /data-id="comment-top"/);
 });
 
 test('opening a My Asset delegates directly to article navigation without clearing its destination URL', () => {
@@ -515,7 +503,7 @@ test('reading text never uses text-wrap: pretty, which WebKit uses to shorten ev
   const rules = [...styles.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter(match => /text-wrap:\s*pretty/.test(match[2]))
     .map(match => match[1].trim())
-    .filter(selector => /reader-content|rewrite-content|translation-target/.test(selector));
+    .filter(selector => /reader-content|translation-target/.test(selector));
 
   assert.deepEqual(rules, []);
 });
@@ -528,7 +516,7 @@ test('reader pane reserves a scrollbar gutter only in desktop layouts', () => {
   assertNoMatch(outside, rule, 'reader-pane gutter must not apply to phone layouts');
 });
 
-test('reader language profile tags original and rewrite text with a hyphenation language', () => {
+test('reader language profile tags original text with a hyphenation language', () => {
   function fakeElement(id) {
     return {
       id,
@@ -556,7 +544,7 @@ test('reader language profile tags original and rewrite text with a hyphenation 
   };
 
   assert.equal(run('latin', fakeElement('reader-content')), 'en');
-  assert.equal(run('cjk', fakeElement('rewrite-content')), 'zh-CN');
+  assert.equal(run('cjk', fakeElement('reader-content')), 'zh-CN');
   const mixed = fakeElement('reader-content');
   mixed.lang = 'en';
   assert.equal(run('mixed', mixed), undefined);

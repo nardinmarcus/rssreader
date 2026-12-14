@@ -65,8 +65,8 @@ test('Onepage stays beside the other reading modes in one equal-width row', () =
     .at(-1);
 
   assert.ok(compactReaderTabs, 'expected the compact desktop reader-tab grid');
-  assert.match(compactReaderTabs, /grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
-  assert.doesNotMatch(styles, /\.reader-tabs\s*\{[^}]*grid-template-columns:\s*repeat\([23],/s);
+  assert.match(compactReaderTabs, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
+  assert.doesNotMatch(styles, /\.reader-tabs\s*\{[^}]*grid-template-columns:\s*repeat\([24],/s);
 });
 
 test('Onepage rendering fails closed and excludes images', () => {

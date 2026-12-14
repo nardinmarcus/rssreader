@@ -241,11 +241,6 @@ test('real server + refreshWorker + source-backfill-worker: concurrent refresh, 
       headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({ limit: 50 }),
     });
-    await jsonRequest(server.baseUrl, '/api/auto-rewrite', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
-      body: JSON.stringify({ sourceIds: [sourceId] }),
-    });
     await waitUntil(async () => {
       const res = await jsonRequest(server.baseUrl, '/api/sources', { headers: { Cookie: cookie } });
       return !res.body.backgroundJob?.ai?.running;

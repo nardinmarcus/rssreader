@@ -157,7 +157,7 @@ test('each successful RSS refresh durably coalesces an open-daily build while fa
   }
 });
 
-test('short Product Hunt official context never falls back to an RSS rewrite source', async () => {
+test('short Product Hunt official context never falls back to an RSS-only AI asset source', async () => {
   const restore = stub(fetcher, {
     fetchProductHuntOfficialContext: async () => ({
       title: 'Tiny page',
@@ -177,7 +177,7 @@ test('short Product Hunt official context never falls back to an RSS rewrite sou
       summary: 'RSS teaser',
       content: '<p>RSS teaser</p>',
     };
-    const prepared = await jobs.prepareEntryForAiAsset(entry, 'Test rewrite');
+    const prepared = await jobs.prepareEntryForAiAsset(entry, 'Test asset');
     assert.equal(prepared.entry, entry);
     assert.equal(prepared.officialSiteFetched, false);
     assert.match(prepared.error, /官网正文不足/);
@@ -209,36 +209,6 @@ test('title translation candidates skip article bodies, asset summaries, and sta
       excludeAutoAi: true,
       excludeUnregisteredWechatCatalogSources: true,
     });
-  } finally {
-    restoreDeepseek();
-    restoreFetcher();
-  }
-});
-
-test('auto rewrite candidates keep article bodies but skip list-only metadata', async () => {
-  let requestedOptions = null;
-  const candidate = {
-    id: 'rewrite-candidate',
-    sourceId: 'one',
-    title: 'Rewrite candidate',
-    content: '<p>Enough source content for a rewrite candidate.</p>',
-  };
-  const restoreFetcher = stub(fetcher, {
-    getEntries: options => {
-      requestedOptions = options;
-      return [candidate];
-    },
-    getEntryById: () => { throw new Error('existing candidate objects must not be reloaded'); },
-  });
-  const restoreDeepseek = stub(deepseek, { getConfig: () => ({ configured: false }) });
-  try {
-    const result = await jobs.autoRewriteSources(new Set(['one']));
-    assert.equal(requestedOptions.sourceId, 'one');
-    assert.notEqual(requestedOptions.includeContent, false);
-    assert.equal(requestedOptions.includeAssetSummaries, false);
-    assert.equal(requestedOptions.includeStats, false);
-    assert.equal(result.changed, 1);
-    assert.equal(result.skipped, 'AI not configured');
   } finally {
     restoreDeepseek();
     restoreFetcher();
@@ -292,23 +262,17 @@ test('non-fetch-only stale refresh never auto-processes eligible legacy catalog 
       calls.push({ kind: 'title', entryIds: entries.map(entry => entry.id) });
       return { translations: [] };
     },
-    rewriteEntry: async entry => {
-      calls.push({ kind: 'rewrite', entryId: entry.id });
-      return { cached: false };
-    },
   });
-  const restoreStore = stub(store, { getRewrite: () => null });
   try {
     assert.equal(store.getSourceIngestionBySourceId(sourceId), null,
       'the source has a recognized canonical catalog URL but no verified enrollment');
     const result = await jobs.runRefreshJob({ kind: 'refresh', sourceId });
     assert.equal(result.refresh.status, 'stale');
     assert.deepEqual(calls, [],
-      `a stale unregistered catalog source must not trigger title/rewrite AI; attempted=${JSON.stringify(calls)}`);
+      `a stale unregistered catalog source must not trigger title AI; attempted=${JSON.stringify(calls)}`);
     assert.equal(result.translated, 0);
-    assert.equal(result.autoRewrite.changed, 0);
+    assert.equal(result.autoRewrite, undefined);
   } finally {
-    restoreStore();
     restoreDeepseek();
     restoreFetcher();
   }

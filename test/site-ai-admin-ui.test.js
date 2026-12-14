@@ -40,7 +40,7 @@ function renderContext(siteAiAdmin) {
   return elements;
 }
 
-const tasks = [{ key: 'rewrite', label: '改写草稿' }, { key: 'chat', label: '文章对话' }];
+const tasks = [{ key: 'onepage', label: '速览' }, { key: 'chat', label: '文章对话' }];
 
 test('site AI tab is an administrator-only dashboard tab', () => {
   const adminTabs = html.slice(
@@ -64,7 +64,7 @@ test('managed routing renders the effective model, routes, and escaped provider 
     siteAi: { configured: true, managed: true, providerTitle: 'Gate<way>', model: 'model-a' },
     routing: {
       default: { providerId: 'gateway', model: 'model-a' },
-      tasks: { rewrite: { providerId: 'gateway', model: 'model-b' }, chat: null },
+      tasks: { onepage: { providerId: 'gateway', model: 'model-b' }, chat: null },
     },
     providers: [
       {
@@ -87,7 +87,7 @@ test('managed routing renders the effective model, routes, and escaped provider 
   assert.equal((routing.match(/data-site-ai-route="/g) || []).length, 3);
   assert.doesNotMatch(routing, /type="text"|datalist|模型 ID/);
   assert.match(routing, /data-site-ai-route="default"[\s\S]*未设置（使用服务器环境变量）[\s\S]*<optgroup label="Gate&lt;way&gt;"><option value="gateway::model-a" selected>model-a/);
-  assert.match(routing, /data-site-ai-route="rewrite"[\s\S]*<option value="gateway::model-b" selected>model-b/);
+  assert.match(routing, /data-site-ai-route="onepage"[\s\S]*<option value="gateway::model-b" selected>model-b/);
   assert.match(routing, /data-site-ai-route="chat"[\s\S]*跟随默认/);
   assert.doesNotMatch(routing, /value="gateway::model-z"/);
   assert.doesNotMatch(routing, /<optgroup label="Disabled"/);

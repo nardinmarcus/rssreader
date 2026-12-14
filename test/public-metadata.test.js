@@ -9,7 +9,8 @@ const { seedCacheFixture } = require('./helpers/seed-entries');
 
 const projectDir = path.join(__dirname, '..');
 const articleLocator = 'document-borne-ai-worms-can-self-propagate-through-copilot-for-word--8ce46c6026d6';
-const assetTypes = ['translation', 'rewrite', 'onepage', 'comments', 'annotations', 'chat'];
+const assetTypes = ['translation', 'onepage', 'chat'];
+const removedArticleFocuses = ['rewrite', 'comments', 'annotations'];
 
 async function freePort() {
   return new Promise((resolve, reject) => {
@@ -128,7 +129,7 @@ test('every renderIndex page emits one canonical and og:url for its public seman
       ['/contributors', '/contributors'],
       ['/contributors?sort=helpful', '/contributors?sort=helpful'],
       ['/contributors?sort=assets', '/contributors?sort=assets'],
-      ['/contributors/probe-author?type=comments&sort=helpful', '/contributors/probe-author'],
+      ['/contributors/probe-author?type=onepage&sort=helpful', '/contributors/probe-author'],
       ['/me', '/'],
       ['/dashboard', '/'],
       ['/admin', '/'],
@@ -144,6 +145,14 @@ test('every renderIndex page emits one canonical and og:url for its public seman
         canonical: [expected],
         ogUrl: [expected],
       }, route);
+    }
+
+    for (const focus of removedArticleFocuses) {
+      for (const route of [`/articles/${articleLocator}/${focus}`, `/articles/${articleLocator}/${focus}/item-${focus}`]) {
+        const response = await fetch(`${server.baseUrl}${route}`, { redirect: 'manual' });
+        assert.equal(response.status, 301, route);
+        assert.equal(new URL(response.headers.get('location'), server.baseUrl).pathname, `/articles/${articleLocator}`, route);
+      }
     }
   } finally {
     await stopServer(server);
