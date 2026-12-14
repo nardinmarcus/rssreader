@@ -333,7 +333,7 @@ test('discussion counts, previews and helpful rankings survive item limits, tied
   }
 });
 
-test('entry stats and discussion reads do not scan unrelated history', t => {
+test('entry stats and contributor reads do not scan unrelated history', t => {
   const scans = new Set();
   const { prepare } = DatabaseSync.prototype;
   t.mock.method(DatabaseSync.prototype, 'prepare', function (sql) {
@@ -351,6 +351,10 @@ test('entry stats and discussion reads do not scan unrelated history', t => {
   store.getUserComments('reader');
   store.getUserAnnotations('reader');
   store.getUserChatMessages('reader');
+  store.getUserTranslations('reader');
+  store.getUserRewrites('reader');
+  store.getUserOnepages('reader');
+  store.getUserEntryReactions('reader');
   store.getEntryStats(['target', 'another'], { id: 'reader' });
   assert.deepEqual([...scans], []);
 });
