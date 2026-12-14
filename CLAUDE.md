@@ -13,7 +13,7 @@ Namoo Reader is a single-container Node.js RSS reader and creation workspace. Ke
 ## Architecture boundaries
 
 - Keep the production topology to one `namoo-reader` application container. Do not introduce Redis, a queue service, object storage, or a second RSSHub container without an approved design.
-- The public UI lives in `public/index.html`, `public/app.js`, and `public/styles.css`. Browser asset query versions must match shipped file hashes; update the exact regression assertions with every frontend asset change.
+- The public UI lives in `public/index.html`, `public/app.js`, and `public/styles.css`. Browser asset query versions must match shipped file hashes; update the exact regression assertions with every frontend asset change. Icons are MingCute only: edit `scripts/mingcute-icons.json`, then `npm run icons:generate` (see `DESIGN.md` → Buttons and Inputs).
 - `VERSIONED_TRANSLATION_MODE=off|shadow|canary|all` controls the immutable document/translation pipeline. BYOK remains on the synchronous compatibility path and its key must not enter jobs, SQLite, or logs.
 - `ONEPAGE_MODE=off|admin|all` controls generation access. Onepages are immutable, private by default, explicitly published, and bound to a pinned article document.
 - Keep the Onepage validator hard limit at 1200 aggregate text characters. Generation guidance and retry output must leave headroom below that contract.
@@ -58,7 +58,7 @@ Keep only the newest database backup: after the new deploy is verified, delete t
 - Session and personal workspace: `/api/auth/*`, `/api/me*`.
 - Moderation and user governance: `/api/admin/*` plus administrator source routes.
 - Site AI management: `/api/admin/ai`, `/api/admin/ai/providers*`, `/api/admin/ai/routing`.
-- AI assets: `/api/entry/:id/translation`, `/rewrite`, `/onepage`, `/chat`; versioned translation jobs use `/api/translation-jobs/:jobId`.
+- AI assets: `/api/entry/:id/translation`, `/onepage`, `/chat`; private highlights use `/api/entry/:id/annotations`; versioned translation jobs use `/api/translation-jobs/:jobId`.
 
 ## Documentation map
 

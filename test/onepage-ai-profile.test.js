@@ -36,7 +36,6 @@ function createContext({ siteConfigured = true, stored = {} } = {}) {
       aiProfiles: [profile('alpha', { isDefault: true }), profile('beta')],
       activeAiProfileId: 'alpha',
       translationAiProfileId: 'site-default',
-      rewriteAiProfileId: 'beta',
       agentAiProfileId: 'site-default',
       onepageAiProfileId: '',
     },
@@ -65,29 +64,29 @@ function createContext({ siteConfigured = true, stored = {} } = {}) {
   return { context, storage, selects };
 }
 
-test('Onepage follows the draft profile until the reader chooses one, even when site AI is configured', () => {
+test('Onepage follows the default profile until the reader chooses one, even when site AI is configured', () => {
   const { context } = createContext();
   context.state.onepageAiProfileId = context.storedOnepageAiProfileId();
 
   assert.equal(context.state.onepageAiProfileId, '');
-  assert.equal(context.aiProfileForPurpose('onepage').id, 'beta');
+  assert.equal(context.aiProfileForPurpose('onepage').id, 'alpha');
   const config = context.onepageAiConfig();
-  assert.equal(config.profileId, 'beta');
+  assert.equal(config.profileId, 'alpha');
   assert.equal(config.temperature, 0.2);
   assert.equal(config.maxTokens, 4500);
 
-  context.state.rewriteAiProfileId = 'alpha';
-  assert.equal(context.aiProfileForPurpose('onepage').id, 'alpha');
+  context.state.activeAiProfileId = 'beta';
+  assert.equal(context.aiProfileForPurpose('onepage').id, 'beta');
 });
 
-test('an explicit Onepage choice is stored separately and can be reset to follow drafts', () => {
+test('an explicit Onepage choice is stored separately and can be reset to follow the default', () => {
   const { context, storage, selects } = createContext();
 
-  context.setAiProfileForPurpose('onepage', 'alpha');
-  assert.equal(storage.get('qm_ai_onepage_profile_override:u1'), 'alpha');
-  assert.equal(context.aiProfileForPurpose('onepage').id, 'alpha');
-  assert.equal(context.aiProfileForPurpose('rewrite').id, 'beta');
-  assert.equal(selects['#onepage-profile-select'].value, 'alpha');
+  context.setAiProfileForPurpose('onepage', 'beta');
+  assert.equal(storage.get('qm_ai_onepage_profile_override:u1'), 'beta');
+  assert.equal(context.aiProfileForPurpose('onepage').id, 'beta');
+  assert.equal(context.currentAiProfile().id, 'alpha');
+  assert.equal(selects['#onepage-profile-select'].value, 'beta');
 
   context.setAiProfileForPurpose('onepage', 'site-default');
   assert.equal(storage.get('qm_ai_onepage_profile_override:u1'), 'site-default');
@@ -95,11 +94,11 @@ test('an explicit Onepage choice is stored separately and can be reset to follow
 
   context.setAiProfileForPurpose('onepage', '');
   assert.equal(storage.has('qm_ai_onepage_profile_override:u1'), false);
-  assert.equal(context.aiProfileForPurpose('onepage').id, 'beta');
+  assert.equal(context.aiProfileForPurpose('onepage').id, 'alpha');
   assert.equal(selects['#onepage-profile-select'].value, '');
 });
 
-test('a stored Onepage choice that no longer exists falls back to following drafts', () => {
+test('a stored Onepage choice that no longer exists falls back to following the default', () => {
   const removed = createContext({ stored: { 'qm_ai_onepage_profile_override:u1': 'deleted-profile' } }).context;
   assert.equal(removed.storedOnepageAiProfileId(), '');
 
@@ -110,12 +109,12 @@ test('a stored Onepage choice that no longer exists falls back to following draf
   assert.equal(kept.storedOnepageAiProfileId(), 'alpha');
 });
 
-test('the Onepage selector offers a follow-drafts option naming the draft profile', () => {
+test('the Onepage selector offers a follow-default option naming the default profile', () => {
   const { context, selects } = createContext();
   context.renderAiProfileControls();
   const select = selects['#onepage-profile-select'];
 
-  assert.match(select.innerHTML, /^<option value="">跟随创作草稿（beta · beta-model）<\/option>/);
+  assert.match(select.innerHTML, /^<option value="">跟随默认配置（alpha · alpha-model）<\/option>/);
   assert.match(select.innerHTML, /<option value="site-default">站点默认 AI · site-model · 站点<\/option>/);
   assert.match(select.innerHTML, /<option value="alpha">alpha · alpha-model<\/option>/);
   assert.equal(select.value, '');

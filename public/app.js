@@ -32,11 +32,11 @@ const themePreferenceMedia = typeof window.matchMedia === 'function'
   ? window.matchMedia('(prefers-color-scheme: dark)')
   : null;
 let themeMode = 'system';
-const READER_TABS = ['original', 'translation', 'onepage', 'rewrite'];
-const DEFAULT_READER_OPEN_TAB = 'original';
-const READER_OPEN_TABS = ['original', 'rewrite'];
-const ASSET_FILTER_TYPES = ['translation', 'rewrite', 'onepage', 'annotations', 'comments', 'chat'];
-const PROFILE_TAB_TYPES = [...ASSET_FILTER_TYPES, 'likes'];
+const READER_TABS = ['original', 'translation', 'onepage'];
+const ASSET_FILTER_TYPES = ['translation', 'onepage', 'chat'];
+const PROFILE_TAB_TYPES = [...ASSET_FILTER_TYPES, 'annotations', 'likes'];
+// Highlights are private, so contributor pages never offer an annotations tab.
+const CONTRIBUTOR_TAB_TYPES = [...ASSET_FILTER_TYPES, 'likes'];
 const DASHBOARD_TABS = ['profile', 'reading', 'contributions', 'security', 'overview', 'users', 'moderation', 'sources', 'site-ai'];
 const ADMIN_DASHBOARD_TABS = ['overview', 'moderation', 'sources', 'users', 'site-ai'];
 const DEFAULT_ADMIN_TAB = 'overview';
@@ -47,8 +47,8 @@ const ADMIN_SECTIONS = {
   users: { title: '用户', subtitle: '查看注册账号、登录状态和投稿影响，并执行可审计的账号治理。' },
   'site-ai': { title: '站点 AI', subtitle: '由站点付费，对所有读者生效。读者自带的 Key 在各自的“我的 AI”里，不受这里影响。' },
 };
-const ASSET_FOCUS_LABELS = { translation: '中文翻译', rewrite: '创作草稿', onepage: '速览', annotations: '划线点评', comments: '人工点评', chat: '文章对话' };
-const ANNOTATION_SURFACE_LABELS = { original: '原文', rewrite: '创作草稿', translation: '中文翻译' };
+const ASSET_FOCUS_LABELS = { translation: '中文翻译', onepage: '速览', annotations: '我的划线', chat: '文章对话' };
+const ANNOTATION_SURFACE_LABELS = { original: '原文', translation: '中文翻译' };
 const ANNOTATION_SURFACES = Object.keys(ANNOTATION_SURFACE_LABELS);
 const ANNOTATION_DRAFT_HIGHLIGHT_NAME = 'annotation-draft';
 const ENTRY_PANE_MIN_WIDTH = 260;
@@ -62,22 +62,6 @@ const SOURCE_HISTORY_PAGE_SIZE = 50;
 const categoryEntryCache = new Map();
 let entryListRequestSequence = 0;
 const SOURCE_REFRESH_HINT_COOLDOWN_MS = 5 * 60 * 1000;
-const COMMENT_TEMPLATES = {
-  insight: '观点：',
-  question: '疑问：',
-  action: '行动：',
-  quote: '引用：',
-  source: '资料：',
-};
-const COMMENT_TEMPLATE_LABELS = {
-  insight: '观点',
-  question: '疑问',
-  action: '行动',
-  quote: '引用',
-  source: '资料',
-};
-const COMMENT_SORTS = ['helpful', 'latest'];
-const DEFAULT_REWRITE_MODEL = 'deepseek-v4-flash';
 const SITE_AI_PROFILE_ID = 'site-default';
 const READER_PREF_DEFAULTS = {
   fontSize: 16.5,
@@ -204,7 +188,7 @@ const AI_PROVIDER_PRESETS = [
     providerType: 'openai_compatible',
     category: '国内大模型',
     baseUrl: 'https://api.deepseek.com/v1',
-    defaultModel: DEFAULT_REWRITE_MODEL,
+    defaultModel: 'deepseek-v4-flash',
     apiKeyUrl: 'https://platform.deepseek.com/api_keys',
     description: 'DeepSeek 官方接口',
     recommended: true,
@@ -643,24 +627,12 @@ function normalizeReaderTab(tab) {
   return READER_TABS.includes(tab) ? tab : 'original';
 }
 
-function normalizeDefaultReaderTab(tab) {
-  return READER_OPEN_TABS.includes(tab) ? tab : DEFAULT_READER_OPEN_TAB;
-}
-
-function currentDefaultReaderTab() {
-  return normalizeDefaultReaderTab((state.me && state.me.defaultReaderTab) || state.defaultReaderTab);
-}
-
 function normalizeReaderOpenTab(tab) {
-  return tab === undefined || tab === null || tab === ''
-    ? currentDefaultReaderTab()
-    : normalizeReaderTab(tab);
+  return normalizeReaderTab(tab);
 }
 
-function setCurrentUser(user, { resetProfileDraft = true } = {}) {
+function setCurrentUser(user) {
   state.me = user || null;
-  state.defaultReaderTab = normalizeDefaultReaderTab(state.me && state.me.defaultReaderTab);
-  if (resetProfileDraft) state.profileDefaultReaderTabDraft = state.defaultReaderTab;
 }
 
 function activeSourceForEntry(entry = state.activeEntry) {
@@ -670,68 +642,6 @@ function activeSourceForEntry(entry = state.activeEntry) {
 function isPaperEntry(entry = state.activeEntry) {
   const source = activeSourceForEntry(entry);
   return Boolean(entry && (entry.sourceId === 'huggingface' || source?.contentKind === 'paper'));
-}
-
-function rewriteUiCopy(entry = state.activeEntry) {
-  if (isPaperEntry(entry)) {
-    return {
-      tab: '草稿',
-      section: '论文创作草稿',
-      asset: '论文创作草稿',
-      action: '生成草稿',
-      generating: '生成中…',
-      stale: '更新草稿',
-      redo: '重新生成',
-      empty: '这篇论文还没有 Namoo 创作草稿。',
-      copyTitle: '复制论文创作草稿',
-      copied: '论文创作草稿已复制',
-      generateTitle: '生成 Namoo 论文创作草稿',
-      updateTitle: '更新 Namoo 论文创作草稿',
-      redoTitle: '重新生成 Namoo 论文创作草稿',
-      saved: '论文创作草稿已保存',
-      cached: '已显示缓存草稿',
-      fetched: '已获取论文页面并保存创作草稿',
-      failedPrefix: '草稿生成失败: ',
-    };
-  }
-  return {
-    tab: '草稿',
-    section: 'Namoo 创作草稿',
-    asset: '创作草稿',
-    action: '生成草稿',
-    generating: '生成中…',
-    stale: '更新草稿',
-    redo: '重新生成',
-    empty: '这篇文章还没有 Namoo 创作草稿。',
-    copyTitle: '复制 Namoo 创作草稿',
-    copied: '创作草稿已复制',
-    generateTitle: '生成 Namoo 创作草稿',
-    updateTitle: '更新 Namoo 创作草稿',
-    redoTitle: '重新生成 Namoo 创作草稿',
-    saved: '创作草稿已保存',
-    cached: '已显示缓存草稿',
-    fetched: '已获取原文并保存创作草稿',
-    failedPrefix: '草稿生成失败: ',
-  };
-}
-
-function updateRewriteUiLabels(entry = state.activeEntry) {
-  const copy = rewriteUiCopy(entry);
-  const tab = $('.reader-tab[data-tab="rewrite"]');
-  if (tab) {
-    const tabLabel = tab.querySelector ? tab.querySelector('.reader-tab-label') : null;
-    if (tabLabel) tabLabel.textContent = copy.tab;
-    else tab.textContent = copy.tab;
-  }
-  const section = $('#rewrite-section-label');
-  if (section) section.textContent = copy.section;
-  const emptyText = $('#rewrite-empty p');
-  if (emptyText) emptyText.textContent = copy.empty;
-  const copyBtn = $('#rewrite-copy');
-  if (copyBtn) {
-    copyBtn.title = copy.copyTitle;
-    copyBtn.setAttribute('aria-label', copy.copyTitle);
-  }
 }
 
 function clampTemperature(value) {
@@ -878,7 +788,6 @@ const state = {
   refreshProgress: { done: 0, total: 0 },
   sourceManageFilters: { query: '', label: '', priority: '', enabled: 'all', status: 'all' },
   sourceRefreshStatusTimer: null,
-  autoRewrite: { running: false, last: null },
   activeEntry: null,
   guestRead: new Set(readJson('fr_read', '[]')),
   guestStarred: new Set(readJson('fr_starred', '[]')),
@@ -887,21 +796,16 @@ const state = {
   starred: new Set(readJson('fr_starred', '[]')),
   history: normalizeHistory(readJson('qm_history', '[]')),
   agentMessages: [],
-  comments: [],
   annotations: [],
   annotationDraft: null,
   annotationBusy: false,
   activeAnnotationId: '',
-  annotationFilter: storage.getItem('qm_annotation_filter') || 'all',
-  annotationOnlyDiscussed: storage.getItem('qm_annotation_only_discussed') === '1',
   pendingAnnotationId: '',
   agentContext: null,
   contextPanel: 'agent',
   myTranslations: [],
-  myRewrites: [],
   myOnepages: [],
   myAnnotations: [],
-  myComments: [],
   myChatMessages: [],
   notifications: [],
   profileLinksDraft: [],
@@ -945,10 +849,8 @@ const state = {
   editingCustomSourceId: '',
   myAssetTab: 'translation',
   myAssetSort: storage.getItem('qm_my_asset_sort') === 'helpful' ? 'helpful' : 'latest',
-  contributor: { id: '', profile: null, translations: [], rewrites: [], onepages: [], annotations: [], comments: [], messages: [], tab: 'translation', sort: 'latest', loading: false },
+  contributor: { id: '', profile: null, translations: [], onepages: [], messages: [], tab: 'translation', sort: 'latest', loading: false },
   workspacePage: '',
-  commentSort: storage.getItem('qm_comment_sort') === 'latest' ? 'latest' : 'helpful',
-  editingCommentId: '',
   translation: null,
   translationLoading: false,
   translationGenerating: false,
@@ -958,17 +860,11 @@ const state = {
   translationRequestSequence: 0,
   pendingTranslationGenerate: false,
   translationAiProfileId: '',
-  rewrite: null,
-  rewriteLoading: false,
-  rewriteGenerating: false,
-  pendingRewriteGenerate: false,
   onepage: null,
   onepageLoading: false,
   onepageGenerating: false,
   onepagePublishing: false,
   readerTab: 'original',
-  defaultReaderTab: DEFAULT_READER_OPEN_TAB,
-  profileDefaultReaderTabDraft: DEFAULT_READER_OPEN_TAB,
   readerPrefs: normalizeReaderPrefs(readJson('qm_reader_prefs', JSON.stringify(READER_PREF_DEFAULTS))),
   readerPrefsOpen: false,
   readerImmersive: storage.getItem('qm_reader_immersive') === '1',
@@ -978,7 +874,6 @@ const state = {
   readerAssetId: '',
   pendingAssetJump: null,
   suppressAnnotationUntil: 0,
-  pendingCommentId: '',
   pendingChatMessageId: '',
   fetchingOriginalIds: new Set(),
   originalFetchOperations: new Map(),
@@ -1005,7 +900,6 @@ const state = {
   siteAi: null,
   aiProfiles: [],
   activeAiProfileId: '',
-  rewriteAiProfileId: '',
   agentAiProfileId: '',
   onepageAiProfileId: '',
   editingAiProfileId: '',
@@ -1038,25 +932,19 @@ function routeStateFromUrl(url = window.location.href) {
   const isAssetPath = Boolean(pathMatch);
   const queryAssetFilter = ASSET_FILTER_TYPES.includes(params.get('asset')) ? params.get('asset') : null;
   const hash = decodeURIComponent(String(location.hash || '').replace(/^#/, ''));
-  const queryCommentId = String(params.get('comment') || '').trim();
   const queryAnnotationId = String(params.get('annotation') || '').trim();
   const queryChatMessageId = String(params.get('chat') || '').trim();
   const queryAssetId = String(params.get('assetId') || '').trim();
   const queryOnepageId = String(params.get('onepageId') || '').trim();
-  const pathCommentId = articleRoute && articleRoute.focus === 'comments' ? articleRoute.itemId : '';
-  const pathAnnotationId = articleRoute && articleRoute.focus === 'annotations' ? articleRoute.itemId : '';
   const pathChatMessageId = articleRoute && articleRoute.focus === 'chat' ? articleRoute.itemId : '';
-  const pathAssetId = articleRoute && ['translation', 'rewrite', 'onepage'].includes(articleRoute.focus) ? articleRoute.itemId : '';
-  const commentId = hash.startsWith('comment-') ? hash.slice('comment-'.length).trim() : (pathCommentId || queryCommentId);
-  const annotationId = hash.startsWith('annotation-') ? hash.slice('annotation-'.length).trim() : (pathAnnotationId || queryAnnotationId);
+  const pathAssetId = articleRoute && ['translation', 'onepage'].includes(articleRoute.focus) ? articleRoute.itemId : '';
+  const annotationId = hash.startsWith('annotation-') ? hash.slice('annotation-'.length).trim() : queryAnnotationId;
   const chatMessageId = hash.startsWith('chat-') ? hash.slice('chat-'.length).trim() : (pathChatMessageId || queryChatMessageId);
   const queryFocus = ASSET_FILTER_TYPES.includes(params.get('focus')) ? params.get('focus') : null;
-  const focus = commentId ? 'comments' : annotationId ? 'annotations' : chatMessageId ? 'chat' : (articleRoute && articleRoute.focus ? articleRoute.focus : queryFocus);
+  const focus = annotationId ? 'annotations' : chatMessageId ? 'chat' : (articleRoute && articleRoute.focus ? articleRoute.focus : queryFocus);
   const queryReaderTab = params.has('tab') ? normalizeReaderTab(params.get('tab')) : null;
   const routeReaderTab = articleRoute && articleRoute.focus === 'translation'
     ? 'translation'
-    : articleRoute && articleRoute.focus === 'rewrite'
-      ? 'rewrite'
       : articleRoute && articleRoute.focus === 'onepage'
         ? 'onepage'
       : queryReaderTab !== null
@@ -1071,16 +959,15 @@ function routeStateFromUrl(url = window.location.href) {
     dashboardTab: adminPath ? normalizeAdminTab(params.get('tab')) : (dashboardPath ? normalizeDashboardTab(params.get('tab')) : 'profile'),
     userManagement: userManagementRouteFromParams(params),
     contributorId: contributorMatch ? decodeURIComponent(contributorMatch[1]).trim() : '',
-    contributorAssetType: contributorMatch ? normalizeUserAssetTab(params.get('type')) : 'translation',
+    contributorAssetType: contributorMatch ? normalizeContributorTab(params.get('type')) : 'translation',
     contributorAssetSort: contributorMatch && params.get('sort') === 'helpful' ? 'helpful' : 'latest',
     tab: routeReaderTab,
     view: contributorsPath ? 'contributors' : (isAssetPath || params.get('view') === 'assets' ? 'assets' : ''),
     assetFilter: isAssetPath ? pathAssetFilter : queryAssetFilter,
     assetSort: params.get('sort') === 'helpful' ? 'helpful' : 'latest',
     contributorSort: contributorsPath ? normalizeContributorSort(params.get('sort')) : 'latest',
-    focus: commentId ? 'comments' : annotationId ? 'annotations' : chatMessageId ? 'chat' : focus,
+    focus,
     assetId: pathAssetId || queryOnepageId || queryAssetId,
-    commentId,
     annotationId,
     chatMessageId,
     q: String(params.get('q') || '').trim(),
@@ -1197,8 +1084,6 @@ function readerUrlFor(entry = state.activeEntry, tab = state.readerTab, focus = 
       ? focus
       : nextTab === 'translation'
       ? 'translation'
-      : nextTab === 'rewrite'
-      ? 'rewrite'
       : nextTab === 'onepage'
       ? 'onepage'
       : '';
@@ -1213,7 +1098,7 @@ function readerUrlFor(entry = state.activeEntry, tab = state.readerTab, focus = 
 
 function readerAssetUrl(type, entry = state.activeEntry, assetId = '') {
   if (!entry || !ASSET_FILTER_TYPES.includes(type)) return '';
-  const tab = type === 'translation' ? 'translation' : type === 'rewrite' ? 'rewrite' : type === 'onepage' ? 'onepage' : 'original';
+  const tab = type === 'translation' ? 'translation' : type === 'onepage' ? 'onepage' : 'original';
   return readerUrlFor(entry, tab, type, assetId).href;
 }
 
@@ -1227,16 +1112,10 @@ function readerAssetShareUrl(type, entry = state.activeEntry, assetId = '') {
   return url.href;
 }
 
-function commentUrl(commentId, entry = state.activeEntry) {
-  if (!entry || !commentId) return '';
-  const url = readerUrlFor(entry, 'original', 'comments', commentId);
-  url.hash = `comment-${encodeURIComponent(commentId)}`;
-  return url.href;
-}
-
+// Highlights are private, so their links are plain article links with a hash anchor.
 function annotationUrl(annotationId, entry = state.activeEntry) {
   if (!entry || !annotationId) return '';
-  const url = readerUrlFor(entry, 'original', 'annotations', annotationId);
+  const url = readerUrlFor(entry, 'original', '', '');
   url.hash = `annotation-${encodeURIComponent(annotationId)}`;
   return url.href;
 }
@@ -1249,8 +1128,7 @@ function chatMessageUrl(messageId, entry = state.activeEntry) {
 }
 
 function assetItemUrl(type, entry, itemId = '') {
-  if ((type === 'translation' || type === 'rewrite' || type === 'onepage') && itemId) return readerAssetUrl(type, entry, itemId);
-  if (type === 'comments' && itemId) return commentUrl(itemId, entry);
+  if ((type === 'translation' || type === 'onepage') && itemId) return readerAssetUrl(type, entry, itemId);
   if (type === 'annotations' && itemId) return annotationUrl(itemId, entry);
   if (type === 'chat' && itemId) return chatMessageUrl(itemId, entry);
   return readerAssetUrl(type, entry);
@@ -1259,7 +1137,6 @@ function assetItemUrl(type, entry, itemId = '') {
 function readerShareFocus() {
   if (state.readerFocus && ASSET_FILTER_TYPES.includes(state.readerFocus)) return state.readerFocus;
   if (state.readerTab === 'translation' && state.translation) return 'translation';
-  if (state.readerTab === 'rewrite' && state.rewrite) return 'rewrite';
   if (state.readerTab === 'onepage' && state.onepage?.visibility === 'public') return 'onepage';
   return null;
 }
@@ -1268,7 +1145,7 @@ function copyReaderLink() {
   const entry = state.activeEntry;
   if (!entry) return;
   const focus = readerShareFocus();
-  const tab = focus === 'translation' ? 'translation' : focus === 'rewrite' ? 'rewrite' : focus === 'onepage' ? 'onepage' : state.readerTab;
+  const tab = focus === 'translation' ? 'translation' : focus === 'onepage' ? 'onepage' : state.readerTab;
   const url = readerUrlFor(entry, tab, focus, state.readerAssetId);
   document.title = readerRouteTitle(entry, focus);
   if (url.href !== window.location.href) {
@@ -1278,7 +1155,6 @@ function copyReaderLink() {
 }
 
 function readerVisibleContentRoot() {
-  if (state.readerTab === 'rewrite') return $('#rewrite-content');
   if (state.readerTab === 'onepage') return $('#onepage-content');
   if (state.readerTab === 'translation') return $('#translation-list');
   return $('#reader-content');
@@ -1300,12 +1176,9 @@ function activeReaderCopyText(entry = state.activeEntry) {
   const date = entry.published ? new Date(entry.published).toLocaleString('zh-CN') : '';
   const meta = [src?.name, entry.author, date].filter(Boolean).join(' · ');
   let body = elementTextForCopy(readerVisibleContentRoot());
-  if (!body && state.readerTab === 'rewrite' && state.rewrite?.body) body = String(state.rewrite.body).trim();
   if (!body && state.readerTab === 'onepage' && state.onepage) body = onepageText(state.onepage);
   if (!body && state.readerTab === 'original') body = plainTextFromHtml(contentCache.get(entry.id) || entry.content || entry.summary || '');
-  const versionLabel = state.readerTab === 'rewrite'
-    ? rewriteUiCopy(entry).section
-    : state.readerTab === 'onepage'
+  const versionLabel = state.readerTab === 'onepage'
       ? '速览'
     : state.readerTab === 'translation'
       ? '中文翻译'
@@ -1350,7 +1223,7 @@ function contributorUrlFor(contributorId, { sort = 'latest', tab = '' } = {}) {
   url.pathname = `/contributors/${encodeURIComponent(contributorId)}`;
   url.search = '';
   url.hash = '';
-  const assetTab = normalizeUserAssetTab(tab);
+  const assetTab = normalizeContributorTab(tab);
   if (assetTab !== 'translation') url.searchParams.set('type', assetTab);
   if (sort === 'helpful') url.searchParams.set('sort', 'helpful');
   return url;
@@ -1442,14 +1315,11 @@ async function resumeRetainedReader(owner) {
   // Read the current assets under the new visit; never repeat generation here.
   resetTranslationRequestState();
   state.translationGenerating = false;
-  state.rewriteGenerating = false;
   state.onepageGenerating = false;
   state.onepagePublishing = false;
   state.pendingTranslationGenerate = false;
-  state.pendingRewriteGenerate = false;
   state.pendingAssetJump = null;
   $('#reader-bilingual').disabled = false;
-  $('#reader-rewrite').disabled = false;
   const originalOperation = state.originalFetchOperations.get(entry.id);
   const original = entry.content || contentCache.get(entry.id)
     ? null : loadOriginalContent(entry, owner);
@@ -1460,8 +1330,8 @@ async function resumeRetainedReader(owner) {
 
 function loadReaderRelatedData(entry) {
   return Promise.all([
-    loadTranslation(entry), loadRewrite(entry), loadOnepage(entry),
-    loadAnnotations(entry), loadComments(entry), loadAgentMessages(entry),
+    loadTranslation(entry), loadOnepage(entry),
+    loadAnnotations(entry), loadAgentMessages(entry),
   ]);
 }
 
@@ -1469,16 +1339,17 @@ function setWorkspacePage(page = '') {
   return getWorkspaceNavigation().go({ view: page || 'reading' });
 }
 
-function syncReaderUrl({ replace = false, commentId = '', annotationId = '', chatMessageId = '' } = {}) {
+function syncReaderUrl({ replace = false, annotationId = '', chatMessageId = '' } = {}) {
   const entry = state.activeEntry;
   if (!entry || !entry.id) return;
-  const focus = commentId ? 'comments' : annotationId ? 'annotations' : chatMessageId ? 'chat' : state.readerFocus;
-  const itemId = commentId || annotationId || chatMessageId || state.readerAssetId;
-  const url = readerUrlFor(entry, state.readerTab, focus, itemId);
+  const focus = annotationId ? 'annotations' : chatMessageId ? 'chat' : state.readerFocus;
+  const url = annotationId
+    ? new URL(annotationUrl(annotationId, entry))
+    : readerUrlFor(entry, state.readerTab, focus, chatMessageId || state.readerAssetId);
   document.title = readerRouteTitle(entry, focus);
   if (url.href === window.location.href) return;
   const method = replace ? 'replaceState' : 'pushState';
-  history[method]({ entryId: entry.id, tab: state.readerTab, commentId, annotationId, chatMessageId }, '', url);
+  history[method]({ entryId: entry.id, tab: state.readerTab, annotationId, chatMessageId }, '', url);
 }
 
 function syncListUrl({ replace = false } = {}) {
@@ -1953,7 +1824,6 @@ function loadAiProfilesForScope() {
     ? activeId
     : (profiles.find(profile => profile.isDefault) || profiles[0]).id;
   state.translationAiProfileId = defaultAiProfileId('translation', state.activeAiProfileId);
-  state.rewriteAiProfileId = defaultAiProfileId('rewrite', state.activeAiProfileId);
   state.agentAiProfileId = defaultAiProfileId('agent', state.activeAiProfileId);
   state.onepageAiProfileId = storedOnepageAiProfileId();
   state.editingAiProfileId = state.activeAiProfileId;
@@ -1966,7 +1836,6 @@ function persistAiProfiles() {
   storage.setItem(aiProfilesKey(scope), JSON.stringify(ensureSingleDefault(state.aiProfiles)));
   if (state.activeAiProfileId) storage.setItem(aiActiveProfileKey(scope), state.activeAiProfileId);
   if (state.translationAiProfileId) storage.setItem(aiPurposeProfileKey('translation', scope), state.translationAiProfileId);
-  if (state.rewriteAiProfileId) storage.setItem(aiPurposeProfileKey('rewrite', scope), state.rewriteAiProfileId);
   if (state.agentAiProfileId) storage.setItem(aiPurposeProfileKey('agent', scope), state.agentAiProfileId);
   scheduleAiProfileSync();
 }
@@ -1975,7 +1844,7 @@ function persistAiProfiles() {
    Profile metadata and per-purpose choices follow the account; API keys never
    leave this browser. The shadow records what the server last confirmed, and
    every sync uploads whatever differs from it. */
-const AI_SYNC_SLOTS = ['default', 'translation', 'rewrite', 'agent', 'onepage'];
+const AI_SYNC_SLOTS = ['default', 'translation', 'agent', 'onepage'];
 const AI_SYNC_PROFILE_FIELDS = ['name', 'provider', 'providerName', 'providerType', 'providerCategory', 'apiKeyUrl', 'baseUrl', 'model', 'temperature', 'maxTokens'];
 const aiProfileSync = { timer: null, running: false, queued: false, applying: false, prompting: false, status: '', statusScope: '', skipped: 0 };
 
@@ -2237,7 +2106,6 @@ function settleAiProfilesAfterSync(scope) {
     }
     if (!state.aiProfiles.some(profile => profile.id === state.editingAiProfileId)) state.editingAiProfileId = state.activeAiProfileId;
     state.translationAiProfileId = defaultAiProfileId('translation', state.activeAiProfileId);
-    state.rewriteAiProfileId = defaultAiProfileId('rewrite', state.activeAiProfileId);
     state.agentAiProfileId = defaultAiProfileId('agent', state.activeAiProfileId);
     state.onepageAiProfileId = storedOnepageAiProfileId();
     if (aiScope() === scope) persistAiProfiles();
@@ -2399,10 +2267,9 @@ function aiProfileForPurpose(purpose = '') {
   if (purpose === 'onepage') {
     return state.onepageAiProfileId && profileExists(state.onepageAiProfileId)
       ? profileByIdOrDefault(state.onepageAiProfileId)
-      : aiProfileForPurpose('rewrite');
+      : currentAiProfile();
   }
   if (purpose === 'translation') return profileByIdOrDefault(state.translationAiProfileId || state.activeAiProfileId);
-  if (purpose === 'rewrite') return profileByIdOrDefault(state.rewriteAiProfileId || state.activeAiProfileId);
   if (purpose === 'agent') return profileByIdOrDefault(state.agentAiProfileId || state.activeAiProfileId);
   return currentAiProfile();
 }
@@ -2476,23 +2343,6 @@ function translationAiConfig() {
   };
 }
 
-function rewriteAiConfig() {
-  const config = aiConfigForPurpose('rewrite');
-  if (hasUsableAiConfig(config)) {
-    return { ...config, temperature: config.temperature || 0.6, maxTokens: Math.max(config.maxTokens || 0, 7000) };
-  }
-  return {
-    provider: 'deepseek',
-    providerName: 'DeepSeek',
-    providerType: 'openai_compatible',
-    apiKey: '',
-    baseUrl: '',
-    model: '',
-    temperature: 0.6,
-    maxTokens: 7000,
-  };
-}
-
 function onepageAiConfig() {
   const config = aiConfigForPurpose('onepage');
   if (hasUsableAiConfig(config)) {
@@ -2542,7 +2392,6 @@ async function loadSources() {
   }
   state.refreshing = Boolean(data.refreshing);
   state.refreshProgress = data.progress || { done: 0, total: 0 };
-  state.autoRewrite = data.autoRewrite || { running: false, last: null };
   if (state.workspacePage === 'dashboard' && state.dashboardTab === 'sources') {
     renderManageStatus('#workspace-source-status');
   }
@@ -2856,9 +2705,7 @@ function entryQualityBreakdown(entry) {
     likes: (Number(stats.likeCount) || 0) * 4,
     favorites: (Number(stats.favoriteCount) || 0) * 2.5,
     helpful: (Number(assets.helpfulCount) || 0) * 3,
-    comments: (Number(assets.comments) || 0) * 2,
-    annotations: (Number(assets.annotations) || 0) * 1.6,
-    aiAssets: (assetCountForType(entry, 'translation') + assetCountForType(entry, 'rewrite') + assetCountForType(entry, 'onepage')) * 1.4,
+    aiAssets: (assetCountForType(entry, 'translation') + assetCountForType(entry, 'onepage')) * 1.4,
     chat: (Number(assets.chatMessages) || 0) * 1.1,
     reads: Math.min(8, (Number(stats.viewCount) || 0) / 8),
   };
@@ -2891,8 +2738,6 @@ function qScoreParts(entry) {
     q.signals.likes ? `赞 +${q.signals.likes.toFixed(1)}` : '',
     q.signals.favorites ? `收藏 +${q.signals.favorites.toFixed(1)}` : '',
     q.signals.helpful ? `有用 +${q.signals.helpful.toFixed(1)}` : '',
-    q.signals.comments ? `点评 +${q.signals.comments.toFixed(1)}` : '',
-    q.signals.annotations ? `划线 +${q.signals.annotations.toFixed(1)}` : '',
     q.signals.aiAssets ? `AI 资产 +${q.signals.aiAssets.toFixed(1)}` : '',
     q.signals.chat ? `对话 +${q.signals.chat.toFixed(1)}` : '',
     q.signals.reads ? `阅读 +${q.signals.reads.toFixed(1)}` : '',
@@ -3007,7 +2852,6 @@ async function loadMe() {
   loadAiProfilesForScope();
   renderAuthState();
   renderEntryStateUi();
-  renderComments();
   renderAgent();
   renderAiSettings();
   return state.me;
@@ -3265,15 +3109,13 @@ function hasEntryAssets(entry) {
 
 function assetCountForType(entry, type) {
   const assets = entry && entry.assets ? entry.assets : {};
-  if (type === 'translation' || type === 'rewrite' || type === 'onepage') {
+  if (type === 'translation' || type === 'onepage') {
     const count = Number(assets[`${type}Count`]) || 0;
     if (count) return count;
     const items = assets.items && Array.isArray(assets.items[type]) ? assets.items[type] : [];
     if (items.length) return items.length;
     return assets[type] ? 1 : 0;
   }
-  if (type === 'comments') return Number(assets.comments) || 0;
-  if (type === 'annotations') return Number(assets.annotations) || 0;
   if (type === 'chat') return Number(assets.chatMessages) || 0;
   return 0;
 }
@@ -3379,9 +3221,7 @@ function contributorSearchText(contributor) {
     `${contributor.helpfulCount || 0} 有用`,
     `${contributor.helpfulAssets || 0} 受认可`,
     `${contributor.translationCount || 0} 中译`,
-    `${contributor.rewriteCount || 0} 草稿`,
-    `${contributor.annotationCount || 0} 划线`,
-    `${contributor.commentCount || 0} 点评`,
+    `${contributor.onepageCount || 0} 速览`,
     `${contributor.chatCount || 0} 对话`,
   ].filter(Boolean).join(' ');
 }
@@ -3430,31 +3270,25 @@ function entryAssetItems(entry) {
   const assets = entry && entry.assets ? entry.assets : {};
   const items = [];
   if (assets.translation) items.push({ type: 'translation', label: '中文翻译', count: 0, title: '查看中文翻译' });
-  if (assets.rewrite) items.push({ type: 'rewrite', label: '创作草稿', count: 0, title: '查看创作草稿' });
   if (assetCountForType(entry, 'onepage')) items.push({ type: 'onepage', label: '速览', count: 0, title: '查看速览' });
-  if (assets.annotations) items.push({ type: 'annotations', label: '划线点评', count: Number(assets.annotations) || 0, title: '查看划线点评' });
-  if (assets.comments) items.push({ type: 'comments', label: '人工点评', count: Number(assets.comments) || 0, title: '查看人工点评' });
   if (assets.chatMessages) items.push({ type: 'chat', label: '文章对话', count: Number(assets.chatMessages) || 0, title: '查看文章对话' });
   return items;
 }
 
 const ASSET_ICON_NAMES = {
   translation: 'languages',
-  rewrite: 'sparkles',
   onepage: 'file-text',
   annotations: 'highlighter',
-  comments: 'message-square-text',
   chat: 'bot',
 };
 
 function assetOpenOptions(type, itemId = '') {
-  const focus = ASSET_FILTER_TYPES.includes(type) ? type : null;
+  const focus = ASSET_FILTER_TYPES.includes(type) || type === 'annotations' ? type : null;
   const id = String(itemId || '').trim();
   return {
     focus,
-    aiAssetId: ['translation', 'rewrite', 'onepage'].includes(focus) ? id : '',
+    aiAssetId: ['translation', 'onepage'].includes(focus) ? id : '',
     annotationId: focus === 'annotations' ? id : '',
-    commentId: focus === 'comments' ? id : '',
     chatMessageId: focus === 'chat' ? id : '',
   };
 }
@@ -3480,19 +3314,15 @@ function assetBadgesHtml(entry, { interactive = false, copyable = false } = {}) 
 
 const ASSET_TYPE_LABELS = {
   translation: '中译',
-  rewrite: '草稿',
   onepage: '速览',
   annotations: '划线',
-  comments: '点评',
   chat: '对话',
 };
 
 const ASSET_DIRECTORY_LABELS = {
   translation: '中文翻译',
-  rewrite: '创作草稿',
   onepage: '速览',
-  annotations: '划线点评',
-  comments: '人工点评',
+  annotations: '我的划线',
   chat: '文章对话',
 };
 
@@ -3502,16 +3332,13 @@ function assetDirectoryLabel(type) {
 
 const ASSET_FILTERS = {
   translation: { label: '中译', count: entry => assetCountForType(entry, 'translation'), title: '查看有中文翻译的文章' },
-  rewrite: { label: '草稿', count: entry => assetCountForType(entry, 'rewrite'), title: '查看有创作草稿的文章' },
   onepage: { label: '速览', count: entry => assetCountForType(entry, 'onepage'), title: '查看有速览的文章' },
-  annotations: { label: '划线', count: entry => assetCountForType(entry, 'annotations'), title: '查看有划线点评的文章' },
-  comments: { label: '点评', count: entry => assetCountForType(entry, 'comments'), title: '查看有人工点评的文章' },
   chat: { label: '对话', count: entry => assetCountForType(entry, 'chat'), title: '查看有文章对话的文章' },
 };
 
 const ASSET_SORTS = {
   latest: { label: '最新', title: '按最近沉淀时间排序' },
-  helpful: { label: '有用', title: '优先显示被读者标记有用的 AI 资产、点评和对话' },
+  helpful: { label: '有用', title: '优先显示被读者标记有用的 AI 资产和对话' },
 };
 
 const CONTRIBUTOR_SORTS = {
@@ -3612,10 +3439,7 @@ function assetLatestAtForType(entry, type = '') {
 function assetHelpfulScoreForType(entry, type = '') {
   const assets = entry && entry.assets ? entry.assets : {};
   if (type === 'translation') return Number(assets.translationHelpfulCount) || 0;
-  if (type === 'rewrite') return Number(assets.rewriteHelpfulCount) || 0;
   if (type === 'onepage') return Number(assets.onepageHelpfulCount) || 0;
-  if (type === 'annotations') return Number(assets.annotationHelpfulCount) || 0;
-  if (type === 'comments') return Number(assets.commentHelpfulCount ?? assets.helpfulCount) || 0;
   if (type === 'chat') return Number(assets.chatHelpfulCount) || 0;
   return Number(assets.helpfulCount) || 0;
 }
@@ -3623,16 +3447,10 @@ function assetHelpfulScoreForType(entry, type = '') {
 function assetHelpfulItemCount(entry, type = '') {
   const assets = entry && entry.assets ? entry.assets : {};
   if (type === 'translation') return helpfulAiAssetItemCount(assets, 'translation');
-  if (type === 'rewrite') return helpfulAiAssetItemCount(assets, 'rewrite');
   if (type === 'onepage') return helpfulAiAssetItemCount(assets, 'onepage');
-  if (type === 'annotations') return Number(assets.helpfulAnnotations) || 0;
-  if (type === 'comments') return Number(assets.helpfulComments) || 0;
   if (type === 'chat') return Number(assets.helpfulChats) || 0;
   return helpfulAiAssetItemCount(assets, 'translation')
-    + helpfulAiAssetItemCount(assets, 'rewrite')
     + helpfulAiAssetItemCount(assets, 'onepage')
-    + (Number(assets.helpfulAnnotations) || 0)
-    + (Number(assets.helpfulComments) || 0)
     + (Number(assets.helpfulChats) || 0);
 }
 
@@ -3641,8 +3459,8 @@ function compareAssetEntries(a, b) {
   if (state.assetSort === 'helpful') {
     const helpfulDelta = assetHelpfulScoreForType(b, state.assetFilter) - assetHelpfulScoreForType(a, state.assetFilter);
     if (helpfulDelta) return helpfulDelta;
-    const helpfulCommentDelta = assetHelpfulItemCount(b, state.assetFilter) - assetHelpfulItemCount(a, state.assetFilter);
-    if (helpfulCommentDelta) return helpfulCommentDelta;
+    const helpfulItemDelta = assetHelpfulItemCount(b, state.assetFilter) - assetHelpfulItemCount(a, state.assetFilter);
+    if (helpfulItemDelta) return helpfulItemDelta;
   }
   return latestDelta || (b.publishedTs || 0) - (a.publishedTs || 0);
 }
@@ -3728,31 +3546,10 @@ function assetPreviewForEntry(entry) {
   }
   if (
     state.assetSort === 'helpful'
-    && state.assetFilter === 'rewrite'
-    && entry?.assets?.topHelpfulRewrite
-  ) {
-    return entry.assets.topHelpfulRewrite;
-  }
-  if (
-    state.assetSort === 'helpful'
     && state.assetFilter === 'onepage'
     && entry?.assets?.topHelpfulOnepage
   ) {
     return entry.assets.topHelpfulOnepage;
-  }
-  if (
-    state.assetSort === 'helpful'
-    && state.assetFilter === 'annotations'
-    && entry?.assets?.topHelpfulAnnotation
-  ) {
-    return entry.assets.topHelpfulAnnotation;
-  }
-  if (
-    state.assetSort === 'helpful'
-    && state.assetFilter === 'comments'
-    && entry?.assets?.topHelpfulComment
-  ) {
-    return entry.assets.topHelpfulComment;
   }
   if (
     state.assetSort === 'helpful'
@@ -3773,31 +3570,20 @@ function assetPreviewForType(entry, type = '') {
 }
 
 function assetPreviewDisplay(preview) {
-  const type = ASSET_FILTER_TYPES.includes(preview && preview.type) ? preview.type : 'comments';
+  const type = ASSET_FILTER_TYPES.includes(preview && preview.type) ? preview.type : 'translation';
   const baseLabel = ASSET_TYPE_LABELS[type] || '资产';
-  if (type === 'comments') {
-    const display = commentDisplayParts(preview.text);
-    return {
-      type,
-      label: display.label ? `${baseLabel} · ${display.label}` : baseLabel,
-      text: display.body || preview.text,
-      commentType: display.type,
-    };
-  }
   if (type === 'chat') {
     const roleLabel = preview.role === 'user' ? '提问' : preview.role === 'assistant' ? '回答' : '';
     return {
       type,
       label: roleLabel ? `${baseLabel} · ${roleLabel}` : baseLabel,
       text: preview.text,
-      commentType: '',
     };
   }
   return {
     type,
     label: baseLabel,
     text: preview.text,
-    commentType: '',
   };
 }
 
@@ -3831,13 +3617,7 @@ function assetItemListHtml(entry) {
       ? assets.topHelpfulChat
       : state.assetFilter === 'translation'
         ? assets.topHelpfulTranslation
-      : state.assetFilter === 'rewrite'
-        ? assets.topHelpfulRewrite
-        : state.assetFilter === 'onepage'
-          ? assets.topHelpfulOnepage
-          : state.assetFilter === 'annotations'
-            ? assets.topHelpfulAnnotation
-            : assets.topHelpfulComment;
+        : assets.topHelpfulOnepage;
     const byId = new Map();
     for (const item of [top, ...items]) {
       const key = item && item.id ? item.id : `${item && item.at}:${item && item.text}`;
@@ -3850,7 +3630,7 @@ function assetItemListHtml(entry) {
   if (!items.length) return '';
   const total = assetCountForType(entry, state.assetFilter);
   const label = ASSET_TYPE_LABELS[state.assetFilter] || '资产';
-  const more = total > items.length && ['annotations', 'comments', 'chat'].includes(state.assetFilter)
+  const more = total > items.length && state.assetFilter === 'chat'
     ? `<button type="button" class="entry-asset-more" data-asset="${escapeHtml(state.assetFilter)}">查看全部 ${total} 条${escapeHtml(label)}</button>`
     : total > items.length
       ? `<span class="entry-asset-more">还有 ${total - items.length} 条${escapeHtml(label)}</span>`
@@ -3991,9 +3771,7 @@ function assetActivityItemHtml({ entry, type, labels, preview, previewMeta }, { 
   const itemId = preview && preview.id ? ` data-asset-item-id="${escapeHtml(preview.id)}"` : '';
   const previewDisplay = preview ? assetPreviewDisplay(preview) : null;
   const previewText = previewDisplay && previewDisplay.text ? previewDisplay.text : '';
-  const labelText = previewDisplay && previewDisplay.commentType && labels === ASSET_TYPE_LABELS.comments
-    ? previewDisplay.label
-    : labels;
+  const labelText = labels;
   const helpfulMeta = preview && Number(preview.helpfulCount || 0) > 0
     ? `有用 ${Number(preview.helpfulCount || 0)}`
     : '';
@@ -4010,7 +3788,7 @@ function renderHomeAssetActivityList(el) {
   const items = homeAssetActivityItems(30);
   el.classList.add('home-asset-activity-list');
   if (!items.length) {
-    el.innerHTML = '<div class="list-empty">还没有公开资产动态<br/>翻译、创作草稿、点评或对话后会出现在这里</div>';
+    el.innerHTML = '<div class="list-empty">还没有公开资产动态<br/>翻译、速览或对话后会出现在这里</div>';
     return;
   }
   const { totalAssets, entries, helpfulTotal } = assetDashboardStats();
@@ -4157,10 +3935,7 @@ function renderAssetActivityStrip() {
 function mergeAssets(entry, patch = {}) {
   return {
     translation: false,
-    rewrite: false,
     onepage: false,
-    comments: 0,
-    annotations: 0,
     chatMessages: 0,
     latestAt: 0,
     latestTypes: [],
@@ -4168,22 +3943,13 @@ function mergeAssets(entry, patch = {}) {
     previews: {},
     items: {},
     translationCount: 0,
-    rewriteCount: 0,
     helpfulCount: 0,
-    commentHelpfulCount: 0,
-    annotationHelpfulCount: 0,
     chatHelpfulCount: 0,
     translationHelpfulCount: 0,
-    rewriteHelpfulCount: 0,
-    helpfulComments: 0,
-    helpfulAnnotations: 0,
     helpfulChats: 0,
     helpfulAssets: 0,
-    topHelpfulComment: null,
-    topHelpfulAnnotation: null,
     topHelpfulChat: null,
     topHelpfulTranslation: null,
-    topHelpfulRewrite: null,
     topHelpfulOnepage: null,
     topHelpfulAsset: null,
     ...(entry && entry.assets ? entry.assets : {}),
@@ -4229,7 +3995,7 @@ function assetSummaryText(value, max = 150) {
 }
 
 function readerAssetPreview(entry, type, fallback = '') {
-  const direct = assetSummaryText(type === 'comments' ? commentDisplayParts(fallback).body : fallback);
+  const direct = assetSummaryText(fallback);
   if (direct) return direct;
   const preview = assetPreviewForType(entry, type);
   return assetSummaryText(preview ? assetPreviewDisplay(preview).text : '');
@@ -4250,12 +4016,6 @@ function assetHelpfulMeta(asset) {
   return count > 0 ? `有用 ${count}` : '';
 }
 
-function readerAssetSummaryLabel(entry, type, fallback) {
-  const preview = assetPreviewForType(entry, type);
-  const display = preview ? assetPreviewDisplay(preview) : null;
-  return display && display.commentType ? display.label : fallback;
-}
-
 function latestAssetItem(items, pickLast = false) {
   const list = Array.isArray(items) ? items.filter(Boolean) : [];
   if (!list.length) return null;
@@ -4273,10 +4033,7 @@ function renderReaderAssetSummary(entry = state.activeEntry) {
   const assets = mergeAssets(entry);
   const rows = [];
   const translation = state.translation && state.translation.entryId === entry.id ? state.translation : null;
-  const rewrite = state.rewrite && state.rewrite.entryId === entry.id ? state.rewrite : null;
   const onepage = state.onepage && state.onepage.entryId === entry.id && state.onepage.visibility === 'public' ? state.onepage : null;
-  const annotations = (state.annotations || []).filter(annotation => annotation.entryId === entry.id);
-  const comments = (state.comments || []).filter(comment => comment.entryId === entry.id);
   const messages = (state.agentMessages || []).filter(message => !message.entryId || message.entryId === entry.id);
 
   if (assets.translation) {
@@ -4291,16 +4048,6 @@ function renderReaderAssetSummary(entry = state.activeEntry) {
       preview: readerAssetPreview(entry, 'translation', firstTranslatedParagraph),
     });
   }
-  if (assets.rewrite) {
-    const total = assetCountForType(entry, 'rewrite');
-    const copy = rewriteUiCopy(entry);
-    rows.push({
-      type: 'rewrite',
-      label: copy.asset,
-      value: rewrite ? assetMetaLine([total > 1 ? `${total} 条` : '', rewrite.createdBy, rewrite.model, assetHelpfulMeta(rewrite), formatAssetTime(rewrite.updatedAt)]) : (readerAssetPreviewMeta(entry, 'rewrite', [total > 1 ? `${total} 条` : '']) || '正在加载详情'),
-      preview: readerAssetPreview(entry, 'rewrite', rewrite && rewrite.body),
-    });
-  }
   if (assets.onepage) {
     const total = assetCountForType(entry, 'onepage');
     rows.push({
@@ -4308,31 +4055,6 @@ function renderReaderAssetSummary(entry = state.activeEntry) {
       label: '速览',
       value: onepage ? assetMetaLine([total > 1 ? `${total} 条` : '', onepage.author, onepage.model, assetHelpfulMeta(onepage), formatAssetTime(onepage.publishedAt || onepage.createdAt)]) : (readerAssetPreviewMeta(entry, 'onepage', [total > 1 ? `${total} 条` : '']) || '正在加载详情'),
       preview: readerAssetPreview(entry, 'onepage', onepage && onepage.previewText),
-    });
-  }
-  if (assets.comments) {
-    const latest = [...comments].sort((a, b) =>
-      Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0)
-    )[0] || null;
-    const helpfulMeta = latest && Number(latest.helpfulCount || 0) > 0 ? `有用 ${Number(latest.helpfulCount || 0)}` : '';
-    rows.push({
-      type: 'comments',
-      label: readerAssetSummaryLabel(entry, 'comments', '人工点评'),
-      value: latest ? assetMetaLine([`${assets.comments} 条`, latest.author, helpfulMeta, formatAssetTime(latest.updatedAt || latest.createdAt)]) : (readerAssetPreviewMeta(entry, 'comments', [`${assets.comments} 条`]) || `${assets.comments} 条 · 正在加载详情`),
-      preview: readerAssetPreview(entry, 'comments', latest && latest.body),
-    });
-  }
-  if (assets.annotations) {
-    const latest = [...annotations].sort((a, b) =>
-      Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0)
-    )[0] || null;
-    const helpfulMeta = latest && Number(latest.helpfulCount || 0) > 0 ? `有用 ${Number(latest.helpfulCount || 0)}` : '';
-    const replyMeta = latest && Number(latest.replyCount || 0) > 0 ? `回复 ${Number(latest.replyCount || 0)}` : '';
-    rows.push({
-      type: 'annotations',
-      label: readerAssetSummaryLabel(entry, 'annotations', '划线点评'),
-      value: latest ? assetMetaLine([`${assets.annotations} 条`, latest.author, ANNOTATION_SURFACE_LABELS[latest.surface], helpfulMeta, replyMeta, formatAssetTime(latest.updatedAt || latest.createdAt)]) : (readerAssetPreviewMeta(entry, 'annotations', [`${assets.annotations} 条`]) || `${assets.annotations} 条 · 正在加载详情`),
-      preview: readerAssetPreview(entry, 'annotations', latest && `${latest.quote} ${latest.body}`),
     });
   }
   if (assets.chatMessages) {
@@ -4388,7 +4110,7 @@ function renderArticleInfoPanel(entry = state.activeEntry) {
   const assetRows = assetItems.length
     ? assetItems.map(item => `
       <button type="button" class="article-info-asset asset-${item.type}" data-info-asset="${escapeHtml(item.type)}">
-        <span>${escapeHtml(item.type === 'rewrite' ? rewriteUiCopy(entry).asset : (ASSET_FOCUS_LABELS[item.type] || item.label))}</span>
+        <span>${escapeHtml(ASSET_FOCUS_LABELS[item.type] || item.label)}</span>
         <strong>${escapeHtml(String(assetCountForType(entry, item.type) || 1))}</strong>
       </button>`).join('')
     : '<span class="article-info-muted">暂无公开资产</span>';
@@ -4448,22 +4170,10 @@ function performArticleAssetJump(type, { syncUrl = true, replaceUrl = false } = 
     scrollReaderTarget('#reader-translation');
     return;
   }
-  if (type === 'rewrite') {
-    state.readerFocus = 'rewrite';
-    setReaderTab('rewrite', { syncUrl, replaceUrl });
-    scrollReaderTarget('#reader-rewrite-panel');
-    return;
-  }
   if (type === 'onepage') {
     state.readerFocus = 'onepage';
     setReaderTab('onepage', { syncUrl, replaceUrl });
     scrollReaderTarget('#reader-onepage-panel');
-    return;
-  }
-  if (type === 'comments') {
-    state.readerFocus = 'comments';
-    if (syncUrl) syncReaderUrl({ replace: replaceUrl });
-    scrollReaderTarget('#reader-comments');
     return;
   }
   if (type === 'annotations') {
@@ -4503,7 +4213,7 @@ function settlePendingAssetJump(type, { clear = true } = {}) {
 }
 
 function jumpToArticleAsset(type) {
-  if (type === 'translation' || type === 'rewrite' || type === 'onepage') state.readerAssetId = '';
+  if (type === 'translation' || type === 'onepage') state.readerAssetId = '';
   state.pendingAssetJump = type;
   performArticleAssetJump(type);
 }
@@ -5221,9 +4931,9 @@ async function submitAuth() {
     loadAiProfilesForScope();
     renderAuthState();
     renderEntryStateUi();
-    renderComments();
     renderAgent();
     renderAiSettings();
+    if (state.activeEntry) loadAnnotations(state.activeEntry);
     const route = routeStateFromUrl();
     if (route.dashboard || route.admin) await openMyCommentsModal({ push: false, tab: route.dashboardTab, admin: route.admin });
     if (state.pendingSubmitLink && state.pendingSubmitLink.url) {
@@ -5292,7 +5002,8 @@ async function logout() {
   resetRoleDiscoveryAndModerationState();
   state.pendingSourceRequest = null;
   setCurrentUser(null);
-  state.myComments = [];
+  state.annotations = [];
+  state.myAnnotations = [];
   state.myChatMessages = [];
   resetChangePasswordForm();
   if (wasDashboardOpen) closeMyCommentsModal();
@@ -5301,9 +5012,9 @@ async function logout() {
   loadAiProfilesForScope();
   renderAuthState();
   renderEntryStateUi();
-  renderComments();
   renderAgent();
   renderAiSettings();
+  renderAnnotations();
   if (discoveryState.open) await loadSourceCatalog({ reset: true });
   toast('已退出登录');
 }
@@ -5316,7 +5027,7 @@ function renderContributorDirectory() {
   if (!list.length) {
     const text = state.q
       ? `没有匹配“${escapeHtml(state.q)}”的贡献主页<br/>换个关键词试试`
-      : '还没有公开贡献榜<br/>先发布点评或文章对话';
+      : '还没有公开贡献榜<br/>先发布翻译、速览或文章对话';
     el.innerHTML = `<div class="list-empty">${text}</div>`;
     return;
   }
@@ -5341,8 +5052,7 @@ function renderContributorDirectory() {
         <div class="contributor-stats">
           <span><strong>${assetCount}</strong> 资产</span>
           <span><strong>${Number(contributor.translationCount || 0)}</strong> 中译</span>
-          <span><strong>${Number(contributor.rewriteCount || 0)}</strong> 草稿</span>
-          <span><strong>${Number(contributor.commentCount || 0)}</strong> 点评</span>
+          <span><strong>${Number(contributor.onepageCount || 0)}</strong> 速览</span>
           <span><strong>${Number(contributor.chatCount || 0)}</strong> 对话</span>
           ${helpfulCount > 0 ? `<span class="contributor-stat-helpful"><strong>${helpfulCount}</strong> 有用</span>` : ''}
           ${followerCount > 0 ? `<span><strong>${followerCount}</strong> 关注者</span>` : ''}
@@ -5467,7 +5177,7 @@ function renderList({ preserveScroll = false } = {}) {
       : state.view === 'assets' && state.assetFilter
       ? `还没有${assetScope}<br/>换个类型或先沉淀一篇文章`
       : state.view === 'assets'
-      ? '还没有沉淀资产<br/>先翻译、生成创作草稿、点评或对话一篇文章'
+      ? '还没有沉淀资产<br/>先翻译、生成速览或对话一篇文章'
       : state.view === 'history'
       ? '还没有浏览记录<br/>打开几篇文章后会出现在这里'
       : state.view === 'all' && state.listSort === 'hot'
@@ -5889,7 +5599,6 @@ function persistReaderPrefs() {
 }
 
 function readerLanguageRoot(tab = state.readerTab) {
-  if (tab === 'rewrite') return $('#rewrite-content');
   if (tab === 'translation') return $('#translation-list');
   return $('#reader-content');
 }
@@ -6180,9 +5889,8 @@ async function deleteAgentPrompt(id) {
 
 function agentContextTitle(context = state.agentContext) {
   if (!context) return '';
-  if (context.type === 'comment') return '人工点评';
   if (context.type === 'selection') return '选中文本';
-  return context.body ? '划线点评' : '划线';
+  return context.body ? '划线批注' : '划线';
 }
 
 function agentContextSurfaceLabel(context = state.agentContext) {
@@ -6195,11 +5903,7 @@ function agentContextBodyText(context = state.agentContext) {
   if (!context) return '';
   const lines = [];
   if (context.quote) lines.push(`引用：${context.quote}`);
-  if (context.body) lines.push(`${context.type === 'comment' ? '点评' : '说明'}：${context.body}`);
-  const replies = Array.isArray(context.replies)
-    ? context.replies.map(reply => String(reply && reply.body || '').trim()).filter(Boolean)
-    : [];
-  if (replies.length) lines.push(`回复：${replies.slice(0, 3).join(' / ')}`);
+  if (context.body) lines.push(`说明：${context.body}`);
   return lines.join('\n');
 }
 
@@ -6297,22 +6001,8 @@ function contextFromAnnotation(item) {
     surface: item.surface,
     quote: item.quote || '',
     body: item.body || '',
-    replies: item.replies || [],
     author: item.author || '',
     createdAt: item.updatedAt || item.createdAt || Date.now(),
-  };
-}
-
-function contextFromComment(comment) {
-  if (!comment) return null;
-  const display = commentDisplayParts(comment.body);
-  return {
-    type: 'comment',
-    commentId: comment.id,
-    quote: '',
-    body: display.body || comment.body || '',
-    author: comment.author || '',
-    createdAt: comment.updatedAt || comment.createdAt || Date.now(),
   };
 }
 
@@ -6332,14 +6022,8 @@ function sendAnnotationDraftToAgent() {
 
 function sendAnnotationToAgent(annotationId) {
   const item = (state.annotations || []).find(annotation => annotation.id === annotationId);
-  if (!item) return toast('找不到这条划线点评');
+  if (!item) return toast('找不到这条划线');
   setAgentContext(contextFromAnnotation(item));
-}
-
-function sendCommentToAgent(commentId) {
-  const comment = (state.comments || []).find(item => item.id === commentId);
-  if (!comment) return toast('找不到这条点评');
-  setAgentContext(contextFromComment(comment));
 }
 
 function renderAgentContextStrip() {
@@ -6356,7 +6040,6 @@ function renderAgentContextStrip() {
     ['上下文', '当前文章'],
     state.agentContext ? ['引用', agentContextTitle(state.agentContext)] : null,
     ['划线', formatCompactCount((state.annotations || []).length) || '0'],
-    ['点评', formatCompactCount((state.comments || []).length) || '0'],
     ['对话', formatCompactCount((state.agentMessages || []).length) || '0'],
   ].filter(Boolean);
   if (assets.latestAt) parts.push(['资产', formatAssetTime(assets.latestAt)]);
@@ -6527,7 +6210,7 @@ function elementFromNode(node) {
 }
 
 function articleContentLinkUrl(anchor) {
-  if (!anchor || !anchor.closest('#reader-content, #rewrite-content, #translation-list')) return '';
+  if (!anchor || !anchor.closest('#reader-content, #translation-list')) return '';
   const raw = String(anchor.getAttribute('href') || '').trim();
   if (!raw || raw.startsWith('#')) return '';
   try {
@@ -6636,7 +6319,6 @@ function setReaderTab(tab, { syncUrl = true, replaceUrl = true } = {}) {
   });
   const panels = {
     original: $('#reader-original-panel'),
-    rewrite: $('#reader-rewrite-panel'),
     onepage: $('#reader-onepage-panel'),
     translation: $('#reader-translation'),
   };
@@ -6677,13 +6359,8 @@ function handleReaderTabKeydown(event) {
   handleReaderTab(next.dataset.tab);
 }
 
-function maybeGenerateRewriteAfterLoad() {
-  state.pendingRewriteGenerate = false;
-}
-
 function entryAssetHasContent(type, asset) {
   if (type === 'translation') return Boolean(asset && Array.isArray(asset.content) && asset.content.length);
-  if (type === 'rewrite') return Boolean(asset && asset.body);
   if (type === 'onepage') return Boolean(asset && asset.html && asset.payload);
   return false;
 }
@@ -6692,9 +6369,7 @@ function assetPreviewFromCurrent(type, asset) {
   if (!entryAssetHasContent(type, asset)) return null;
   const text = type === 'translation'
     ? asset.content.map(translationPairText).find(Boolean)
-    : type === 'onepage'
-      ? asset.previewText || asset.payload?.thesis?.text
-      : asset.body;
+    : asset.previewText || asset.payload?.thesis?.text;
   const previewText = assetSummaryText(text || '');
   if (!previewText) return null;
   return {
@@ -6723,16 +6398,13 @@ function helpfulAiAssetItemCount(assets, type) {
   }
   const count = type === 'translation'
     ? assets && assets.translationHelpfulCount
-    : type === 'onepage'
-      ? assets && assets.onepageHelpfulCount
-      : assets && assets.rewriteHelpfulCount;
+    : assets && assets.onepageHelpfulCount;
   return Number(count) > 0 ? 1 : 0;
 }
 
 function entryAssetHelpfulPatch(type, asset, entry = state.activeEntry) {
   const assets = mergeAssets(entry);
   const nextCount = Number(asset && asset.helpfulCount) || 0;
-  const commentHelpfulCount = Number(assets.commentHelpfulCount) || 0;
   const chatHelpfulCount = Number(assets.chatHelpfulCount) || 0;
   const previews = { ...(assets.previews || {}) };
   const preview = assetPreviewFromCurrent(type, asset) || previews[type] || null;
@@ -6761,23 +6433,17 @@ function entryAssetHelpfulPatch(type, asset, entry = state.activeEntry) {
     ? typeItems.reduce((sum, item) => sum + (Number(item.helpfulCount) || 0), 0)
     : nextCount;
   const translationHelpfulCount = type === 'translation' ? typeHelpfulCount : Number(assets.translationHelpfulCount) || 0;
-  const rewriteHelpfulCount = type === 'rewrite' ? typeHelpfulCount : Number(assets.rewriteHelpfulCount) || 0;
   const onepageHelpfulCount = type === 'onepage' ? typeHelpfulCount : Number(assets.onepageHelpfulCount) || 0;
 
   const topHelpfulTranslation = type === 'translation'
     ? topHelpfulAssetPreview(typeItems.length ? typeItems : [previews.translation])
     : assets.topHelpfulTranslation;
-  const topHelpfulRewrite = type === 'rewrite'
-    ? topHelpfulAssetPreview(typeItems.length ? typeItems : [previews.rewrite])
-    : assets.topHelpfulRewrite;
   const topHelpfulOnepage = type === 'onepage'
     ? topHelpfulAssetPreview(typeItems.length ? typeItems : [previews.onepage])
     : assets.topHelpfulOnepage;
   const topHelpfulAsset = topHelpfulAssetPreview([
     topHelpfulTranslation,
-    topHelpfulRewrite,
     topHelpfulOnepage,
-    assets.topHelpfulComment,
     assets.topHelpfulChat,
   ]);
   const primaryPreview = preview && (
@@ -6792,14 +6458,11 @@ function entryAssetHelpfulPatch(type, asset, entry = state.activeEntry) {
     previews,
     preview: primaryPreview || null,
     translationHelpfulCount,
-    rewriteHelpfulCount,
     onepageHelpfulCount,
-    helpfulAssets: helpfulAiAssetItemCount({ ...assets, items, translationHelpfulCount, rewriteHelpfulCount, onepageHelpfulCount }, 'translation')
-      + helpfulAiAssetItemCount({ ...assets, items, translationHelpfulCount, rewriteHelpfulCount, onepageHelpfulCount }, 'rewrite')
-      + helpfulAiAssetItemCount({ ...assets, items, translationHelpfulCount, rewriteHelpfulCount, onepageHelpfulCount }, 'onepage'),
-    helpfulCount: translationHelpfulCount + rewriteHelpfulCount + onepageHelpfulCount + commentHelpfulCount + chatHelpfulCount,
+    helpfulAssets: helpfulAiAssetItemCount({ ...assets, items, translationHelpfulCount, onepageHelpfulCount }, 'translation')
+      + helpfulAiAssetItemCount({ ...assets, items, translationHelpfulCount, onepageHelpfulCount }, 'onepage'),
+    helpfulCount: translationHelpfulCount + onepageHelpfulCount + chatHelpfulCount,
     topHelpfulTranslation,
-    topHelpfulRewrite,
     topHelpfulOnepage,
     topHelpfulAsset,
   };
@@ -7131,90 +6794,6 @@ async function loadTranslation(entry, { expectedAssetId = currentTranslationAsse
   }
 }
 
-function rewriteMetaText(rewrite) {
-  if (!rewrite || !rewrite.body) return '';
-  return [
-    rewrite.stale ? '原文/链接已更新' : '',
-    rewrite.model || DEFAULT_REWRITE_MODEL,
-    formatAssetTime(rewrite.updatedAt),
-  ].filter(Boolean).join(' · ');
-}
-
-function renderRewrite(rewrite) {
-  state.rewrite = rewrite || null;
-  const copyTextForEntry = rewriteUiCopy();
-  updateRewriteUiLabels();
-  renderReaderStatsUi();
-  const content = $('#rewrite-content');
-  const empty = $('#rewrite-empty');
-  const copy = $('#rewrite-copy');
-  const action = $('#reader-rewrite');
-  const meta = $('#rewrite-meta');
-  content.innerHTML = '';
-  copy.classList.toggle('hidden', !rewrite || !rewrite.body);
-  copy.disabled = !rewrite || !rewrite.body;
-  renderAssetHelpfulButton('rewrite', state.rewrite);
-  if (!rewrite || !rewrite.body) {
-    empty.classList.remove('hidden');
-    if (meta) {
-      meta.textContent = '';
-      meta.classList.add('hidden');
-    }
-    if (action) {
-      action.textContent = copyTextForEntry.action;
-      action.title = copyTextForEntry.generateTitle;
-    }
-    renderAssetHelpfulButton('rewrite', null);
-    return;
-  }
-  empty.classList.add('hidden');
-  const metaText = rewriteMetaText(rewrite);
-  if (action) {
-    action.textContent = rewrite.stale ? copyTextForEntry.stale : copyTextForEntry.redo;
-    action.title = [rewrite.stale ? copyTextForEntry.updateTitle : copyTextForEntry.redoTitle, metaText].filter(Boolean).join(' · ');
-  }
-  if (meta) {
-    meta.textContent = metaText;
-    meta.classList.add('hidden');
-  }
-  renderAssetHelpfulButton('rewrite', state.rewrite);
-  content.innerHTML = renderMarkdownLite(rewrite.body);
-  $$('#rewrite-content a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
-  updateReaderLanguageProfile();
-  applyTextAnnotations();
-  renderReaderAssetSummary();
-  settlePendingAssetJump('rewrite');
-}
-
-function copyRewriteText() {
-  copyText(state.rewrite && state.rewrite.body, rewriteUiCopy().copied);
-}
-
-async function loadRewrite(entry) {
-  const owner = getWorkspaceNavigation().current();
-  state.rewriteLoading = true;
-  renderRewrite(null);
-  try {
-    const assetId = state.readerFocus === 'rewrite' ? state.readerAssetId : '';
-    const query = assetId ? `?assetId=${encodeURIComponent(assetId)}` : '';
-    const data = await api(`/api/entry/${entry.id}/rewrite${query}`);
-    if (!owner.isCurrent()) return false;
-    if (state.activeEntry?.id !== entry.id) return;
-    renderRewrite(data.rewrite);
-    if (data.rewrite && data.rewrite.body) {
-      updateEntryAssets(entry.id, entryAssetHelpfulPatch('rewrite', data.rewrite), { rerenderList: false });
-      renderList();
-    }
-  } catch {
-    if (!owner.isCurrent()) return false;
-    renderRewrite(null);
-  } finally {
-    if (!owner.isCurrent()) return false;
-    state.rewriteLoading = false;
-    if (state.activeEntry?.id === entry.id) maybeGenerateRewriteAfterLoad(entry);
-  }
-}
-
 function sanitizeOnepageHtml(html) {
   if (!window.DOMPurify) return '';
   return DOMPurify.sanitize(String(html || ''), {
@@ -7429,7 +7008,7 @@ async function shareOnepage() {
 
 async function toggleEntryAssetHelpful(type) {
   const entry = state.activeEntry;
-  const asset = type === 'translation' ? state.translation : type === 'rewrite' ? state.rewrite : type === 'onepage' ? state.onepage : null;
+  const asset = type === 'translation' ? state.translation : type === 'onepage' ? state.onepage : null;
   if (!entry || !entryAssetHasContent(type, asset)) return;
   if (!requireAuth('login')) return;
   const btn = $(`#${type}-helpful`);
@@ -7443,11 +7022,10 @@ async function toggleEntryAssetHelpful(type) {
       body: JSON.stringify({ helpful: nextHelpful, assetId }),
     });
     if (state.activeEntry?.id !== entry.id) return;
-    const nextAsset = state.readerAssetId && (type === 'translation' || type === 'rewrite' || type === 'onepage')
+    const nextAsset = state.readerAssetId && (type === 'translation' || type === 'onepage')
       ? { ...asset, ...(data.reaction || {}) }
       : data[type] || { ...asset, ...(data.reaction || {}) };
     if (type === 'translation') renderTranslation(nextAsset);
-    if (type === 'rewrite') renderRewrite(nextAsset);
     if (type === 'onepage') renderOnepage(nextAsset);
     updateEntryAssets(entry.id, entryAssetHelpfulPatch(type, nextAsset, state.activeEntry), { rerenderList: false });
     renderList();
@@ -7455,7 +7033,7 @@ async function toggleEntryAssetHelpful(type) {
   } catch (err) {
     toast('反馈失败: ' + err.message, 5000);
   } finally {
-    renderAssetHelpfulButton(type, type === 'translation' ? state.translation : type === 'rewrite' ? state.rewrite : state.onepage);
+    renderAssetHelpfulButton(type, type === 'translation' ? state.translation : state.onepage);
   }
 }
 
@@ -7525,56 +7103,6 @@ async function generateTranslation({ force = false } = {}) {
   }
 }
 
-async function generateRewrite({ force = false } = {}) {
-  const owner = getWorkspaceNavigation().current();
-  const entry = state.activeEntry;
-  if (!entry) return;
-  const btn = $('#reader-rewrite');
-  if (state.rewrite && !force) {
-    setReaderTab('rewrite');
-    return;
-  }
-  if (state.rewriteGenerating) return;
-  if (!requireAuth('login')) return;
-  state.readerAssetId = '';
-  setReaderTab('rewrite');
-  state.rewriteGenerating = true;
-  btn.disabled = true;
-  btn.textContent = rewriteUiCopy(entry).generating;
-  try {
-    const data = await api(`/api/entry/${entry.id}/rewrite`, {
-      method: 'POST',
-      aiConfig: rewriteAiConfig(),
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ force }),
-    });
-    if (!owner.isCurrent()) return;
-    if (state.activeEntry?.id !== entry.id) return;
-    if (data.entry) applyServerEntryUpdate(data.entry);
-    renderRewrite(data.rewrite);
-    if (data.rewrite && data.rewrite.body) {
-      updateEntryAssets(entry.id, entryAssetHelpfulPatch('rewrite', data.rewrite), { rerenderList: false });
-      renderList();
-    }
-    setReaderTab('rewrite');
-    const copyTextForEntry = rewriteUiCopy(state.activeEntry || entry);
-    toast(data.originalFetched ? copyTextForEntry.fetched : data.cached ? copyTextForEntry.cached : copyTextForEntry.saved);
-  } catch (err) {
-    if (!owner.isCurrent()) return;
-    if (/API Key|未配置|Authentication|authentication|invalid_request_error|401/i.test(err.message)) {
-      openAiConfigModal('rewrite', 'rewrite');
-    }
-    toast(rewriteUiCopy(entry).failedPrefix + err.message, 5000);
-  } finally {
-    if (!owner.isCurrent()) return;
-    state.rewriteGenerating = false;
-    btn.disabled = false;
-    const copyTextForEntry = rewriteUiCopy(state.activeEntry || entry);
-    if (!state.rewrite) btn.textContent = copyTextForEntry.action;
-    else btn.textContent = state.rewrite.stale ? copyTextForEntry.stale : copyTextForEntry.redo;
-  }
-}
-
 async function observeOriginalFetch(entry, owner, operation) {
   if (!operation) return;
   await operation;
@@ -7620,9 +7148,7 @@ async function fetchOriginalContent() {
     renderOriginalContent(updated, updated.content);
     renderList();
     state.translation = null;
-    state.rewrite = null;
     loadTranslation(updated);
-    loadRewrite(updated);
     toast('原文已获取并保存');
   } catch (err) {
     if (!owner.isCurrent() || state.activeEntry?.id !== entry.id) return;
@@ -7654,7 +7180,6 @@ function normalizeAnnotationSurface(surface = '') {
 
 function annotationSurfaceRoot(surface = state.readerTab) {
   const clean = normalizeAnnotationSurface(surface);
-  if (clean === 'rewrite') return $('#rewrite-content');
   if (clean === 'translation') return $('#translation-list');
   return $('#reader-content');
 }
@@ -7663,7 +7188,6 @@ function annotationSurfaceFromNode(node) {
   const el = node && (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
   if (!el) return '';
   if ($('#reader-content')?.contains(el)) return 'original';
-  if ($('#rewrite-content')?.contains(el)) return 'rewrite';
   if ($('#translation-list')?.contains(el)) return 'translation';
   return '';
 }
@@ -7689,13 +7213,6 @@ function currentAnnotationVersion(surface = state.readerTab) {
       surface: clean,
       assetId: String(state.translation?.id || '').trim(),
       contentHash: String(state.translation?.contentHash || '').trim() || annotationHashText(annotationSurfaceRoot(clean)?.textContent || ''),
-    };
-  }
-  if (clean === 'rewrite') {
-    return {
-      surface: clean,
-      assetId: String(state.rewrite?.id || '').trim(),
-      contentHash: String(state.rewrite?.contentHash || '').trim() || annotationHashText(annotationSurfaceRoot(clean)?.textContent || ''),
     };
   }
   return {
@@ -7827,28 +7344,13 @@ function markAnnotationAnchor(annotation, root) {
     selected.className = 'text-annotation-mark';
     selected.dataset.annotationId = annotation.id;
     selected.textContent = node.nodeValue.slice(start, end);
-    selected.title = annotation.body ? normalizeAnnotationText(annotation.body).slice(0, 120) : '划线点评';
+    selected.title = annotation.body ? normalizeAnnotationText(annotation.body).slice(0, 120) : '划线';
     const after = document.createTextNode(node.nodeValue.slice(end));
     node.replaceWith(before, selected, after);
-    const block = selected.closest('p,li,blockquote,h1,h2,h3,h4,.translation-target,.rewrite-content > div,.reader-content > div') || selected.parentElement;
+    const block = selected.closest('p,li,blockquote,h1,h2,h3,h4,.translation-target,.reader-content > div') || selected.parentElement;
     block?.classList.add('annotation-discussed-block');
   }
   return true;
-}
-
-function applyAnnotationDiscussionFilter() {
-  for (const surface of ANNOTATION_SURFACES) {
-    const root = annotationSurfaceRoot(surface);
-    if (!root) continue;
-    const surfaceAnnotations = (state.annotations || []).filter(item => item.surface === surface);
-    const blocks = $$('p,li,blockquote,h1,h2,h3,h4,.translation-target', root)
-      .filter(block => !block.closest('.annotation-popover'));
-    blocks.forEach(block => {
-      if (block.querySelector('.text-annotation-mark')) block.classList.add('annotation-discussed-block');
-      else block.classList.add('annotation-free-block');
-    });
-    root.classList.toggle('annotation-discussion-muted', Boolean(state.annotationOnlyDiscussed && surfaceAnnotations.length));
-  }
 }
 
 function applyTextAnnotations() {
@@ -7866,7 +7368,6 @@ function applyTextAnnotations() {
       annotation.anchorMissing = !markAnnotationAnchor(annotation, root);
     }
   }
-  applyAnnotationDiscussionFilter();
   const owner = getWorkspaceNavigation().current();
   requestAnimationFrame(() => { if (owner.isCurrent()) placeAnnotationMarginCards(); });
 }
@@ -7987,116 +7488,38 @@ function maybeOpenAnnotationPopover() {
   if (context) showAnnotationPopover(context);
 }
 
-function annotationAssetPatch(annotations = state.annotations) {
-  const list = Array.isArray(annotations) ? annotations : [];
-  const assets = mergeAssets(state.activeEntry);
-  const latest = [...list].sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0))[0] || null;
-  const topHelpful = [...list]
-    .filter(item => Number(item.helpfulCount || 0) > 0)
-    .sort((a, b) => (Number(b.helpfulCount || 0) - Number(a.helpfulCount || 0)) || (Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0)))[0] || null;
-  const items = list.slice(0, 3).map(item => ({
-    type: 'annotations',
-    id: item.id,
-    role: item.surface,
-    author: item.author,
-    title: ANNOTATION_SURFACE_LABELS[item.surface] || '',
-    text: `${item.quote || ''} ${item.body || ''}`,
-    at: Number(item.updatedAt || item.createdAt || 0),
-    helpfulCount: Number(item.helpfulCount) || 0,
-  }));
-  const preview = latest ? items.find(item => item.id === latest.id) || {
-    type: 'annotations',
-    id: latest.id,
-    role: latest.surface,
-    author: latest.author,
-    title: ANNOTATION_SURFACE_LABELS[latest.surface] || '',
-    text: `${latest.quote || ''} ${latest.body || ''}`,
-    at: Number(latest.updatedAt || latest.createdAt || 0),
-    helpfulCount: Number(latest.helpfulCount) || 0,
-  } : null;
-  return {
-    annotations: list.length,
-    annotationHelpfulCount: list.reduce((sum, item) => sum + (Number(item.helpfulCount) || 0), 0),
-    helpfulAnnotations: list.filter(item => Number(item.helpfulCount || 0) > 0).length,
-    topHelpfulAnnotation: topHelpful ? {
-      type: 'annotations',
-      id: topHelpful.id,
-      role: topHelpful.surface,
-      author: topHelpful.author,
-      title: ANNOTATION_SURFACE_LABELS[topHelpful.surface] || '',
-      text: `${topHelpful.quote || ''} ${topHelpful.body || ''}`,
-      at: Number(topHelpful.updatedAt || topHelpful.createdAt || 0),
-      helpfulCount: Number(topHelpful.helpfulCount) || 0,
-    } : null,
-    helpfulCount: (Number(assets.translationHelpfulCount) || 0)
-      + (Number(assets.rewriteHelpfulCount) || 0)
-      + (Number(assets.commentHelpfulCount) || 0)
-      + (Number(assets.chatHelpfulCount) || 0)
-      + list.reduce((sum, item) => sum + (Number(item.helpfulCount) || 0), 0),
-    previews: { ...(assets.previews || {}), ...(preview ? { annotations: preview } : {}) },
-    items: { ...(assets.items || {}), annotations: items },
-  };
-}
-
 function visibleAnnotationsForReader() {
-  const annotations = state.annotations || [];
-  const filter = ANNOTATION_SURFACES.includes(state.annotationFilter) ? state.annotationFilter : 'all';
-  return annotations
+  return (state.annotations || [])
     .map(item => ({ ...item, versionState: annotationVersionState(item) }))
-    .filter(item => filter === 'all' || item.surface === filter)
-    .sort((a, b) => {
-      const helpfulDelta = Number(b.helpfulCount || 0) - Number(a.helpfulCount || 0);
-      if (helpfulDelta) return helpfulDelta;
-      return Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0);
-    });
+    .sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
 }
 
 function renderAnnotationItem(item, { side = false, margin = false } = {}) {
-  const helpfulActive = Boolean(item.helpfulByMe);
-  const helpfulCount = Number(item.helpfulCount || 0);
-  const authorHtml = item.contributorId
-    ? `<button type="button" class="contributor-inline" data-contributor-id="${escapeHtml(item.contributorId)}">${escapeHtml(item.contributorName || item.author)}</button>`
-    : escapeHtml(item.author);
-  const replies = (item.replies || []).map(reply => {
-    const replyAuthor = reply.contributorId
-      ? `<button type="button" class="contributor-inline" data-contributor-id="${escapeHtml(reply.contributorId)}">${escapeHtml(reply.contributorName || reply.author)}</button>`
-      : escapeHtml(reply.author);
-    return `
-      <div class="annotation-reply">
-        <div class="annotation-reply-meta">${replyAuthor} · ${formatAssetTime(reply.createdAt)}</div>
-        <div class="annotation-reply-body">${renderMarkdownLite(reply.body)}</div>
-      </div>`;
-  }).join('');
   const versionBadge = annotationVersionBadge(item);
   const staleMessage = item.versionState === 'stale'
-    ? '这条划线属于旧版本内容，已保留为历史讨论。'
+    ? '这条划线属于旧版本内容，已保留。'
     : item.anchorMissing
       ? '这段文字暂时没有在当前内容中定位到，可能原文已更新。'
       : '';
   const idPrefix = margin ? 'margin-annotation' : side ? 'side-annotation' : 'annotation';
   const focusLabel = margin ? '回到划线' : side ? '定位' : '定位原文';
-  const replyCount = Array.isArray(item.replies) ? item.replies.length : 0;
   const activeClass = state.activeAnnotationId === item.id ? ' annotation-active' : '';
   const className = `annotation-item${margin ? ' annotation-margin-card' : ''}${activeClass}`;
   if (margin) {
     const bodySnippet = plainSnippet(item.body, 110);
     const quoteSnippet = plainSnippet(item.quote, 92);
-    const metaText = [formatAssetTime(item.createdAt), replyCount ? `${replyCount} 回复` : ''].filter(Boolean).join(' · ');
     return `
       <article id="${idPrefix}-${escapeHtml(item.id)}" class="${className}" data-annotation-item="${escapeHtml(item.id)}" data-annotation-surface="${escapeHtml(item.surface)}">
         <div class="annotation-margin-top">
           <span class="annotation-surface-badge">${escapeHtml(ANNOTATION_SURFACE_LABELS[item.surface] || '原文')}</span>
-          <span class="annotation-margin-author">${authorHtml}</span>
-          ${metaText ? `<span class="annotation-margin-time">${escapeHtml(metaText)}</span>` : ''}
+          <span class="annotation-margin-time">${escapeHtml(formatAssetTime(item.createdAt))}</span>
         </div>
-        <p class="annotation-margin-body">${escapeHtml(bodySnippet || '这条划线还没有补充说明。')}</p>
+        ${bodySnippet ? `<p class="annotation-margin-body">${escapeHtml(bodySnippet)}</p>` : ''}
         <div class="annotation-margin-quote">${escapeHtml(quoteSnippet)}</div>
         ${staleMessage ? `<div class="annotation-anchor-missing">${escapeHtml(staleMessage)}</div>` : ''}
         <div class="annotation-margin-actions">
-          <button type="button" class="annotation-action${helpfulActive ? ' active' : ''}" data-annotation-helpful="${escapeHtml(item.id)}" aria-pressed="${helpfulActive ? 'true' : 'false'}">有用${helpfulCount ? ` ${helpfulCount}` : ''}</button>
           <button type="button" class="annotation-action" data-annotation-focus="${escapeHtml(item.id)}">${focusLabel}</button>
           <button type="button" class="annotation-action" data-annotation-send-ai="${escapeHtml(item.id)}">问AI</button>
-          <button type="button" class="annotation-action" data-annotation-link="${escapeHtml(item.id)}">链接</button>
         </div>
       </article>`;
   }
@@ -8105,39 +7528,27 @@ function renderAnnotationItem(item, { side = false, margin = false } = {}) {
         <div class="annotation-meta">
           <span class="annotation-surface-badge">${escapeHtml(ANNOTATION_SURFACE_LABELS[item.surface] || '原文')}</span>
           ${versionBadge}
-          <span>${authorHtml} · ${formatAssetTime(item.createdAt)}</span>
+          <span>${formatAssetTime(item.createdAt)}</span>
           ${Number(item.updatedAt || 0) > Number(item.createdAt || 0) ? `<span>更新 ${formatAssetTime(item.updatedAt)}</span>` : ''}
         </div>
         <div class="annotation-quote">${escapeHtml(item.quote)}</div>
         ${staleMessage ? `<div class="annotation-anchor-missing">${escapeHtml(staleMessage)}</div>` : ''}
-        <div class="annotation-body">${renderMarkdownLite(item.body)}</div>
-        ${margin && replyCount ? `<div class="annotation-margin-reply-count">${replyCount} 条回复</div>` : ''}
+        ${item.body ? `<div class="annotation-body">${renderMarkdownLite(item.body)}</div>` : ''}
         <div class="annotation-actions">
-          <button type="button" class="annotation-action${helpfulActive ? ' active' : ''}" data-annotation-helpful="${escapeHtml(item.id)}" aria-pressed="${helpfulActive ? 'true' : 'false'}">有用${helpfulCount ? ` ${helpfulCount}` : ''}</button>
           <button type="button" class="annotation-action" data-annotation-focus="${escapeHtml(item.id)}">${focusLabel}</button>
           <button type="button" class="annotation-action" data-annotation-send-ai="${escapeHtml(item.id)}">问AI</button>
-          <button type="button" class="annotation-action" data-annotation-link="${escapeHtml(item.id)}">复制链接</button>
           <button type="button" class="annotation-action" data-annotation-copy="${escapeHtml(item.id)}">复制内容</button>
-          ${item.canDelete ? `<button type="button" class="annotation-action annotation-action-danger" data-annotation-delete="${escapeHtml(item.id)}">撤回</button>` : ''}
+          ${item.canDelete ? `<button type="button" class="annotation-action annotation-action-danger" data-annotation-delete="${escapeHtml(item.id)}">删除</button>` : ''}
         </div>
-        ${replies ? `<div class="annotation-replies">${replies}</div>` : ''}
-        ${state.me ? `
-          <form class="annotation-reply-form" data-annotation-reply-form="${escapeHtml(item.id)}">
-            <textarea rows="1" placeholder="回复这条划线点评…"></textarea>
-            <button class="ghost-btn" type="submit">回复</button>
-          </form>
-        ` : `
-          <div class="annotation-reply-actions">
-            <button type="button" class="annotation-action" data-annotation-login="1">登录后回复</button>
-          </div>
-        `}
       </article>`;
 }
 
 function renderAnnotationActionList(container, visible, { side = false } = {}) {
   if (!container) return;
   if (!visible.length) {
-    container.innerHTML = '<div class="comments-empty">选中文章中的文字，就可以发布划线点评。</div>';
+    container.innerHTML = state.me
+      ? '<div class="comments-empty">选中文章中的文字即可划线，划线只有你自己能看到。</div>'
+      : '<div class="comments-empty">登录后选中文字即可划线，划线只有你自己能看到。<button type="button" class="annotation-action" data-annotation-login="1">登录</button></div>';
     return;
   }
   container.innerHTML = visible.map(item => renderAnnotationItem(item, { side })).join('');
@@ -8206,28 +7617,14 @@ function renderAnnotations() {
   const list = $('#annotations-list');
   if (!list) return;
   const annotations = state.annotations || [];
-  $('#annotations-count').textContent = annotations.length ? `${annotations.length} 条` : '暂无';
-  const filter = ANNOTATION_SURFACES.includes(state.annotationFilter) ? state.annotationFilter : 'all';
-  const select = $('#annotation-surface-filter');
-  if (select) select.value = filter;
-  const toggle = $('#annotation-discussed-toggle');
-  if (toggle) {
-    toggle.classList.toggle('active', Boolean(state.annotationOnlyDiscussed));
-    toggle.setAttribute('aria-pressed', state.annotationOnlyDiscussed ? 'true' : 'false');
-  }
+  $('#annotations-count').textContent = annotations.length ? `${annotations.length} 条` : '';
   applyTextAnnotations();
   const visible = visibleAnnotationsForReader();
-  $('#annotation-nav').innerHTML = visible.map(item => `
-    <button type="button" class="annotation-nav-btn" data-annotation-jump="${escapeHtml(item.id)}">
-      ${escapeHtml(ANNOTATION_SURFACE_LABELS[item.surface] || '原文')} · ${escapeHtml(plainSnippet(item.quote, 42))}
-    </button>
-  `).join('');
   renderAnnotationActionList(list, visible);
   renderAnnotationActionList($('#side-annotations-list'), visible, { side: true });
   renderAnnotationSideMeta(visible);
   renderAnnotationMargins(visible);
   renderReaderAssetSummary();
-  applyAnnotationDiscussionFilter();
   highlightAnnotationFromRoute();
   settlePendingAssetJump('annotations');
 }
@@ -8312,28 +7709,21 @@ function jumpToAnnotation(annotationId) {
 
 function copyAnnotation(annotationId) {
   const item = (state.annotations || []).find(annotation => annotation.id === annotationId);
-  if (!item) return toast('找不到这条划线点评');
-  copyText(`「${item.quote}」\n\n${item.body}`, '划线点评已复制');
-}
-
-function copyAnnotationLink(annotationId) {
-  const url = annotationUrl(annotationId);
-  if (!url) return toast('找不到这条划线点评链接');
-  copyText(url, '划线点评链接已复制');
+  if (!item) return toast('找不到这条划线');
+  copyText(item.body ? `「${item.quote}」\n\n${item.body}` : `「${item.quote}」`, '划线已复制');
 }
 
 async function loadAnnotations(entry) {
   const owner = getWorkspaceNavigation().current();
   state.annotations = [];
   renderAnnotations();
+  if (!state.me) return;
   try {
     const data = await api(`/api/entry/${entry.id}/annotations`);
     if (!owner.isCurrent()) return false;
     if (state.activeEntry?.id !== entry.id) return;
     state.annotations = data.annotations || [];
-    updateEntryAssets(entry.id, annotationAssetPatch(state.annotations), { rerenderList: false });
     renderAnnotations();
-    renderList();
   } catch {
     if (!owner.isCurrent()) return false;
     renderAnnotations();
@@ -8365,69 +7755,16 @@ async function submitAnnotationDraft() {
     });
     if (state.activeEntry?.id !== entry.id) return;
     state.annotations = data.annotations || [];
-    updateEntryAssets(entry.id, annotationAssetPatch(state.annotations));
     hideAnnotationPopover();
     window.getSelection()?.removeAllRanges();
     renderAnnotations();
     if (data.annotation?.id) jumpToAnnotation(data.annotation.id);
-    toast(body ? '划线点评已发布' : '已划线');
+    toast(body ? '已划线并保存批注' : '已划线');
   } catch (err) {
-    toast('划线点评失败: ' + err.message, 5000);
+    toast('划线失败: ' + err.message, 5000);
   } finally {
     state.annotationBusy = false;
     btn.disabled = false;
-  }
-}
-
-async function submitAnnotationReply(annotationId, form) {
-  const entry = state.activeEntry;
-  const input = form && $('textarea', form);
-  const body = input ? input.value.trim() : '';
-  if (!entry || !annotationId || !body) return;
-  if (!requireAuth('login')) return;
-  const btn = $('button', form);
-  if (btn) btn.disabled = true;
-  try {
-    const data = await api(`/api/entry/${entry.id}/annotations/${encodeURIComponent(annotationId)}/replies`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ body }),
-    });
-    if (state.activeEntry?.id !== entry.id) return;
-    state.annotations = data.annotations || [];
-    updateEntryAssets(entry.id, annotationAssetPatch(state.annotations));
-    renderAnnotations();
-    toast('回复已发布');
-  } catch (err) {
-    toast('回复失败: ' + err.message, 5000);
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
-
-async function toggleAnnotationHelpful(annotationId) {
-  const entry = state.activeEntry;
-  const item = (state.annotations || []).find(annotation => annotation.id === annotationId);
-  if (!entry || !item) return;
-  if (!state.me) {
-    openAuth('login');
-    toast('登录后可以标记有用');
-    return;
-  }
-  const nextHelpful = !item.helpfulByMe;
-  try {
-    const data = await api(`/api/entry/${entry.id}/annotations/${encodeURIComponent(annotationId)}/helpful`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ helpful: nextHelpful }),
-    });
-    if (state.activeEntry?.id !== entry.id) return;
-    state.annotations = data.annotations || [];
-    updateEntryAssets(entry.id, annotationAssetPatch(state.annotations));
-    renderAnnotations();
-    toast(nextHelpful ? '已标记有用' : '已取消有用标记');
-  } catch (err) {
-    toast('反馈失败: ' + err.message, 5000);
   }
 }
 
@@ -8435,9 +7772,9 @@ async function deleteAnnotation(annotationId) {
   const entry = state.activeEntry;
   if (!entry || !annotationId) return;
   const ok = await showConfirmDialog({
-    title: '撤回划线点评',
-    message: '撤回后，公开资产页和 RSS 中也会移除这条划线点评。',
-    confirmText: '撤回',
+    title: '删除划线',
+    message: '删除后这条划线和批注不会再显示。',
+    confirmText: '删除',
     danger: true,
   });
   if (!ok) return;
@@ -8445,111 +7782,11 @@ async function deleteAnnotation(annotationId) {
     const data = await api(`/api/entry/${entry.id}/annotations/${encodeURIComponent(annotationId)}`, { method: 'DELETE' });
     if (state.activeEntry?.id !== entry.id) return;
     state.annotations = data.annotations || [];
-    updateEntryAssets(entry.id, annotationAssetPatch(state.annotations));
     renderAnnotations();
-    renderList();
-    toast('划线点评已撤回');
+    toast('划线已删除');
   } catch (err) {
-    toast('撤回划线点评失败: ' + err.message, 5000);
+    toast('删除划线失败: ' + err.message, 5000);
   }
-}
-
-function renderComments() {
-  const list = $('#comments-list');
-  const comments = state.comments || [];
-  const sortedComments = sortComments(comments);
-  const canWrite = Boolean(state.me);
-  $('#comments-count').textContent = comments.length ? `${comments.length} 条` : '暂无';
-  $$('.comment-sort-btn').forEach(btn => {
-    const active = btn.dataset.commentSort === state.commentSort;
-    btn.classList.toggle('active', active);
-    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-  });
-  $('#comment-form').classList.toggle('hidden', !canWrite);
-  $('#comment-gate').classList.toggle('hidden', canWrite);
-  if (!comments.length) {
-    list.innerHTML = '<div class="comments-empty">还没有人工点评</div>';
-    return;
-  }
-  list.innerHTML = sortedComments.map(comment => {
-    const display = commentDisplayParts(comment.body);
-    const isEditing = state.editingCommentId === comment.id;
-    const editedAt = Number(comment.updatedAt || 0) > Number(comment.createdAt || 0)
-      ? ` · 已编辑 ${formatAssetTime(comment.updatedAt)}`
-      : '';
-    const helpfulCount = Number(comment.helpfulCount || 0);
-    const helpfulActive = Boolean(comment.helpfulByMe);
-    const authorHtml = comment.contributorId
-      ? `<button type="button" class="contributor-inline" data-contributor-id="${escapeHtml(comment.contributorId)}">${escapeHtml(comment.contributorName || comment.author)}</button>`
-      : escapeHtml(comment.author);
-    return `
-      <div id="comment-${escapeHtml(comment.id)}" class="comment-item${display.type ? ` comment-type-${display.type}` : ''}">
-        <div class="comment-head">
-          <div class="comment-head-left">
-            ${display.label ? `<span class="comment-kind">${escapeHtml(display.label)}</span>` : ''}
-            <div class="comment-meta">${authorHtml} · ${formatAssetTime(comment.createdAt)}${escapeHtml(editedAt)}</div>
-          </div>
-          <div class="comment-actions">
-            <button type="button" class="comment-action comment-link-copy" data-comment-link="${escapeHtml(comment.id)}" title="复制这条点评链接" aria-label="复制这条点评链接">${lucideIcon('hash')}</button>
-            <button type="button" class="comment-action comment-send-ai" data-comment-send-ai="${escapeHtml(comment.id)}" title="发给 AI 伴读" aria-label="发给 AI 伴读">${lucideIcon('bot')}</button>
-            <button type="button" class="comment-action comment-copy" data-comment-copy="${escapeHtml(comment.id)}" title="复制这条点评" aria-label="复制这条点评">${lucideIcon('copy')}</button>
-            ${comment.canEdit && !isEditing ? `<button type="button" class="comment-action comment-edit" data-comment-edit="${escapeHtml(comment.id)}" title="编辑这条点评" aria-label="编辑这条点评">${lucideIcon('pencil')}</button>` : ''}
-            ${comment.canDelete && !isEditing ? `<button type="button" class="comment-action comment-action-danger" data-comment-delete="${escapeHtml(comment.id)}" title="撤回这条点评" aria-label="撤回这条点评">${lucideIcon('trash-2')}</button>` : ''}
-          </div>
-        </div>
-        ${isEditing ? `
-          <div class="comment-edit-box">
-            <textarea class="comment-edit-input" data-comment-edit-input="${escapeHtml(comment.id)}" rows="4">${escapeHtml(comment.body)}</textarea>
-            <div class="comment-edit-actions">
-              <button type="button" class="comment-edit-save" data-comment-save="${escapeHtml(comment.id)}">保存</button>
-              <button type="button" class="comment-edit-cancel" data-comment-cancel="${escapeHtml(comment.id)}">取消</button>
-            </div>
-          </div>
-        ` : `<div class="comment-body">${renderMarkdownLite(display.body)}</div>`}
-        <div class="comment-feedback">
-          <button type="button" class="comment-helpful${helpfulActive ? ' active' : ''}" data-comment-helpful="${escapeHtml(comment.id)}" aria-pressed="${helpfulActive ? 'true' : 'false'}" title="${helpfulActive ? '取消有用标记' : '标记这条点评有用'}">有用${helpfulCount ? ` ${helpfulCount}` : ''}</button>
-        </div>
-      </div>`;
-  }).join('');
-  renderReaderAssetSummary();
-  highlightCommentFromRoute();
-  settlePendingAssetJump('comments');
-}
-
-function sortComments(comments) {
-  const list = [...(comments || [])];
-  if (state.commentSort === 'latest') {
-    return list.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
-  }
-  return list.sort((a, b) => {
-    const helpfulDelta = Number(b.helpfulCount || 0) - Number(a.helpfulCount || 0);
-    if (helpfulDelta) return helpfulDelta;
-    const activityDelta = Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0);
-    if (activityDelta) return activityDelta;
-    return Number(b.createdAt || 0) - Number(a.createdAt || 0);
-  });
-}
-
-function setCommentSort(sort) {
-  if (!COMMENT_SORTS.includes(sort) || state.commentSort === sort) return;
-  state.commentSort = sort;
-  storage.setItem('qm_comment_sort', sort);
-  renderComments();
-}
-
-function commentDisplayParts(body) {
-  const raw = String(body || '');
-  const trimmed = raw.trimStart();
-  for (const [type, prefix] of Object.entries(COMMENT_TEMPLATES)) {
-    if (trimmed.startsWith(prefix)) {
-      return {
-        type,
-        label: COMMENT_TEMPLATE_LABELS[type] || prefix.replace(/：$/, ''),
-        body: trimmed.slice(prefix.length).trimStart() || trimmed,
-      };
-    }
-  }
-  return { type: '', label: '', body: raw };
 }
 
 function plainSnippet(value, max = 220) {
@@ -8564,32 +7801,14 @@ function plainSnippet(value, max = 220) {
   return `${text.slice(0, max).trim()}...`;
 }
 
-function copyComment(commentId) {
-  const comment = (state.comments || []).find(item => item.id === commentId);
-  if (!comment) {
-    toast('找不到这条点评');
-    return;
-  }
-  copyText(comment.body, '点评已复制');
-}
-
-function copyCommentLink(commentId) {
-  const url = commentUrl(commentId);
-  if (!url) {
-    toast('找不到这条点评链接');
-    return;
-  }
-  copyText(url, '点评链接已复制');
-}
-
 function myAssetUrl(type, item) {
   if (!item) return '';
   const entry = item.entry || { id: item.entryId };
   if (type === 'likes') return readerUrlFor(entry);
-  if (type === 'translation' || type === 'rewrite' || type === 'onepage') return readerAssetUrl(type, entry, item.id);
+  if (type === 'translation' || type === 'onepage') return readerAssetUrl(type, entry, item.id);
   if (type === 'annotations') return annotationUrl(item.id, entry);
   if (type === 'chat') return chatMessageUrl(item.id, entry);
-  return commentUrl(item.id, entry);
+  return readerUrlFor(entry);
 }
 
 function myPublicProfileUrl() {
@@ -8609,6 +7828,10 @@ function normalizeUserAssetTab(type) {
   return PROFILE_TAB_TYPES.includes(type) ? type : 'translation';
 }
 
+function normalizeContributorTab(type) {
+  return CONTRIBUTOR_TAB_TYPES.includes(type) ? type : 'translation';
+}
+
 function userAssetLabel(type) {
   if (type === 'likes') return '点赞文章';
   return ASSET_DIRECTORY_LABELS[type] || ASSET_TYPE_LABELS[type] || '资产';
@@ -8617,10 +7840,8 @@ function userAssetLabel(type) {
 function myAssetCounts() {
   return {
     translation: (state.myTranslations || []).length,
-    rewrite: (state.myRewrites || []).length,
     onepage: (state.myOnepages || []).length,
     annotations: (state.myAnnotations || []).length,
-    comments: (state.myComments || []).length,
     chat: (state.myChatMessages || []).length,
   };
 }
@@ -8628,10 +7849,8 @@ function myAssetCounts() {
 function renderMyAssetTabs() {
   const counts = myAssetCounts();
   $('#my-translation-count').textContent = counts.translation;
-  $('#my-rewrite-count').textContent = counts.rewrite;
   $('#my-onepage-count').textContent = counts.onepage;
   $('#my-annotations-count').textContent = counts.annotations;
-  $('#my-comments-count').textContent = counts.comments;
   $('#my-chat-count').textContent = counts.chat;
   $$('#my-dashboard-page [data-my-asset-tab]').forEach(btn => {
     const active = btn.dataset.myAssetTab === state.myAssetTab;
@@ -9966,30 +9185,14 @@ function collectProfileLinks({ strict = false } = {}) {
   return strict ? normalizeProfileLinks(links) : links;
 }
 
-function renderProfileDefaultReaderTab() {
-  const selected = normalizeDefaultReaderTab(state.profileDefaultReaderTabDraft);
-  $$('[data-profile-reader-tab]').forEach(btn => {
-    const active = btn.dataset.profileReaderTab === selected;
-    btn.classList.toggle('active', active);
-    btn.setAttribute('aria-checked', active ? 'true' : 'false');
-  });
-}
-
-function setProfileDefaultReaderTab(tab) {
-  state.profileDefaultReaderTabDraft = normalizeDefaultReaderTab(tab);
-  renderProfileDefaultReaderTab();
-}
-
 function renderProfileEditor() {
   if (!state.me) return;
   $('#profile-display-name').value = state.me.displayName || '';
   $('#profile-bio').value = state.me.bio || '';
   state.profileAvatarDraft = '';
   state.profileLinksDraft = normalizeProfileLinks(state.me.links || []);
-  state.profileDefaultReaderTabDraft = normalizeDefaultReaderTab(state.me.defaultReaderTab || state.defaultReaderTab);
   renderProfileAvatarPreview();
   renderProfileLinksEditor();
-  renderProfileDefaultReaderTab();
 }
 
 function renderNotifications() {
@@ -10015,7 +9218,7 @@ async function loadNotifications() {
     const data = await api('/api/me/notifications?limit=80');
     if (!owner.isCurrent()) return false;
     state.notifications = data.notifications || [];
-    setCurrentUser({ ...state.me, notificationUnreadCount: Number(data.unreadCount) || 0 }, { resetProfileDraft: false });
+    setCurrentUser({ ...state.me, notificationUnreadCount: Number(data.unreadCount) || 0 });
     renderNotifications();
     renderAuthState();
   } catch (err) {
@@ -10030,7 +9233,7 @@ async function markMyNotificationsRead() {
   if (!state.me) return;
   try {
     const data = await api('/api/me/notifications/read', { method: 'POST' });
-    if (data.user) setCurrentUser(data.user, { resetProfileDraft: false });
+    if (data.user) setCurrentUser(data.user);
     state.notifications = (state.notifications || []).map(item => ({ ...item, read: true }));
     renderNotifications();
     renderAuthState();
@@ -10051,7 +9254,6 @@ async function saveProfile() {
       bio: $('#profile-bio').value.trim(),
       avatarUrl: state.profileAvatarDraft || state.me.avatarUrl || '',
       links: collectProfileLinks({ strict: true }),
-      defaultReaderTab: normalizeDefaultReaderTab(state.profileDefaultReaderTabDraft),
     };
     const data = await api('/api/me/profile', {
       method: 'PATCH',
@@ -10086,10 +9288,8 @@ function renderMyAssets() {
     const display = userAssetDisplay(type, item);
     const title = type === 'translation'
       ? (item.titleZh || entry.titleZh || entry.title || '未命名文章')
-      : type === 'rewrite'
+      : type === 'onepage'
         ? (item.title || entry.titleZh || entry.title || '未命名文章')
-        : type === 'onepage'
-          ? (item.title || entry.titleZh || entry.title || '未命名文章')
         : (entry.titleZh || entry.title || '未命名文章');
     const meta = type === 'chat' ? [
       sourceName(entry.sourceId),
@@ -10100,17 +9300,9 @@ function renderMyAssets() {
     ].filter(Boolean).join(' · ') : type === 'annotations' ? [
       sourceName(entry.sourceId),
       ANNOTATION_SURFACE_LABELS[item.surface] || '原文',
-      Number(item.replyCount || 0) ? `回复 ${Number(item.replyCount)}` : '',
-      Number(item.helpfulCount || 0) ? `有用 ${Number(item.helpfulCount)}` : '',
       Number(item.updatedAt || 0) > Number(item.createdAt || 0)
         ? `更新 ${formatAssetTime(item.updatedAt)}`
         : formatAssetTime(item.createdAt),
-    ].filter(Boolean).join(' · ') : type === 'comments' ? [
-      sourceName(entry.sourceId),
-      Number(item.updatedAt || 0) > Number(item.createdAt || 0)
-        ? `编辑 ${formatAssetTime(item.updatedAt)}`
-        : formatAssetTime(item.createdAt),
-      Number(item.helpfulCount || 0) ? `有用 ${Number(item.helpfulCount)}` : '',
     ].filter(Boolean).join(' · ') : [
       sourceName(entry.sourceId),
       item.author,
@@ -10163,20 +9355,16 @@ async function loadMyComments({ push = true, tab = state.dashboardTab, navigatio
   renderMyAssetTabs();
   $('#my-comments-list').innerHTML = '<div class="my-comments-empty">正在读取我的资产…</div>';
   try {
-    const [translationData, rewriteData, onepageData, annotationData, commentData, chatData] = await Promise.all([
+    const [translationData, onepageData, annotationData, chatData] = await Promise.all([
       api('/api/me/translations?limit=100'),
-      api('/api/me/rewrites?limit=100'),
       api('/api/me/onepages?limit=100'),
       api('/api/me/annotations?limit=100'),
-      api('/api/me/comments?limit=100'),
       api('/api/me/chat-messages?limit=100'),
     ]);
     if (!owner.isCurrent()) return false;
     state.myTranslations = translationData.translations || [];
-    state.myRewrites = rewriteData.rewrites || [];
     state.myOnepages = onepageData.onepages || [];
     state.myAnnotations = annotationData.annotations || [];
-    state.myComments = commentData.comments || [];
     state.myChatMessages = chatData.messages || [];
     renderMyAssets();
     return true;
@@ -10200,15 +9388,13 @@ function closeMyCommentsModal({ clearUrl = true } = {}) {
 function myAssetItemsForTab(type) {
   const items = type === 'translation'
     ? state.myTranslations || []
-    : type === 'rewrite'
-    ? state.myRewrites || []
     : type === 'onepage'
     ? state.myOnepages || []
     : type === 'annotations'
     ? state.myAnnotations || []
     : type === 'chat'
     ? state.myChatMessages || []
-    : state.myComments || [];
+    : [];
   return sortAssetItems(items, state.myAssetSort);
 }
 
@@ -10219,11 +9405,10 @@ function myAssetItemsForCurrentTab() {
 function userAssetDisplay(type, item) {
   if (type === 'likes') return { label: '点赞文章', body: item.summaryZh || item.summary || item.entry?.summaryZh || item.entry?.summary || '' };
   if (type === 'translation') return { label: '中文翻译', body: item.contentSnippet || item.summaryZh || '' };
-  if (type === 'rewrite') return { label: '创作草稿', body: item.bodySnippet || '' };
   if (type === 'onepage') return { label: '速览', body: item.previewText || item.payload?.thesis?.text || '' };
   if (type === 'annotations') return { label: `划线 · ${ANNOTATION_SURFACE_LABELS[item.surface] || '原文'}`, body: `「${item.quoteSnippet || item.quote || ''}」\n${item.bodySnippet || item.body || ''}` };
   if (type === 'chat') return { label: item.role === 'assistant' ? '回答' : '提问', body: item.content || item.contentSnippet || '' };
-  return commentDisplayParts(item.body || item.bodySnippet || '');
+  return { label: '', body: item.body || item.bodySnippet || '' };
 }
 
 function translationAssetText(translation, item = {}) {
@@ -10239,7 +9424,6 @@ function assetContentText(type, item, fullAsset = null) {
   if (!item) return '';
   const assetType = normalizeUserAssetTab(type);
   if (assetType === 'translation') return translationAssetText(fullAsset || item, item);
-  if (assetType === 'rewrite') return String((fullAsset && fullAsset.body) || item.body || item.bodySnippet || '').trim();
   if (assetType === 'onepage') return onepageText(fullAsset || item);
   if (assetType === 'annotations') {
     const quote = String(item.quote || item.quoteSnippet || '').trim();
@@ -10256,10 +9440,10 @@ function assetContentText(type, item, fullAsset = null) {
 
 async function fullAiAssetForCopy(type, item) {
   const assetType = normalizeUserAssetTab(type);
-  if (!item || !item.id || !['translation', 'rewrite', 'onepage'].includes(assetType)) return null;
+  if (!item || !item.id || !['translation', 'onepage'].includes(assetType)) return null;
   const entryId = item.entry?.id || item.entryId;
   if (!entryId) return null;
-  const endpoint = assetType === 'translation' ? 'translation' : assetType === 'onepage' ? 'onepage' : 'rewrite';
+  const endpoint = assetType === 'translation' ? 'translation' : 'onepage';
   const queryKey = assetType === 'onepage' ? 'onepageId' : 'assetId';
   const data = await api(`/api/entry/${encodeURIComponent(entryId)}/${endpoint}?${queryKey}=${encodeURIComponent(item.id)}`);
   return data && data[endpoint] ? data[endpoint] : null;
@@ -10336,36 +9520,26 @@ function copyMyPublicRssLink() {
 }
 
 function contributorAssetItemsForCurrentTab() {
-  const type = normalizeUserAssetTab(state.contributor.tab);
+  const type = normalizeContributorTab(state.contributor.tab);
   const items = type === 'translation'
     ? state.contributor.translations || []
-    : type === 'rewrite'
-    ? state.contributor.rewrites || []
     : type === 'onepage'
     ? state.contributor.onepages || []
-    : type === 'annotations'
-    ? state.contributor.annotations || []
     : type === 'chat'
     ? state.contributor.messages || []
     : type === 'likes'
     ? state.contributor.likedEntries || []
-    : state.contributor.comments || [];
+    : [];
   return sortContributorAssets(items, state.contributor.sort);
 }
 
 function renderContributorTabs() {
   const translationCount = (state.contributor.translations || []).length;
-  const rewriteCount = (state.contributor.rewrites || []).length;
   const onepageCount = (state.contributor.onepages || []).length;
-  const annotationCount = (state.contributor.annotations || []).length;
-  const commentCount = (state.contributor.comments || []).length;
   const chatCount = (state.contributor.messages || []).length;
   const likesCount = (state.contributor.likedEntries || []).length;
   $('#contributor-translation-count').textContent = translationCount;
-  $('#contributor-rewrite-count').textContent = rewriteCount;
   $('#contributor-onepage-count').textContent = onepageCount;
-  $('#contributor-annotations-count').textContent = annotationCount;
-  $('#contributor-comments-count').textContent = commentCount;
   $('#contributor-chat-count').textContent = chatCount;
   $('#contributor-likes-count').textContent = likesCount;
   $$('#contributor-page [data-contributor-tab]').forEach(btn => {
@@ -10411,7 +9585,7 @@ function contributorPageTitle() {
   const profile = state.contributor.profile;
   if (!profile) return '贡献主页 · Namoo Reader';
   const sortPrefix = state.contributor.sort === 'helpful' ? '有用 · ' : '';
-  const tab = normalizeUserAssetTab(state.contributor.tab);
+  const tab = normalizeContributorTab(state.contributor.tab);
   const label = tab === 'translation' ? '公开资产' : userAssetLabel(tab);
   return `${sortPrefix}${profile.displayName} 的${label} · Namoo Reader`;
 }
@@ -10457,7 +9631,7 @@ function renderContributorAssets() {
   const helpfulAssets = Number(profile && profile.helpfulAssets) || 0;
   $('#contributor-title').textContent = profile ? `${profile.displayName} 的贡献主页` : '贡献主页';
   $('#contributor-subtitle').textContent = profile
-    ? `公开沉淀的翻译、创作草稿、速览、划线点评、点评、文章对话和点赞文章。${helpfulCount ? `获得 ${helpfulCount} 次有用反馈，覆盖 ${helpfulAssets} 条资产。` : ''}`
+    ? `公开沉淀的翻译、速览、文章对话和点赞文章。${helpfulCount ? `获得 ${helpfulCount} 次有用反馈，覆盖 ${helpfulAssets} 条资产。` : ''}`
     : '正在读取公开资产…';
   renderContributorProfile();
   if (rssLink) {
@@ -10469,7 +9643,7 @@ function renderContributorAssets() {
     list.innerHTML = '<div class="my-comments-empty">正在读取贡献主页…</div>';
     return;
   }
-  const type = normalizeUserAssetTab(state.contributor.tab);
+  const type = normalizeContributorTab(state.contributor.tab);
   const items = contributorAssetItemsForCurrentTab();
   if (!items.length) {
     list.innerHTML = `<div class="my-comments-empty">还没有公开${escapeHtml(userAssetLabel(type))}</div>`;
@@ -10482,10 +9656,8 @@ function renderContributorAssets() {
       ? (item.titleZh || entry.titleZh || item.title || entry.title || '未命名文章')
       : type === 'translation'
       ? (item.titleZh || entry.titleZh || entry.title || '未命名文章')
-      : type === 'rewrite'
+      : type === 'onepage'
         ? (item.title || entry.titleZh || entry.title || '未命名文章')
-        : type === 'onepage'
-          ? (item.title || entry.titleZh || entry.title || '未命名文章')
         : (entry.titleZh || entry.title || '未命名文章');
     const meta = type === 'likes' ? [
       sourceName(entry.sourceId || item.sourceId),
@@ -10502,17 +9674,9 @@ function renderContributorAssets() {
     ].filter(Boolean).join(' · ') : type === 'annotations' ? [
       sourceName(entry.sourceId),
       ANNOTATION_SURFACE_LABELS[item.surface] || '原文',
-      Number(item.replyCount || 0) ? `回复 ${Number(item.replyCount)}` : '',
-      Number(item.helpfulCount || 0) ? `有用 ${Number(item.helpfulCount)}` : '',
       Number(item.updatedAt || 0) > Number(item.createdAt || 0)
         ? `更新 ${formatAssetTime(item.updatedAt)}`
         : formatAssetTime(item.createdAt),
-    ].filter(Boolean).join(' · ') : type === 'comments' ? [
-      sourceName(entry.sourceId),
-      Number(item.updatedAt || 0) > Number(item.createdAt || 0)
-        ? `编辑 ${formatAssetTime(item.updatedAt)}`
-        : formatAssetTime(item.createdAt),
-      Number(item.helpfulCount || 0) ? `有用 ${Number(item.helpfulCount)}` : '',
     ].filter(Boolean).join(' · ') : [
       sourceName(entry.sourceId),
       item.author,
@@ -10552,8 +9716,8 @@ async function loadContributor(contributorId, { push = true, sort = state.contri
   const owner = navigation;
   if (!owner || !owner.isCurrent()) return false;
   const contributorAssetSort = normalizeContributorAssetSort(sort);
-  const contributorAssetTab = normalizeUserAssetTab(tab);
-  state.contributor = { id, profile: null, translations: [], rewrites: [], onepages: [], annotations: [], comments: [], messages: [], likedEntries: [], tab: contributorAssetTab, sort: contributorAssetSort, loading: true };
+  const contributorAssetTab = normalizeContributorTab(tab);
+  state.contributor = { id, profile: null, translations: [], onepages: [], messages: [], likedEntries: [], tab: contributorAssetTab, sort: contributorAssetSort, loading: true };
   renderContributorAssets();
   try {
     const data = await api(`/api/contributors/${encodeURIComponent(id)}?limit=100`);
@@ -10562,10 +9726,7 @@ async function loadContributor(contributorId, { push = true, sort = state.contri
       id,
       profile: data.contributor || null,
       translations: data.translations || [],
-      rewrites: data.rewrites || [],
       onepages: data.onepages || [],
-      annotations: data.annotations || [],
-      comments: data.comments || [],
       messages: data.messages || [],
       likedEntries: data.likedEntries || [],
       tab: contributorAssetTab,
@@ -10624,7 +9785,7 @@ async function openContributorAsset(itemId) {
     toast('找不到这条资产对应的文章');
     return;
   }
-  const type = normalizeUserAssetTab(state.contributor.tab);
+  const type = normalizeContributorTab(state.contributor.tab);
   const opening = openEntryById(entryId, {
     ...assetOpenOptions(type, item.id),
     updateUrl: true,
@@ -10642,7 +9803,7 @@ function copyContributorAssetLink(itemId) {
     toast('找不到这条资产链接');
     return;
   }
-  copyText(url, `${userAssetLabel(normalizeUserAssetTab(state.contributor.tab))}链接已复制`);
+  copyText(url, `${userAssetLabel(normalizeContributorTab(state.contributor.tab))}链接已复制`);
 }
 
 function copyContributorAssetContent(itemId) {
@@ -10666,196 +9827,6 @@ function entryAssetPreviewForCopy(entry, type, itemId = '') {
     entryId: entry && entry.id,
     entry,
   };
-}
-
-function autosizeCommentEditInput(input) {
-  if (!input) return;
-  input.style.height = 'auto';
-  input.style.height = `${Math.min(input.scrollHeight, 260)}px`;
-}
-
-function editComment(commentId) {
-  const owner = getWorkspaceNavigation().current();
-  const comment = (state.comments || []).find(item => item.id === commentId);
-  if (!comment || !comment.canEdit) {
-    toast('没有权限编辑这条点评');
-    return;
-  }
-  state.editingCommentId = commentId;
-  renderComments();
-  requestAnimationFrame(() => {
-    if (!owner.isCurrent()) return;
-    const input = document.querySelector(`[data-comment-edit-input="${CSS.escape(commentId)}"]`);
-    if (!input) return;
-    autosizeCommentEditInput(input);
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
-  });
-}
-
-function cancelEditComment(commentId) {
-  if (state.editingCommentId !== commentId) return;
-  state.editingCommentId = '';
-  renderComments();
-}
-
-async function saveCommentEdit(commentId) {
-  const entry = state.activeEntry;
-  const input = document.querySelector(`[data-comment-edit-input="${CSS.escape(commentId)}"]`);
-  const body = input ? input.value.trim() : '';
-  if (!entry || !commentId) return;
-  if (!body) {
-    toast('点评不能为空');
-    return;
-  }
-  const btn = document.querySelector(`[data-comment-save="${CSS.escape(commentId)}"]`);
-  if (btn) btn.disabled = true;
-  try {
-    const data = await api(`/api/entry/${entry.id}/comments/${encodeURIComponent(commentId)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ body }),
-    });
-    if (state.activeEntry?.id !== entry.id) return;
-    state.comments = data.comments || [];
-    state.editingCommentId = '';
-    updateEntryAssets(entry.id, { comments: state.comments.length });
-    renderComments();
-    renderList();
-    toast('点评已更新');
-  } catch (err) {
-    toast('更新点评失败: ' + err.message, 5000);
-    if (btn) btn.disabled = false;
-  }
-}
-
-async function toggleCommentHelpful(commentId) {
-  const entry = state.activeEntry;
-  const comment = (state.comments || []).find(item => item.id === commentId);
-  if (!entry || !commentId || !comment) return;
-  if (!state.me) {
-    openAuth('login');
-    toast('登录后可以标记有用');
-    return;
-  }
-  const nextHelpful = !comment.helpfulByMe;
-  try {
-    const data = await api(`/api/entry/${entry.id}/comments/${encodeURIComponent(commentId)}/helpful`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ helpful: nextHelpful }),
-    });
-    if (state.activeEntry?.id !== entry.id) return;
-    state.comments = data.comments || [];
-    renderComments();
-    renderReaderAssetSummary();
-    toast(nextHelpful ? '已标记有用' : '已取消有用标记');
-  } catch (err) {
-    toast('反馈失败: ' + err.message, 5000);
-  }
-}
-
-async function deleteComment(commentId) {
-  const entry = state.activeEntry;
-  if (!entry || !commentId) return;
-  const ok = await showConfirmDialog({
-    title: '撤回点评',
-    message: '撤回后，公开资产页和 RSS 中也会移除这条点评。',
-    confirmText: '撤回',
-    danger: true,
-  });
-  if (!ok) return;
-  try {
-    const data = await api(`/api/entry/${entry.id}/comments/${encodeURIComponent(commentId)}`, { method: 'DELETE' });
-    if (state.activeEntry?.id !== entry.id) return;
-    state.comments = data.comments || [];
-    updateEntryAssets(entry.id, { comments: state.comments.length });
-    renderComments();
-    renderList();
-    toast('点评已撤回');
-  } catch (err) {
-    toast('撤回点评失败: ' + err.message, 5000);
-  }
-}
-
-function highlightCommentFromRoute() {
-  const commentId = state.pendingCommentId;
-  if (!commentId) return;
-  const target = document.getElementById(`comment-${commentId}`);
-  if (!target) return;
-  state.pendingCommentId = '';
-  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  target.classList.add('comment-target');
-  setTimeout(() => target.classList.remove('comment-target'), 2400);
-}
-
-function autosizeCommentInput() {
-  const input = $('#comment-input');
-  if (!input) return;
-  input.style.height = 'auto';
-  input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
-}
-
-function insertCommentTemplate(type) {
-  const prefix = COMMENT_TEMPLATES[type];
-  const input = $('#comment-input');
-  if (!prefix || !input) return;
-  const value = input.value;
-  const start = input.selectionStart ?? value.length;
-  const end = input.selectionEnd ?? value.length;
-  const selected = value.slice(start, end);
-  const before = value.slice(0, start);
-  const after = value.slice(end);
-  const leading = before && !before.endsWith('\n') ? '\n' : '';
-  const insert = `${leading}${prefix}${selected ? selected : ' '}`;
-  input.value = `${before}${insert}${after}`;
-  const nextCursor = before.length + insert.length;
-  input.focus();
-  input.setSelectionRange(nextCursor, nextCursor);
-  autosizeCommentInput();
-}
-
-async function loadComments(entry) {
-  const owner = getWorkspaceNavigation().current();
-  state.comments = [];
-  state.editingCommentId = '';
-  renderComments();
-  try {
-    const data = await api(`/api/entry/${entry.id}/comments`);
-    if (!owner.isCurrent()) return false;
-    if (state.activeEntry?.id !== entry.id) return;
-    state.comments = data.comments || [];
-    updateEntryAssets(entry.id, { comments: state.comments.length });
-    renderComments();
-  } catch {
-    if (!owner.isCurrent()) return false;
-    renderComments();
-  }
-}
-
-async function submitComment() {
-  const entry = state.activeEntry;
-  const body = $('#comment-input').value.trim();
-  if (!entry || !body) return;
-  if (!requireAuth('login')) return;
-  $('#comment-send').disabled = true;
-  try {
-    const data = await api(`/api/entry/${entry.id}/comments`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ body }),
-    });
-    state.comments = data.comments || [];
-    $('#comment-input').value = '';
-    autosizeCommentInput();
-    updateEntryAssets(entry.id, { comments: state.comments.length });
-    renderComments();
-    toast('点评已发布');
-  } catch (err) {
-    toast('点评失败: ' + err.message, 5000);
-  } finally {
-    $('#comment-send').disabled = false;
-  }
 }
 
 function renderAgentMessages(extraPending = false, { preserveScroll = false } = {}) {
@@ -10924,14 +9895,6 @@ function renderAgentMessages(extraPending = false, { preserveScroll = false } = 
       setElementIcon(copy, 'copy');
       copy.onclick = () => copyText(message.content, '消息已复制');
       actions.appendChild(copy);
-      const draft = document.createElement('button');
-      draft.type = 'button';
-      draft.className = 'agent-msg-action agent-msg-draft';
-      draft.title = '放入人工点评';
-      draft.setAttribute('aria-label', '放入人工点评');
-      setElementIcon(draft, 'message-circle-plus');
-      draft.onclick = () => draftCommentFromAgentMessage(message);
-      actions.appendChild(draft);
       if (message.canDelete && message.id) {
         const del = document.createElement('button');
         del.type = 'button';
@@ -10994,32 +9957,6 @@ function copyAgentMessageLink(messageId) {
     return;
   }
   copyText(url, '对话链接已复制');
-}
-
-function draftCommentFromAgentMessage(message) {
-  if (!state.activeEntry || !message || !String(message.content || '').trim()) return;
-  if (!state.me) {
-    openAuth('login');
-    toast('登录后可放入点评草稿');
-    return;
-  }
-  const input = $('#comment-input');
-  if (!input) return;
-  const content = String(message.content || '').trim();
-  const prefix = message.role === 'user' ? '疑问：' : '观点：';
-  const draft = `${prefix}${content.length > 1600 ? `${content.slice(0, 1599).trim()}…` : content}`;
-  const current = input.value.trim();
-  input.value = current ? `${current}\n\n${draft}` : draft;
-  if (input.value.length > 5000) input.value = input.value.slice(0, 4999).trimEnd();
-  state.readerFocus = 'comments';
-  scrollReaderTarget('#comment-input', { behavior: 'auto', offset: 120 });
-  setTimeout(() => {
-    input.focus({ preventScroll: true });
-    input.selectionStart = input.selectionEnd = input.value.length;
-    autosizeCommentInput();
-    scrollReaderTarget('#comment-input', { behavior: 'auto', offset: 120 });
-  }, 180);
-  toast('已放入点评草稿，可编辑后发布');
 }
 
 function chatHelpfulAssetPatch(messages, entry = state.activeEntry) {
@@ -11278,7 +10215,7 @@ function openEntry(entry, options = {}) {
   return getWorkspaceNavigation().go({ ...options, view: 'reading', entry });
 }
 
-async function loadEntry(e, { tab = null, focus = null, aiAssetId = '', commentId = '', annotationId = '', chatMessageId = '', updateUrl = true, replaceUrl = false, navigation = null } = {}) {
+async function loadEntry(e, { tab = null, focus = null, aiAssetId = '', annotationId = '', chatMessageId = '', updateUrl = true, replaceUrl = false, navigation = null } = {}) {
   const owner = navigation;
   if (!owner || !owner.isCurrent()) return false;
   resetTranslationRequestState();
@@ -11292,17 +10229,15 @@ async function loadEntry(e, { tab = null, focus = null, aiAssetId = '', commentI
   let content = e.content || contentCache.get(e.id);
   const detailPromise = content ? null : api(`/api/entry/${encodeURIComponent(e.id)}`);
   const requestedFocus = ASSET_FILTER_TYPES.includes(focus) ? focus : null;
-  const requestedAssetId = (requestedFocus === 'translation' || requestedFocus === 'rewrite' || requestedFocus === 'onepage')
+  const requestedAssetId = (requestedFocus === 'translation' || requestedFocus === 'onepage')
     ? String(aiAssetId || '').trim()
     : requestedFocus === 'annotations'
       ? String(annotationId || '').trim()
       : '';
   const requestedTab = requestedFocus === 'translation'
     ? 'translation'
-    : requestedFocus === 'rewrite'
-      ? 'rewrite'
-      : requestedFocus === 'onepage'
-        ? 'onepage'
+    : requestedFocus === 'onepage'
+      ? 'onepage'
       : normalizeReaderOpenTab(tab);
   state.read.add(e.id);
   recordEntryView(e.id);
@@ -11320,7 +10255,6 @@ async function loadEntry(e, { tab = null, focus = null, aiAssetId = '', commentI
   const contentScopeLabel = wechatContentScopeLabel(e) || (isAudioPodcastEntry ? 'show notes · 非逐字稿' : '');
   $('#reader-source').innerHTML = `${src ? faviconHtml(src.siteUrl, src.name, 14) : ''}<span>${escapeHtml(src ? src.name : '')}</span>${contentScopeLabel ? `<span class="reader-source-scope">${escapeHtml(contentScopeLabel)}</span>` : ''}`;
   renderTitle(e);
-  updateRewriteUiLabels(e);
   document.title = readerRouteTitle(e, requestedFocus);
   const publishedTs = Number(e.publishedTs) || Date.parse(e.published || '') || 0;
   const publishedTime = publishedTs > 0 ? friendlyDateTime(publishedTs) : '';
@@ -11332,8 +10266,6 @@ async function loadEntry(e, { tab = null, focus = null, aiAssetId = '', commentI
     readerOpen.classList.toggle('hidden', !hasWebLink);
   }
   renderReaderStatsUi();
-  $('#comment-input').value = '';
-  state.editingCommentId = '';
   state.annotations = [];
   hideAnnotationPopover();
   state.activeAnnotationId = '';
@@ -11344,10 +10276,6 @@ async function loadEntry(e, { tab = null, focus = null, aiAssetId = '', commentI
   state.translationGenerating = false;
   state.translationCompare = false;
   state.pendingTranslationGenerate = false;
-  state.rewrite = null;
-  state.rewriteLoading = false;
-  state.rewriteGenerating = false;
-  state.pendingRewriteGenerate = false;
   state.onepage = null;
   state.onepageLoading = false;
   state.onepageGenerating = false;
@@ -11357,7 +10285,6 @@ async function loadEntry(e, { tab = null, focus = null, aiAssetId = '', commentI
   state.readerAssetsExpanded = false;
   state.readerTocAvailable = false;
   state.pendingAssetJump = requestedFocus === 'annotations' && annotationId ? null : requestedFocus;
-  state.pendingCommentId = commentId || '';
   state.pendingAnnotationId = annotationId || '';
   state.pendingChatMessageId = chatMessageId || '';
   state.agentSessionExpanded = requestedFocus === 'chat';
@@ -11370,7 +10297,7 @@ async function loadEntry(e, { tab = null, focus = null, aiAssetId = '', commentI
   updateFetchOriginalButton(e);
   setReaderTab(requestedTab, { syncUrl: false });
   loadReaderRelatedData(e);
-  if (updateUrl) syncReaderUrl({ replace: replaceUrl, commentId, annotationId, chatMessageId });
+  if (updateUrl) syncReaderUrl({ replace: replaceUrl, annotationId, chatMessageId });
 
   const isShowNotesEntry = Boolean(
     isAudioPodcastEntry
@@ -11449,7 +10376,6 @@ function closeReaderFromRoute({ navigation = null } = {}) {
   resetTranslationRequestState();
   state.activeEntry = null;
   state.agentMessages = [];
-  state.comments = [];
   state.annotations = [];
   hideAnnotationPopover();
   state.translation = null;
@@ -11457,16 +10383,11 @@ function closeReaderFromRoute({ navigation = null } = {}) {
   state.translationGenerating = false;
   state.translationCompare = false;
   state.pendingTranslationGenerate = false;
-  state.rewrite = null;
-  state.rewriteLoading = false;
-  state.rewriteGenerating = false;
-  state.pendingRewriteGenerate = false;
   state.readerFocus = null;
   state.readerAssetId = '';
   state.readerAssetsExpanded = false;
   state.readerTocAvailable = false;
   state.pendingAssetJump = null;
-  state.pendingCommentId = '';
   state.pendingAnnotationId = '';
   state.pendingChatMessageId = '';
   state.agentSessionExpanded = false;
@@ -11504,7 +10425,7 @@ function openEntryById(entryId, options = {}) {
   return getWorkspaceNavigation().go({ ...options, view: 'reading', entryId });
 }
 
-async function loadEntryById(entryId, { tab = null, focus = null, aiAssetId = '', commentId = '', annotationId = '', chatMessageId = '', updateUrl = false, replaceUrl = true, navigation = null } = {}) {
+async function loadEntryById(entryId, { tab = null, focus = null, aiAssetId = '', annotationId = '', chatMessageId = '', updateUrl = false, replaceUrl = true, navigation = null } = {}) {
   const id = String(entryId || '').trim();
   if (!id) return false;
   const owner = navigation;
@@ -11522,7 +10443,7 @@ async function loadEntryById(entryId, { tab = null, focus = null, aiAssetId = ''
     entry = data.entry;
   }
   if (!entry) return false;
-  await loadEntry(entry, { tab, focus, aiAssetId, commentId, annotationId, chatMessageId, updateUrl, replaceUrl, navigation: owner });
+  await loadEntry(entry, { tab, focus, aiAssetId, annotationId, chatMessageId, updateUrl, replaceUrl, navigation: owner });
   return owner.isCurrent();
 }
 
@@ -11579,7 +10500,7 @@ async function loadReaderRoute({ entriesLoaded = false, navigation: owner, ...ro
     return false;
   }
   try {
-    return await loadEntryById(route.entryId, { navigation: owner, tab: route.tab, focus: route.focus, aiAssetId: route.assetId, commentId: route.commentId, annotationId: route.annotationId, chatMessageId: route.chatMessageId, updateUrl: false });
+    return await loadEntryById(route.entryId, { navigation: owner, tab: route.tab, focus: route.focus, aiAssetId: route.assetId, annotationId: route.annotationId, chatMessageId: route.chatMessageId, updateUrl: false });
   } catch (err) {
     if (!owner.isCurrent()) return false;
     toast('找不到这篇文章: ' + err.message, 4000);
@@ -11608,7 +10529,6 @@ async function reloadContent({ keepReader = false, clearUrl = true, syncUrl = fa
     resetTranslationRequestState();
     state.activeEntry = null;
     state.agentMessages = [];
-    state.comments = [];
     state.annotations = [];
     hideAnnotationPopover();
     state.translation = null;
@@ -11616,10 +10536,6 @@ async function reloadContent({ keepReader = false, clearUrl = true, syncUrl = fa
     state.translationGenerating = false;
     state.translationCompare = false;
     state.pendingTranslationGenerate = false;
-    state.rewrite = null;
-    state.rewriteLoading = false;
-    state.rewriteGenerating = false;
-    state.pendingRewriteGenerate = false;
     state.readerFocus = null;
     state.readerAssetId = '';
     state.readerAssetsExpanded = false;
@@ -11836,51 +10752,16 @@ function opsStatusText(value) {
   return text;
 }
 
-function autoRewriteStatusParts() {
-  const auto = state.autoRewrite || {};
-  const last = auto.last || {};
-  const running = Boolean(auto.running || last.running);
-  const failed = [
-    ...(last.error ? [{ title: '自动草稿任务', error: last.error }] : []),
-    ...(Array.isArray(last.failed) ? last.failed : []),
-  ];
-  if (running) {
-    return {
-      label: '自动生成草稿中',
-      value: '后台运行',
-      meta: (last.sourceIds || []).map(sourceName).join('、') || '重点源',
-      failed,
-    };
-  }
-  if (!last.startedAt) {
-    return { label: '自动草稿', value: '待命', meta: '刷新后处理重点源', failed };
-  }
-  const value = last.error
-    ? opsStatusText(last.error)
-    : last.skipped
-    ? opsStatusText(last.skipped)
-    : `${Number(last.rewritten) || 0} 新 · ${Number(last.cached) || 0} 缓存 · ${failed.length} 失败`;
-  return {
-    label: '自动草稿完成',
-    value,
-    meta: [formatAssetTime(last.finishedAt || last.startedAt), (last.sourceIds || []).map(sourceName).join('、')].filter(Boolean).join(' · '),
-    failed,
-  };
-}
-
 function renderManageStatus(target = '#workspace-source-status') {
   renderAdminTabBadges();
   const el = $(target);
   if (!el) return;
-  const actionId = 'workspace-sources-auto-rewrite';
   const counts = manageStatusLine();
   const progress = state.refreshProgress || { done: 0, total: 0 };
   const refreshValue = state.refreshing
     ? `${progress.done || 0}/${progress.total || counts.enabled}`
     : progress.total ? `完成 ${progress.done || 0}/${progress.total}` : '待刷新';
   const refreshMeta = state.refreshing ? '刷新中' : '最近刷新状态';
-  const rewrite = autoRewriteStatusParts();
-  const failures = rewrite.failed.slice(0, 3);
   el.innerHTML = `
     <div class="manage-status-grid">
       <div class="manage-status-item">
@@ -11893,54 +10774,7 @@ function renderManageStatus(target = '#workspace-source-status') {
         <strong>${escapeHtml(refreshValue)}</strong>
         <em>${escapeHtml(refreshMeta)}</em>
       </div>
-      <div class="manage-status-item ${state.autoRewrite?.running ? 'active' : failures.length ? 'error' : ''}">
-        <span>${escapeHtml(rewrite.label)}</span>
-        <div class="manage-status-action-row">
-          <strong>${escapeHtml(rewrite.value)}</strong>
-          <button id="${actionId}" class="manage-status-action" type="button" ${state.autoRewrite?.running ? 'disabled' : ''}>运行</button>
-        </div>
-        <em title="${escapeHtml(rewrite.meta)}">${escapeHtml(rewrite.meta || '无运行记录')}</em>
-      </div>
-    </div>
-    ${failures.length ? `<div class="manage-status-failures">${failures.map(item => `
-      <div><strong>${escapeHtml(item.title || item.entryId || '未命名文章')}</strong><span>${escapeHtml(opsStatusText(item.error) || '未知错误')}</span></div>
-    `).join('')}</div>` : ''}`;
-  const runBtn = $(`#${actionId}`);
-  if (runBtn) runBtn.onclick = runAutoRewriteFromManage;
-}
-
-async function runAutoRewriteFromManage() {
-  if (!isAdmin()) {
-    toast('需要管理员权限');
-    return;
-  }
-  const btn = $('#workspace-sources-auto-rewrite');
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = '运行中';
-  }
-  try {
-    await api('/api/auto-rewrite', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{}',
-    });
-    toast('自动生成创作草稿已启动');
-    for (let i = 0; i < 80; i++) {
-      await new Promise(r => setTimeout(r, 1500));
-      const data = await loadSources();
-      renderManageStatus('#workspace-source-status');
-      if (!data.autoRewrite?.running) break;
-    }
-    await reload({ keepReader: true });
-    if (state.workspacePage === 'dashboard' && state.dashboardTab === 'sources') {
-      renderManage('#workspace-manage-list', '#workspace-source-status');
-    }
-  } catch (error) {
-    toast('启动自动草稿失败: ' + error.message, 5000);
-    await loadSources().catch(() => null);
-    renderManageStatus('#workspace-source-status');
-  }
+    </div>`;
 }
 
 const EDITORIAL_PRIORITY_LABELS = { high: '高优先', normal: '普通', low: '低优先' };
@@ -12423,7 +11257,7 @@ function renderAiProfileSelect(selector, purpose) {
     `<option value="${escapeHtml(item.id)}">${escapeHtml(aiProfileSelectLabel(item))}</option>`
   ));
   if (purpose === 'onepage') {
-    options.unshift(`<option value="">跟随创作草稿（${escapeHtml(aiProfileSelectLabel(aiProfileForPurpose('rewrite')))}）</option>`);
+    options.unshift(`<option value="">跟随默认配置（${escapeHtml(aiProfileSelectLabel(currentAiProfile()))}）</option>`);
   }
   select.innerHTML = options.join('');
   select.value = purpose === 'onepage' && !(state.onepageAiProfileId && profileExists(state.onepageAiProfileId)) ? '' : profile.id;
@@ -12433,7 +11267,6 @@ function renderAiProfileSelect(selector, purpose) {
 
 function renderAiProfileControls() {
   renderAiProfileSelect('#translation-profile-select', 'translation');
-  renderAiProfileSelect('#rewrite-profile-select', 'rewrite');
   renderAiProfileSelect('#agent-profile-select', 'agent');
   renderAiProfileSelect('#onepage-profile-select', 'onepage');
 }
@@ -12452,7 +11285,6 @@ function setAiProfileForPurpose(purpose, profileId) {
   else storage.setItem(aiPurposeOverrideKey(purpose), profile.id);
   if (purpose === 'onepage') state.onepageAiProfileId = profile.id;
   if (purpose === 'translation') state.translationAiProfileId = profile.id;
-  if (purpose === 'rewrite') state.rewriteAiProfileId = profile.id;
   if (purpose === 'agent') state.agentAiProfileId = profile.id;
   persistAiProfiles();
   renderAiProfileControls();
@@ -12463,7 +11295,6 @@ function aiAlertText() {
   if (state.pendingAiAction === 'onepage') return '生成速览需要先保存一个可用的 AI 配置，保存后会继续当前文章。';
   if (state.aiConfigReason === 'translation') return '生成双语对照翻译需要先保存一个可用的 AI 配置。';
   if (state.aiConfigReason === 'onepage') return '生成速览需要先保存一个可用的 AI 配置。';
-  if (state.aiConfigReason === 'rewrite') return '生成 Namoo 创作草稿需要先保存一个可用的 AI 配置，保存后会继续当前文章。';
   if (state.aiConfigReason === 'agent') return '文章对话需要先保存一个可用的 AI 配置，当前问题会保留。';
   return '';
 }
@@ -12557,7 +11388,7 @@ function renderAiSiteStatus() {
   const site = state.siteAi;
   el.textContent = site && site.configured
     ? `站点 AI：${site.providerTitle} · ${site.model}。登录后默认使用，不需要你自己的 Key；下面的配置只在你想改用自己的 Key 时才需要。`
-    : '站点暂未提供 AI。要使用翻译、创作草稿和对话，需要在下面填写你自己的 API Key。';
+    : '站点暂未提供 AI。要使用翻译、速览和对话，需要在下面填写你自己的 API Key。';
 }
 
 function renderAiSettings() {
@@ -12619,7 +11450,6 @@ function runPendingAiAction() {
   state.pendingAiAction = '';
   state.pendingAgentText = '';
   if (action === 'translation') setTimeout(() => generateTranslation(), 0);
-  if (action === 'rewrite') setTimeout(() => generateRewrite({ force: Boolean(state.rewrite) }), 0);
   if (action === 'onepage') setTimeout(() => generateOnepage({ force: Boolean(state.onepage) }), 0);
   if (action === 'agent' && text) setTimeout(() => sendAgentMessage(text), 0);
 }
@@ -12671,7 +11501,7 @@ function setAiTemplatesExpanded(expanded) {
 const AI_CONFIG_MODAL_COPY = {
   edit: {
     title: 'AI 模型配置',
-    desc: '站点默认 AI 由服务器统一管理并供自动草稿复用；个人 API Key 仅作为可选覆盖。',
+    desc: '站点默认 AI 由服务器统一管理；个人 API Key 仅作为可选覆盖。',
   },
   add: {
     title: '新增 AI 配置',
@@ -12717,7 +11547,7 @@ async function deleteAiProfile() {
   if (!profile || state.aiProfiles.length <= 1) return;
   const ok = await showConfirmDialog({
     title: '删除 AI 配置',
-    message: `确定删除「${profile.name}」吗？使用这个配置的翻译、创作草稿、速览和对话会切回默认配置。`,
+    message: `确定删除「${profile.name}」吗？使用这个配置的翻译、速览和对话会切回默认配置。`,
     confirmText: '删除',
     danger: true,
   });
@@ -12725,7 +11555,6 @@ async function deleteAiProfile() {
   state.aiProfiles = ensureSingleDefault(state.aiProfiles.filter(item => item.id !== profile.id));
   state.activeAiProfileId = (state.aiProfiles.find(item => item.isDefault) || state.aiProfiles[0]).id;
   if (!state.aiProfiles.some(item => item.id === state.translationAiProfileId)) state.translationAiProfileId = defaultAiProfileId('translation', state.activeAiProfileId);
-  if (!state.aiProfiles.some(item => item.id === state.rewriteAiProfileId)) state.rewriteAiProfileId = defaultAiProfileId('rewrite', state.activeAiProfileId);
   if (!state.aiProfiles.some(item => item.id === state.agentAiProfileId)) state.agentAiProfileId = defaultAiProfileId('agent', state.activeAiProfileId);
   state.onepageAiProfileId = storedOnepageAiProfileId();
   state.editingAiProfileId = state.activeAiProfileId;
@@ -13366,7 +12195,7 @@ async function deleteCurrentEntry() {
   const title = entry.titleZh || entry.title || '这篇文章';
   const ok = await showConfirmDialog({
     title: '删除页面',
-    message: `确认删除《${title}》？这会从前台列表、文章页、公开资产目录中隐藏该页面；已沉淀的翻译、点评、划线和对话数据不会被清空。`,
+    message: `确认删除《${title}》？这会从前台列表、文章页、公开资产目录中隐藏该页面；已沉淀的翻译、速览、划线和对话数据不会被清空。`,
     confirmText: '删除页面',
     danger: true,
   });
@@ -13454,19 +12283,16 @@ $('#reader-asset-summary').onclick = (e) => {
   jumpToArticleAsset(btn.dataset.assetSummary);
 };
 $('#reader-bilingual').onclick = () => generateTranslation({ force: Boolean(state.translation) });
-$('#reader-rewrite').onclick = () => generateRewrite({ force: Boolean(state.rewrite) });
 $('#reader-onepage').onclick = () => generateOnepage({ force: Boolean(state.onepage) });
 $('#onepage-publish').onclick = publishOnepage;
 $('#onepage-share').onclick = shareOnepage;
 $('#translation-helpful').onclick = () => toggleEntryAssetHelpful('translation');
-$('#rewrite-helpful').onclick = () => toggleEntryAssetHelpful('rewrite');
 $('#onepage-helpful').onclick = () => toggleEntryAssetHelpful('onepage');
 $('#translation-view-toggle').onclick = () => {
   state.translationCompare = !state.translationCompare;
   renderTranslation(state.translation);
 };
 $('#translation-copy').onclick = copyTranslationText;
-$('#rewrite-copy').onclick = copyRewriteText;
 $('#onepage-copy').onclick = copyOnepageText;
 $$('.reader-tab').forEach(btn => {
   btn.onclick = () => handleReaderTab(btn.dataset.tab);
@@ -13499,15 +12325,6 @@ $('#annotation-popover-input').onkeydown = (e) => {
     submitAnnotationDraft();
   }
 };
-function setAnnotationSurfaceFilter(value) {
-  state.annotationFilter = value === 'all' || ANNOTATION_SURFACES.includes(value) ? value : 'all';
-  storage.setItem('qm_annotation_filter', state.annotationFilter);
-  renderAnnotations();
-}
-
-$('#annotation-surface-filter').onchange = (e) => {
-  setAnnotationSurfaceFilter(e.target.value);
-};
 $$('[data-context-panel]').forEach(btn => {
   btn.onclick = () => setContextPanel(btn.dataset.contextPanel, { expand: true });
 });
@@ -13536,28 +12353,9 @@ if (articleInfoBody) {
     if (asset) jumpToArticleAsset(asset.dataset.infoAsset);
   };
 }
-$('#annotation-discussed-toggle').onclick = () => {
-  state.annotationOnlyDiscussed = !state.annotationOnlyDiscussed;
-  storage.setItem('qm_annotation_only_discussed', state.annotationOnlyDiscussed ? '1' : '0');
-  renderAnnotations();
-};
-$('#annotation-nav').onclick = (e) => {
-  const btn = e.target.closest('[data-annotation-jump]');
-  if (btn) jumpToAnnotation(btn.dataset.annotationJump);
-};
 function handleAnnotationListClick(e) {
-  const contributor = e.target.closest('[data-contributor-id]');
-  if (contributor) {
-    openContributor(contributor.dataset.contributorId);
-    return;
-  }
   if (e.target.closest('[data-annotation-login]')) {
     openAuth('login');
-    return;
-  }
-  const helpful = e.target.closest('[data-annotation-helpful]');
-  if (helpful) {
-    toggleAnnotationHelpful(helpful.dataset.annotationHelpful);
     return;
   }
   const focus = e.target.closest('[data-annotation-focus]');
@@ -13568,11 +12366,6 @@ function handleAnnotationListClick(e) {
   const sendAi = e.target.closest('[data-annotation-send-ai]');
   if (sendAi) {
     sendAnnotationToAgent(sendAi.dataset.annotationSendAi);
-    return;
-  }
-  const link = e.target.closest('[data-annotation-link]');
-  if (link) {
-    copyAnnotationLink(link.dataset.annotationLink);
     return;
   }
   const copy = e.target.closest('[data-annotation-copy]');
@@ -13595,30 +12388,6 @@ $('#side-annotations-list').onclick = handleAnnotationListClick;
 $$('.annotation-margin').forEach(el => {
   el.addEventListener('click', handleAnnotationListClick);
 });
-
-function handleAnnotationReplySubmit(e) {
-  const form = e.target.closest('[data-annotation-reply-form]');
-  if (!form) return;
-  e.preventDefault();
-  submitAnnotationReply(form.dataset.annotationReplyForm, form);
-}
-$('#annotations-list').onsubmit = handleAnnotationReplySubmit;
-$('#side-annotations-list').onsubmit = handleAnnotationReplySubmit;
-$$('.annotation-margin').forEach(el => {
-  el.addEventListener('submit', handleAnnotationReplySubmit);
-});
-
-function handleAnnotationReplyInput(e) {
-  const input = e.target.closest('.annotation-reply-form textarea');
-  if (!input) return;
-  input.style.height = 'auto';
-  input.style.height = `${Math.min(input.scrollHeight, 130)}px`;
-}
-$('#annotations-list').oninput = handleAnnotationReplyInput;
-$('#side-annotations-list').oninput = handleAnnotationReplyInput;
-$$('.annotation-margin').forEach(el => {
-  el.addEventListener('input', handleAnnotationReplyInput);
-});
 $('#annotation-side-focus').onclick = () => {
   if (!state.activeEntry) return;
   if (state.activeAnnotationId) {
@@ -13635,88 +12404,6 @@ $('#reader').onclick = (e) => {
   }
   if (!e.target.closest('#annotation-popover')) hideAnnotationPopover();
 };
-$('#comment-form').onsubmit = (e) => {
-  e.preventDefault();
-  submitComment();
-};
-$('#comment-tools').onclick = (e) => {
-  const btn = e.target.closest('[data-comment-template]');
-  if (!btn) return;
-  insertCommentTemplate(btn.dataset.commentTemplate);
-};
-$('#comment-input').oninput = autosizeCommentInput;
-$('#comment-input').onkeydown = (e) => {
-  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-    e.preventDefault();
-    submitComment();
-  }
-};
-$('#comments-list').onclick = (e) => {
-  const contributor = e.target.closest('[data-contributor-id]');
-  if (contributor) {
-    openContributor(contributor.dataset.contributorId);
-    return;
-  }
-  const helpful = e.target.closest('[data-comment-helpful]');
-  if (helpful) {
-    toggleCommentHelpful(helpful.dataset.commentHelpful);
-    return;
-  }
-  const link = e.target.closest('[data-comment-link]');
-  if (link) {
-    copyCommentLink(link.dataset.commentLink);
-    return;
-  }
-  const sendAi = e.target.closest('[data-comment-send-ai]');
-  if (sendAi) {
-    sendCommentToAgent(sendAi.dataset.commentSendAi);
-    return;
-  }
-  const edit = e.target.closest('[data-comment-edit]');
-  if (edit) {
-    editComment(edit.dataset.commentEdit);
-    return;
-  }
-  const save = e.target.closest('[data-comment-save]');
-  if (save) {
-    saveCommentEdit(save.dataset.commentSave);
-    return;
-  }
-  const cancel = e.target.closest('[data-comment-cancel]');
-  if (cancel) {
-    cancelEditComment(cancel.dataset.commentCancel);
-    return;
-  }
-  const del = e.target.closest('[data-comment-delete]');
-  if (del) {
-    deleteComment(del.dataset.commentDelete);
-    return;
-  }
-  const btn = e.target.closest('[data-comment-copy]');
-  if (!btn) return;
-  copyComment(btn.dataset.commentCopy);
-};
-$('#comments-list').oninput = (e) => {
-  const input = e.target.closest('[data-comment-edit-input]');
-  if (input) autosizeCommentEditInput(input);
-};
-$('#comments-list').onkeydown = (e) => {
-  const input = e.target.closest('[data-comment-edit-input]');
-  if (!input) return;
-  const commentId = input.dataset.commentEditInput;
-  if (e.key === 'Escape') {
-    e.preventDefault();
-    cancelEditComment(commentId);
-  }
-  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-    e.preventDefault();
-    saveCommentEdit(commentId);
-  }
-};
-$$('.comment-sort-btn').forEach(btn => {
-  btn.onclick = () => setCommentSort(btn.dataset.commentSort);
-});
-$('#comment-login').onclick = () => openAuth('login');
 $('#agent-form').onsubmit = (e) => {
   e.preventDefault();
   sendAgentMessage($('#agent-input').value);
@@ -13750,8 +12437,6 @@ const agentProfileSelect = $('#agent-profile-select');
 if (agentProfileSelect) agentProfileSelect.onchange = (e) => setAiProfileForPurpose('agent', e.target.value);
 const translationProfileSelect = $('#translation-profile-select');
 if (translationProfileSelect) translationProfileSelect.onchange = (e) => setAiProfileForPurpose('translation', e.target.value);
-const rewriteProfileSelect = $('#rewrite-profile-select');
-if (rewriteProfileSelect) rewriteProfileSelect.onchange = (e) => setAiProfileForPurpose('rewrite', e.target.value);
 const onepageProfileSelect = $('#onepage-profile-select');
 if (onepageProfileSelect) onepageProfileSelect.onchange = (e) => setAiProfileForPurpose('onepage', e.target.value);
 $('#account-info').onclick = () => openMyCommentsModal({ tab: 'profile' });
@@ -13781,9 +12466,6 @@ $('#profile-links-editor').onclick = (e) => {
 $('#profile-links-editor').oninput = () => {
   state.profileLinksDraft = collectProfileLinks();
 };
-$$('[data-profile-reader-tab]').forEach(btn => {
-  btn.onclick = () => setProfileDefaultReaderTab(btn.dataset.profileReaderTab);
-});
 $('#profile-avatar-input').onchange = async (e) => {
   const file = e.target.files && e.target.files[0];
   if (!file) return;
@@ -13954,7 +12636,7 @@ $('#contributor-close').onclick = () => closeContributorModal();
 $('#contributor-follow').onclick = toggleContributorFollow;
 $$('#contributor-page [data-contributor-tab]').forEach(btn => {
   btn.onclick = () => {
-    state.contributor.tab = normalizeUserAssetTab(btn.dataset.contributorTab);
+    state.contributor.tab = normalizeContributorTab(btn.dataset.contributorTab);
     renderContributorAssets();
     syncContributorUrl();
     document.title = contributorPageTitle();

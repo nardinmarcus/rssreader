@@ -449,16 +449,11 @@ test('LateTalk reader request -> admin approval, T5 backfill, T4 pagination, unk
     assert.equal(ltTransient.coverage.platformDeclaredCount, 66);
     assert.equal(ltTransient.coverage.scopeStatus, 'mismatch');
 
-    // Trigger parent-process title translation & auto-rewrite -> zero AI calls for historical LateTalk episodes!
+    // Trigger parent-process title translation -> zero AI calls for historical LateTalk episodes!
     await jsonRequest(server.baseUrl, '/api/translate-titles', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: admin },
       body: JSON.stringify({ limit: 50 }),
-    });
-    await jsonRequest(server.baseUrl, '/api/auto-rewrite', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: admin },
-      body: JSON.stringify({ sourceIds: [sourceId] }),
     });
     await waitUntil(async () => {
       const res = await jsonRequest(server.baseUrl, '/api/sources', { headers: { Cookie: admin } });
@@ -494,11 +489,6 @@ test('LateTalk reader request -> admin approval, T5 backfill, T4 pagination, unk
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: admin2 },
       body: JSON.stringify({ limit: 50 }),
-    });
-    await jsonRequest(server.baseUrl, '/api/auto-rewrite', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: admin2 },
-      body: JSON.stringify({ sourceIds: [sourceId] }),
     });
     await waitUntil(async () => {
       const res = await jsonRequest(server.baseUrl, '/api/sources', { headers: { Cookie: admin2 } });

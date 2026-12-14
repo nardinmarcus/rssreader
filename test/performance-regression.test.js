@@ -299,17 +299,13 @@ test('discussion counts, previews and helpful rankings survive item limits, tied
   const author = { userId: reader.id, author: 'Reader' };
   let timestamp = 100;
   t.mock.method(Date, 'now', () => timestamp);
-  const old = store.addComment(id, { ...author, body: 'older helpful' });
-  store.setCommentHelpful(id, old.id, reader.id, true);
+  const old = store.addChatMessage(id, { ...author, content: 'older helpful' });
+  store.setChatMessageHelpful(id, old.id, reader.id, true);
   timestamp++;
-  store.addComment(id, { ...author, body: 'recent' });
-  timestamp++;
-  store.addComment(id, { ...author, body: '<b></b>' });
-  const annotation = store.addAnnotation(id, { ...author, quote: 'quote', body: 'body' });
-  store.setAnnotationHelpful(id, annotation.id, reader.id, true);
   store.addChatMessage(id, { ...author, content: 'first' });
   const chat = store.addChatMessage(id, { ...author, content: 'second' });
   timestamp++;
+  store.addAnnotation(id, { ...author, quote: 'private', body: 'body' });
   const hidden = store.addChatMessage(id, { ...author, content: 'withdrawn' });
   store.setChatMessageHelpful(id, hidden.id, reader.id, true);
   store.deleteChatMessage(id, hidden.id, reader);
@@ -317,18 +313,16 @@ test('discussion counts, previews and helpful rankings survive item limits, tied
   for (const ids of [[id], ['missing', id, id]]) {
     for (const itemLimit of [1, 2, 500]) {
       const result = store.getEntryAssetSummaries(ids, { itemLimit })[id];
-      assert.deepEqual([result.comments, result.annotations, result.chatMessages], [3, 1, 2]);
-      assert.deepEqual(result.latestTypes, ['comments', 'annotations', 'chat']);
-      assert.equal(result.latestAt, 102);
+      assert.equal(result.chatMessages, 3);
+      assert.deepEqual(result.latestTypes, ['chat']);
+      assert.equal(result.latestAt, 101);
       assert.equal(result.preview.id, chat.id);
       assert.equal(result.previews.chat.text, 'second');
-      assert.equal(result.previews.annotations.text, 'quote body');
-      assert.equal(result.previews.comments, undefined, 'empty latest comment must not promote an older one');
-      assert.deepEqual(result.items.comments.map(item => item.text), ['recent', 'older helpful'].slice(0, itemLimit));
-      assert.equal(result.helpfulCount, 2);
-      assert.equal(result.topHelpfulComment.id, old.id);
-      assert.equal(result.topHelpfulAsset.id, annotation.id);
-      assert.equal(JSON.stringify(result).includes('withdrawn'), false);
+      assert.equal(result.items.chat.length, Math.min(itemLimit, 3));
+      assert.equal(result.helpfulCount, 1);
+      assert.equal(result.topHelpfulChat.id, old.id);
+      assert.equal(result.topHelpfulAsset.id, old.id);
+      assert.doesNotMatch(JSON.stringify(result), /withdrawn|private|annotations|comments/i);
     }
   }
 });
@@ -344,15 +338,13 @@ test('entry stats and contributor reads do not scan unrelated history', t => {
     }
     return prepare.call(this, sql);
   });
-  store.getComments('target');
-  store.getAnnotations('target');
+  store.getAnnotations('target', { id: 'reader' });
+  store.getAnnotation('target', 'note', { id: 'reader' });
   store.getChatMessages('target');
   store.getChatMessage('target', 'message');
-  store.getUserComments('reader');
   store.getUserAnnotations('reader');
   store.getUserChatMessages('reader');
   store.getUserTranslations('reader');
-  store.getUserRewrites('reader');
   store.getUserOnepages('reader');
   store.getUserEntryReactions('reader');
   store.getEntryStats(['target', 'another'], { id: 'reader' });
@@ -366,14 +358,16 @@ test('contributor rankings agree with public profiles without per-author queries
     store.createUser({ email: `${name}-directory@example.com`, displayName: name, password: 'fixture-reader' }));
   let time = 100;
   t.mock.method(Date, 'now', () => time++);
-  const comment = store.addComment(id, { userId: a.id, author: 'a', body: 'first' });
-  const note = store.addAnnotation(id, { userId: a.id, author: 'a', quote: 'text', body: 'second' });
+  const first = store.addChatMessage(id, { userId: a.id, author: 'a', content: 'first' });
+  const second = store.addChatMessage(id, { userId: a.id, author: 'a', content: 'second' });
   const chat = store.addChatMessage(id, { userId: b.id, author: 'b', content: 'latest' });
-  const hidden = store.addComment(id, { userId: b.id, author: 'b', body: 'hidden' });
-  store.setCommentHelpful(id, hidden.id, a.id);
-  store.deleteComment(id, hidden.id, b);
-  store.setCommentHelpful(id, comment.id, reader.id);
-  store.setAnnotationHelpful(id, note.id, reader.id);
+  store.addAnnotation(id, { userId: a.id, author: 'a', quote: 'private' });
+  store.addAnnotation(id, { userId: reader.id, author: 'reader', quote: 'private' });
+  const hidden = store.addChatMessage(id, { userId: b.id, author: 'b', content: 'hidden' });
+  store.setChatMessageHelpful(id, hidden.id, a.id);
+  store.deleteChatMessage(id, hidden.id, b);
+  store.setChatMessageHelpful(id, first.id, reader.id);
+  store.setChatMessageHelpful(id, second.id, reader.id);
   store.setChatMessageHelpful(id, chat.id, a.id);
   store.setChatMessageHelpful(id, chat.id, reader.id);
   store.setUserFollow(a.id, b.id, true);
@@ -392,7 +386,7 @@ test('contributor rankings agree with public profiles without per-author queries
       assert.equal(row.assetCount, row.id === a.id ? 2 : 1);
       assert.equal(row.helpfulCount, 2);
       assert.equal(row.helpfulAssets, row.assetCount);
-      assert.equal(row.latestAt, row.id === a.id ? note.updatedAt : chat.createdAt);
+      assert.equal(row.latestAt, row.id === a.id ? second.createdAt : chat.createdAt);
     }
   }
   assert.equal(queries.mock.callCount(), 3, 'one aggregate query per ranking');
@@ -438,50 +432,42 @@ test('helpful toggles are idempotent, viewer-specific and limited to public item
   const data = { userId: author.id, author: 'author', body: 'hello', quote: 'excerpt', content: 'chat' };
   let time = 100;
   t.mock.method(Date, 'now', () => time++);
-  for (const [add, list, profile, toggle, hide, oldestFirst] of [
-    [store.addComment, store.getComments, store.getUserComments, store.setCommentHelpful, store.deleteComment, false],
-    [store.addAnnotation, store.getAnnotations, store.getUserAnnotations, store.setAnnotationHelpful, store.deleteAnnotation, false],
-    [store.addChatMessage, store.getChatMessages, store.getUserChatMessages, store.setChatMessageHelpful, store.deleteChatMessage, true],
-  ]) {
-    const first = add(id, data);
-    const last = add(id, data);
-    assert.deepEqual(list(id), oldestFirst ? [first, last] : [last, first]);
-    assert.deepEqual(profile(author.id, { limit: 1 }).map(row => row.id), [last.id]);
-    assert.equal(toggle(other, first.id, reader.id), false);
-    const votes = new Set();
-    for (const [voter, on] of [[reader, true], [reader, true], [author, true], [reader, false], [reader, false], [author, false]]) {
-      if (on) votes.add(voter.id);
-      else votes.delete(voter.id);
-      const result = toggle(id, first.id, voter.id, on);
-      assert.equal(result.helpful_count, votes.size);
-      assert.equal(result.helpful_by_me, votes.size ? Number(on) : null);
-      for (const viewer of [null, author, reader]) {
-        const rows = list(id, viewer);
-        for (const row of rows) {
-          assert.equal(row.helpfulCount, row.id === first.id ? votes.size : 0);
-          assert.equal(row.helpfulByMe, row.id === first.id && votes.has(viewer?.id));
-          assert.equal(row.canDelete, viewer === author);
-        }
+  const first = store.addChatMessage(id, data);
+  const last = store.addChatMessage(id, data);
+  assert.deepEqual(store.getChatMessages(id), [first, last]);
+  assert.deepEqual(store.getUserChatMessages(author.id, { limit: 1 }).map(row => row.id), [last.id]);
+  assert.equal(store.setChatMessageHelpful(other, first.id, reader.id), false);
+  const votes = new Set();
+  for (const [voter, on] of [[reader, true], [reader, true], [author, true], [reader, false], [reader, false], [author, false]]) {
+    if (on) votes.add(voter.id);
+    else votes.delete(voter.id);
+    const result = store.setChatMessageHelpful(id, first.id, voter.id, on);
+    assert.equal(result.helpful_count, votes.size);
+    assert.equal(result.helpful_by_me, votes.size ? Number(on) : null);
+    for (const viewer of [null, author, reader]) {
+      const rows = store.getChatMessages(id, viewer);
+      for (const row of rows) {
+        assert.equal(row.helpfulCount, row.id === first.id ? votes.size : 0);
+        assert.equal(row.helpfulByMe, row.id === first.id && votes.has(viewer?.id));
+        assert.equal(row.canDelete, viewer === author);
       }
-      assert.deepEqual(profile(author.id).map(row => row.helpfulCount), [0, votes.size]);
     }
-    toggle(id, first.id, reader.id);
-    assert.equal(hide(id, first.id, author), true);
-    assert.equal(toggle(id, first.id, reader.id, false), false);
-    assert.deepEqual(list(id), [last]);
-    assert.deepEqual(profile(author.id).map(row => row.id), [last.id]);
-    const snapshot = list(id, reader);
-    toggle(other, add(other, { ...data, userId: reader.id }).id, reader.id);
-    assert.deepEqual(list(id, reader), snapshot);
+    assert.deepEqual(store.getUserChatMessages(author.id).map(row => row.helpfulCount), [0, votes.size]);
   }
-  const [note] = store.getAnnotations(id);
-  const updated = store.addAnnotationReply(id, note.id, { ...data, userId: reader.id });
-  assert.equal(updated.replyCount, 1);
-  assert.deepEqual(store.getAnnotation(id, note.id, reader), store.getAnnotations(id, reader)[0]);
-  assert.equal(store.getAnnotation(other, note.id, reader), null);
-  assert.equal(store.getUserAnnotations(author.id)[0].replyCount, 1);
+  store.setChatMessageHelpful(id, first.id, reader.id);
+  assert.equal(store.deleteChatMessage(id, first.id, author), true);
+  assert.equal(store.setChatMessageHelpful(id, first.id, reader.id, false), false);
+  assert.deepEqual(store.getChatMessages(id), [last]);
+  assert.deepEqual(store.getUserChatMessages(author.id).map(row => row.id), [last.id]);
+  const snapshot = store.getChatMessages(id, reader);
+  store.setChatMessageHelpful(other, store.addChatMessage(other, { ...data, userId: reader.id }).id, reader.id);
+  assert.deepEqual(store.getChatMessages(id, reader), snapshot);
+  const note = store.addAnnotation(id, data);
+  assert.deepEqual(store.getAnnotation(id, note.id, author), store.getAnnotations(id, author)[0]);
+  assert.equal(store.getAnnotation(other, note.id, author), null);
+  assert.equal(store.getAnnotation(id, note.id, reader), null);
   store.softDeleteEntry(id);
-  for (const profile of [store.getUserComments, store.getUserAnnotations, store.getUserChatMessages]) {
+  for (const profile of [store.getUserAnnotations, store.getUserChatMessages]) {
     assert.deepEqual(profile(author.id), []);
   }
 });
@@ -495,7 +481,6 @@ test('refresh and AI workers release their own slots and reload only at exit', (
     let reloads = 0;
     const ctx = {
       __dirname, process, REFRESH_WORKER_PATH: 'fixture', console,
-      autoRewriteSourceIds: ids => ids,
       fetcher: { loadDisk() { reloads++; } },
       clearPublicProjectionCaches() {}, wakeTranslationWorkerIfNeeded() {},
       wakePeriodicalWorkerIfNeeded() {}, wakeBackfillWorkerIfNeeded() {},
@@ -513,7 +498,7 @@ test('refresh and AI workers release their own slots and reload only at exit', (
     const [fetch] = children;
     fetch.emit('message', { type: 'fetchDone', refresh: { sourceId: 'one', changedEntryCount: 1 } });
     const ai = children[1];
-    assert.equal(ai.job.kind, 'auto-rewrite');
+    assert.equal(ai.job.kind, 'title-translation');
     assert.equal(ai.job.sourceIds[0], 'one');
     for (const child of children) child.emit('message', { type: 'done', result: { kind: child.job.kind } });
     assert.equal(ctx.startFetchJob({ sourceId: 'two' }).started, false);

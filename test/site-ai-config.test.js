@@ -46,7 +46,7 @@ function seed() {
 
 test('without managed routing the site AI falls back to the environment', () => {
   store.siteAi.setRouting({});
-  const config = deepseek.getConfig({ task: 'rewrite' });
+  const config = deepseek.getConfig({ task: 'onepage' });
 
   assert.equal(config.provider, 'deepseek');
   assert.equal(config.model, 'deepseek-v4-flash');
@@ -58,7 +58,7 @@ test('managed routing overrides the environment and is not locked to one DeepSee
   seed();
   store.siteAi.setRouting({
     default: { providerId: 'deepseek', model: 'deepseek-v4-pro' },
-    tasks: { rewrite: { providerId: 'claude', model: 'claude-test' } },
+    tasks: { onepage: { providerId: 'claude', model: 'claude-test' } },
   });
 
   const fallback = deepseek.getConfig();
@@ -70,12 +70,12 @@ test('managed routing overrides the environment and is not locked to one DeepSee
   assert.equal(fallback.configured, true);
   assert.equal(deepseek.getConfig({ task: 'chat' }).model, 'deepseek-v4-pro');
 
-  const rewrite = deepseek.getConfig({ task: 'rewrite' });
-  assert.equal(rewrite.provider, 'claude');
-  assert.equal(rewrite.providerType, 'anthropic_compatible');
-  assert.equal(rewrite.baseUrl, 'https://api.anthropic.com');
-  assert.equal(rewrite.model, 'claude-test');
-  assert.equal(rewrite.apiKey, 'managed-claude-key');
+  const onepage = deepseek.getConfig({ task: 'onepage' });
+  assert.equal(onepage.provider, 'claude');
+  assert.equal(onepage.providerType, 'anthropic_compatible');
+  assert.equal(onepage.baseUrl, 'https://api.anthropic.com');
+  assert.equal(onepage.model, 'claude-test');
+  assert.equal(onepage.apiKey, 'managed-claude-key');
 });
 
 test('a queued job resolves its recorded managed provider and model without a key', () => {
@@ -96,7 +96,7 @@ test('a browser-owned key always wins over managed routing', () => {
   store.siteAi.setRouting({ default: { providerId: 'claude', model: 'claude-test' } });
 
   const config = deepseek.getConfig({
-    task: 'rewrite',
+    task: 'onepage',
     apiKey: 'caller-owned-key',
     provider: 'openai-compatible',
     providerType: 'openai_compatible',
@@ -115,33 +115,4 @@ test('managed providers still refuse private network base URLs at use time', () 
   store.siteAi.setRouting({ default: { providerId: 'claude', model: 'claude-test' } });
 
   assert.throws(() => deepseek.getConfig(), /内网地址/);
-});
-
-test('managed site rewrite sends the routed model with the draft token budget', async () => {
-  seed();
-  store.siteAi.setRouting({ default: { providerId: 'deepseek', model: 'deepseek-v4-pro' } });
-  const originalFetch = global.fetch;
-  let request;
-  global.fetch = async (url, options) => {
-    request = { url: String(url), headers: options.headers, body: JSON.parse(options.body) };
-    return new Response(JSON.stringify({ error: { message: 'stop here' } }), {
-      status: 400,
-      headers: { 'content-type': 'application/json' },
-    });
-  };
-  try {
-    await assert.rejects(deepseek.rewriteEntry({
-      id: 'managed-rewrite-entry',
-      title: 'A managed route test entry',
-      link: 'https://example.com/post',
-      content: '<p>Some sufficiently long English body text for the rewrite input.</p>',
-    }, { force: true }));
-  } finally {
-    global.fetch = originalFetch;
-  }
-
-  assert.equal(request.url, 'https://api.deepseek.com/v1/chat/completions');
-  assert.equal(request.body.model, 'deepseek-v4-pro');
-  assert.equal(request.body.max_tokens, 7000);
-  assert.equal(JSON.stringify(request.headers).includes('managed-deepseek-key'), true);
 });

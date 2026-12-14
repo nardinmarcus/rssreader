@@ -83,21 +83,21 @@ test('routing resolves a task override first and the default otherwise', () => {
   siteAi.saveProvider(provider(), { create: true });
   siteAi.saveProvider(provider({ id: 'claude', name: 'Claude', providerType: 'anthropic_compatible', baseUrl: 'https://api.anthropic.com', apiKey: 'sk-ant-2222', models: ['claude-test'], availableModels: ['claude-test'] }), { create: true });
 
-  assert.equal(siteAi.resolve({ task: 'rewrite' }), null);
+  assert.equal(siteAi.resolve({ task: 'onepage' }), null);
 
   const routing = siteAi.setRouting({
     default: { providerId: 'openrouter', model: 'vendor/model-a' },
-    tasks: { rewrite: { providerId: 'claude', model: 'claude-test' }, chat: null },
+    tasks: { onepage: { providerId: 'claude', model: 'claude-test' }, chat: null },
   });
   assert.deepEqual(routing.default, { providerId: 'openrouter', model: 'vendor/model-a' });
-  assert.deepEqual(routing.tasks.rewrite, { providerId: 'claude', model: 'claude-test' });
+  assert.deepEqual(routing.tasks.onepage, { providerId: 'claude', model: 'claude-test' });
   assert.equal(routing.tasks.chat, null);
 
-  const rewrite = siteAi.resolve({ task: 'rewrite' });
-  assert.equal(rewrite.id, 'claude');
-  assert.equal(rewrite.model, 'claude-test');
-  assert.equal(rewrite.providerType, 'anthropic_compatible');
-  assert.equal(rewrite.apiKey, 'sk-ant-2222');
+  const onepage = siteAi.resolve({ task: 'onepage' });
+  assert.equal(onepage.id, 'claude');
+  assert.equal(onepage.model, 'claude-test');
+  assert.equal(onepage.providerType, 'anthropic_compatible');
+  assert.equal(onepage.apiKey, 'sk-ant-2222');
 
   const chat = siteAi.resolve({ task: 'chat' });
   assert.equal(chat.id, 'openrouter');

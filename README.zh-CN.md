@@ -12,7 +12,7 @@
 
 </div>
 
-Namoo Reader 把 AI 产品动态、研究文章和创作相关信息源收进同一个阅读器，再把翻译、对话和「人机协作」的创作草稿放在同一条链路里。整站是一个 Node 容器，状态落在 SQLite。
+Namoo Reader 把 AI 产品动态、研究文章和创作相关信息源收进同一个阅读器，再把翻译、速览和文章对话放在同一条阅读链路里。整站是一个 Node 容器，状态落在 SQLite。
 
 ![Namoo Reader 首页](docs/assets/namoo-reader-home.png)
 
@@ -64,10 +64,10 @@ docker compose logs -f namoo-reader
 
 1. 聚合信息源（直连 RSS、RSSHub、sitemap、Hacker News、Product Hunt、GitHub Trending、Hugging Face Papers 等）。
 2. 阅读全文，支持未读 / 收藏 / 历史 / 搜索。
-3. 中文翻译、文章上下文对话，以及固定六段式创作草稿：保留事实与原始链接，并标出作者必须自己补的内容。
+3. 中文翻译、文章上下文对话、私有划线与批注，以及速览（Onepage）。
 4. 在 rollout 开关允许时生成可追溯 Onepage，并发布可分享的公开资产。
 
-没有 AI key 时，RSS 抓取和原文阅读仍然可用；翻译、草稿、Onepage 和对话会提示先配置模型。
+没有 AI key 时，RSS 抓取和原文阅读仍然可用；翻译、Onepage 和对话会提示先配置模型。
 
 ![信息源与文章列表](docs/assets/namoo-reader-article-list.png)
 
@@ -75,14 +75,12 @@ docker compose logs -f namoo-reader
 
 - **多源抓取**: 直连 RSS/Atom、RSSHub、sitemap 与内置适配器。目录：`lib/sources.js` 中 **77** 个源，默认启用 **54** 个。启用状态、编辑优先级、侧栏顺序保存在 SQLite。
 - **阅读视图**: 文章 / 资讯 / 播客；最新、热门、未读、收藏、历史、搜索。
-- **可选 AI**: 中文翻译、文章对话、Namoo 创作草稿、Onepage（受功能开关控制）。
-- **创作草稿约定**: 固定六段；模型不得编造第一人称体验、调查过程或个人判断。缺材料时写 `[需要 Namoo 补充：…]`。
+- **可选 AI**: 中文翻译、文章对话、Onepage（受功能开关控制）。
+- **私有划线**: 登录读者可划线并写批注；划线只有本人可见，不进入公开资产。
 - **链接投稿**: 登录用户提交 URL 进入隔离审核队列；管理员批准后才抓取。普通网页记为文章，RSS/Atom 会创建或恢复自定义源。
 - **管理后台**: 信息源控制、投稿审核、用户检索筛选、带影响确认的停用 / 恢复。
-- **公开资产**: 已发布的翻译、草稿、Onepage、点评、划线与对话可出现在 `/assets` 与 `/assets.xml`。
+- **公开资产**: 已发布的翻译、Onepage 与对话可出现在 `/assets` 与 `/assets.xml`。
 - **PWA 壳**: 可安装为独立窗口；Service Worker 只缓存阅读壳，不缓存文章或 `/api/*`。离线仅有壳。详见 [ADR 0001](docs/adr/0001-pwa-installable-offline-shell.md)。
-
-![Namoo 创作草稿](docs/assets/namoo-reader-creation-draft.png)
 
 ## 配置
 
@@ -102,7 +100,7 @@ docker compose logs -f namoo-reader
 | `NAMOO_READER_DATA_DIR` | `./data` | 数据根目录（测试必须用隔离目录） |
 | `UMAMI_SRC` / `UMAMI_WEBSITE_ID` | 空 | 可选统计；两者均合法才注入脚本 |
 
-站点 AI 由管理员在管理后台 `/admin` → AI 管理（后台分区为概览、审核、订阅源、用户、AI；个人设置仍在 `/me` 我的空间）：可添加多个供应商，设置默认模型，并为标题翻译、全文翻译、改写草稿、Onepage、文章对话、期刊摘要分别指定模型。API Key 以 AES-256-GCM 加密存入 SQLite，主密钥是 `AI_SECRETS_KEY`；更换或丢失主密钥后需重新填写各供应商的 Key。模型不能手填：保存或刷新供应商时由服务端拉取它的 `/models` 列表，只有拉取到的模型才能启用和分配给任务；列不出模型的供应商暂不支持。后台没有设置默认模型时，回落到上表的环境变量。浏览器侧的路由与调参只在显式 BYOK 请求中生效。
+站点 AI 由管理员在管理后台 `/admin` → AI 管理（后台分区为概览、审核、订阅源、用户、AI；个人设置仍在 `/me` 我的空间）：可添加多个供应商，设置默认模型，并为标题翻译、全文翻译、Onepage、文章对话、期刊摘要分别指定模型。API Key 以 AES-256-GCM 加密存入 SQLite，主密钥是 `AI_SECRETS_KEY`；更换或丢失主密钥后需重新填写各供应商的 Key。模型不能手填：保存或刷新供应商时由服务端拉取它的 `/models` 列表，只有拉取到的模型才能启用和分配给任务；列不出模型的供应商暂不支持。后台没有设置默认模型时，回落到上表的环境变量。浏览器侧的路由与调参只在显式 BYOK 请求中生效。
 
 ## 信息源管理
 
@@ -116,19 +114,6 @@ docker compose logs -f namoo-reader
 | `refreshPriority` | 只影响抓取调度，不代表内容价值 |
 
 源定义在 `lib/sources.js`，个人偏好在 SQLite。关闭源不会删历史，深层链接仍可用。
-
-## 创作草稿结构
-
-每次生成固定六部分：
-
-1. 为什么值得写  
-2. 创作角度  
-3. 事实底稿与原始链接  
-4. Namoo 风格草稿  
-5. 需要 Namoo 补充  
-6. 发布前检查  
-
-最终观点与真人细节仍由作者完成。
 
 ## 上线与运维
 
@@ -186,7 +171,6 @@ node scripts/verify-versioned-pipeline.js --data-dir=data --read-only
 | `GET` | `/api/entry/:id` | 单篇 |
 | `GET`/`POST` | `/api/entry/:id/translation` | 读 / 生成翻译 |
 | `GET` | `/api/translation-jobs/:jobId` | V2 任务进度（需权限） |
-| `GET`/`POST` | `/api/entry/:id/rewrite` | 创作草稿 |
 | `GET`/`POST` | `/api/entry/:id/onepage` | Onepage 版本 |
 | `POST` | `/api/onepages/:onepageId/publish` | 显式发布 |
 | `GET` | `/api/admin/*` | 投稿、用户、停用 / 恢复 |
@@ -221,7 +205,7 @@ NAMOO_READER_DATA_DIR="$(mktemp -d)" \
 - 待审投稿在批准前不做网络或 AI 请求；批准后的抓取仍会拒绝私有地址、危险重定向和超限响应体。
 - 站点 AI 忽略浏览器伪造的供应商 / 模型 / 密钥 / base URL，除非是显式 BYOK。
 - AI base URL 必须是 HTTPS，且不能指向私有网段。
-- 公开资产可能展示翻译、草稿、Onepage、点评、划线与对话，勿写入机密。
+- 公开资产可能展示翻译、Onepage 与对话，勿写入机密。
 
 漏洞请按 [SECURITY.md](SECURITY.md) 私下报告。
 

@@ -203,11 +203,10 @@ test('public profiles preserve tied order, item-specific feedback and title owne
     const { entry } = seedEntry(id);
     const translation = { userId: owner.id, titleZh: `owner-${id}`, content: [{ target: 'translated' }] };
     const tr = store.saveTranslation(id, translation);
-    const rw = store.saveRewrite(id, { userId: owner.id, title: 'Draft', body: 'body' });
     const { onepage: page } = await onepage.generateOnepage(entry, { viewer: owner });
     onepage.publishOnepage(page.id, { viewer: owner });
     await onepage.generateOnepage(entry, { viewer: owner, force: true });
-    for (const [type, item] of [['translation', tr], ['rewrite', rw], ['onepage', page]]) {
+    for (const [type, item] of [['translation', tr], ['onepage', page]]) {
       assert.ok(store.setEntryAssetHelpful(id, type, reader.id, true, item.id));
       assert.ok(store.setEntryAssetHelpful(id, type, owner.id, true, ''));
     }
@@ -217,7 +216,6 @@ test('public profiles preserve tied order, item-specific feedback and title owne
   for (const limit of [1, 2, 100, 201]) {
     for (const [list, order] of [
       [store.getUserTranslations, ['profile-z', 'profile-a']],
-      [store.getUserRewrites, ['profile-z', 'profile-a']],
       [store.getUserOnepages, ['profile-a', 'profile-z']],
     ]) {
       const rows = list(owner.id, { limit });
@@ -230,8 +228,8 @@ test('public profiles preserve tied order, item-specific feedback and title owne
   }
   assert.deepEqual(store.getUserTranslations(reader.id).map(row => row.helpfulCount), [0, 0]);
   const contributor = store.getContributor(owner.id);
-  assert.deepEqual([contributor.helpfulCount, contributor.helpfulAssets], [6, 6]);
+  assert.deepEqual([contributor.helpfulCount, contributor.helpfulAssets], [4, 4]);
   const row = store.getContributors().find(item => item.id === owner.id);
-  assert.deepEqual([row.translationCount, row.rewriteCount, row.onepageCount], [2, 2, 2]);
-  assert.deepEqual([row.assetCount, row.helpfulCount, row.helpfulAssets], [6, 6, 6]);
+  assert.deepEqual([row.translationCount, row.onepageCount], [2, 2]);
+  assert.deepEqual([row.assetCount, row.helpfulCount, row.helpfulAssets], [4, 4, 4]);
 });

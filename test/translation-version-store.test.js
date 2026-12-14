@@ -751,17 +751,21 @@ test('restarting backfills only missing legacy contributions and leaves version 
     require(${JSON.stringify(require.resolve('../lib/store'))});
     console.log(generated);
   `], { env: { ...process.env, NAMOO_READER_DATA_DIR: dataDir }, encoding: 'utf8' }));
-  assert.equal(restart(), 2);
+  assert.equal(restart(), 1);
   const translations = store.getUserTranslations(user.id);
-  const drafts = store.getUserRewrites(user.id);
   assert.equal(translations.length, 2);
   assert.equal(translations[1].contentSnippet, 'legacy');
   assert.deepEqual([translations[1].createdAt, translations[1].updatedAt], [10, 20]);
-  assert.deepEqual(drafts.map(row => [row.author, row.bodySnippet, row.createdAt, row.updatedAt]),
-    [['Old author', 'legacy draft', 30, 40]]);
   assert.equal(restart(), 0);
   assert.deepEqual(store.getUserTranslations(user.id), translations);
-  assert.deepEqual(store.getUserRewrites(user.id), drafts);
+  const reopened = new DatabaseSync(path.join(dataDir, 'qmreader.sqlite'), { readOnly: true });
+  try {
+    assert.equal(reopened.prepare('SELECT body FROM entry_rewrites WHERE entry_id = ?').get(entryId).body, 'legacy draft');
+    assert.equal(reopened.prepare(`SELECT COUNT(*) AS n FROM entry_ai_asset_contributions
+      WHERE user_id = ? AND asset_type = 'rewrite'`).get(user.id).n, 0);
+  } finally {
+    reopened.close();
+  }
   assert.equal(store.resolveTranslationVersionAsset(entryId, published.assetId).version.id, version.id);
 });
 

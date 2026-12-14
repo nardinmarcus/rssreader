@@ -57,7 +57,7 @@ _Avoid_: silent force refresh, automatic skipWaiting without consent
 ## Annotations
 
 **Highlight Annotation**:
-A reader's note or discussion thread anchored to a selected passage of an article asset (original, creation draft, or translation). 划线点评.
+A reader's private note anchored to a selected passage of the original or the translation. Only its author can see it; it never appears in public assets, feeds, or contributor pages. 划线.
 _Avoid_: comment on article, margin note without anchor
 
 **Annotation Margin Rail**:

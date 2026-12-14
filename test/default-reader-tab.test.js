@@ -83,7 +83,7 @@ test('fresh and added default_reader_tab columns default to original', () => {
   }
 });
 
-test('new users override a legacy rewrite default while existing preferences are preserved', () => {
+test('the removed rewrite tab reads back as original for new and legacy users', () => {
   const dataDir = testDataDir('default-reader-legacy-default-');
   const database = openDatabase(dataDir);
   createLegacyUsersTable(database);
@@ -117,7 +117,7 @@ test('new users override a legacy rewrite default while existing preferences are
 
   assert.equal(result.user.defaultReaderTab, 'original');
   assert.equal(result.admin.defaultReaderTab, 'original');
-  assert.equal(result.rewrite.defaultReaderTab, 'rewrite');
+  assert.equal(result.rewrite.defaultReaderTab, 'original', 'the rewrite tab no longer exists');
   assert.equal(result.original.defaultReaderTab, 'original');
   assert.equal(result.invalid.defaultReaderTab, 'original');
 
@@ -131,7 +131,7 @@ test('new users override a legacy rewrite default while existing preferences are
     `).all().map(row => [row.email, row.default_reader_tab]));
     assert.equal(preferences['new-reader@example.com'], 'original');
     assert.equal(preferences['new-admin@example.com'], 'original');
-    assert.equal(preferences['existing-rewrite@example.com'], 'rewrite');
+    assert.equal(preferences['existing-rewrite@example.com'], 'original');
     assert.equal(preferences['existing-original@example.com'], 'original');
     assert.equal(preferences['existing-invalid@example.com'], 'original');
   } finally {

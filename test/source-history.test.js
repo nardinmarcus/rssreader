@@ -317,7 +317,7 @@ test('GET /api/sources/:id/history paginates >5000 entries cleanly with concurre
     assert.equal(foundGuest.stats.reactionByMe, '');
     assert.equal(foundGuest.stats.favoriteCount, 1);
     assert.equal(foundGuest.stats.likeCount, 1);
-    assert.equal(foundGuest.assets.annotations, 1);
+    assert.equal(Object.hasOwn(foundGuest.assets, 'annotations'), false, 'private highlights never reach public asset summaries');
     assert.equal(foundGuest.assets.translation, true);
 
     const qsTail = new URLSearchParams({ limit: '100' });
@@ -363,9 +363,13 @@ test('GET /api/sources/:id/history paginates >5000 entries cleanly with concurre
     );
     assert.equal(oldTrans.response.status, 200);
     assert.equal(oldTrans.body.translation.id, translationAssetId);
-    const oldAnns = await jsonRequest(server.baseUrl, `/api/entry/${encodeURIComponent(oldestDatedId)}/annotations`);
+    const oldAnns = await jsonRequest(server.baseUrl, `/api/entry/${encodeURIComponent(oldestDatedId)}/annotations`, {
+      headers: { Cookie: readerA.cookie },
+    });
     assert.equal(oldAnns.response.status, 200);
     assert.ok(oldAnns.body.annotations.some(ann => ann.id === annotationId));
+    const guestAnns = await jsonRequest(server.baseUrl, `/api/entry/${encodeURIComponent(oldestDatedId)}/annotations`);
+    assert.deepEqual(guestAnns.body.annotations, [], 'guests never see private highlights');
     const deepLinkPage = await fetch(`${server.baseUrl}/articles/${encodeURIComponent(`entry-5--${prefix}`)}`);
     assert.equal(deepLinkPage.status, 200);
     assert.match(await deepLinkPage.text(), /Historical body content|Entry 5/);
