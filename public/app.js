@@ -793,7 +793,6 @@ const state = {
   assetFilter: null,
   assetSort: 'latest',
   contributorSort: 'latest',
-  homeTab: storage.getItem('qm_home_tab') === 'assets' ? 'assets' : 'entries',
   q: '',
   refreshing: false,
   scopeReloading: false,
@@ -3653,71 +3652,6 @@ function assetItemListHtml(entry) {
   </div>`;
 }
 
-function entryPrimaryAssetType(entry) {
-  const assets = entry && entry.assets ? entry.assets : {};
-  const latestTypes = Array.isArray(assets.latestTypes) ? assets.latestTypes : [];
-  const latest = latestTypes.find(type => ASSET_FILTER_TYPES.includes(type) && entryHasAssetType(entry, type));
-  if (latest) return latest;
-  return ASSET_FILTER_TYPES.find(type => entryHasAssetType(entry, type)) || '';
-}
-
-function latestAssetActivity(limit = 4) {
-  return state.entries
-    .filter(entry => hasEntryAssets(entry) && Number(entry.assets?.latestAt || 0) > 0)
-    .slice()
-    .sort((a, b) => {
-      const assetDelta = Number(b.assets?.latestAt || 0) - Number(a.assets?.latestAt || 0);
-      return assetDelta || (b.publishedTs || 0) - (a.publishedTs || 0);
-    })
-    .slice(0, limit)
-    .map(entry => {
-      const type = entryPrimaryAssetType(entry);
-      const latestTypes = Array.isArray(entry.assets?.latestTypes) ? entry.assets.latestTypes : [];
-      const labels = latestTypes.map(item => ASSET_TYPE_LABELS[item]).filter(Boolean);
-      const preview = assetPreviewForType(entry, type);
-      const previewMeta = preview
-        ? [preview.author, preview.model].filter(Boolean).join(' · ')
-        : '';
-      return {
-        entry,
-        type,
-        labels: labels.length ? labels.join(' / ') : (ASSET_TYPE_LABELS[type] || '资产'),
-        preview,
-        previewMeta,
-      };
-    });
-}
-
-function isHomeScope() {
-  return state.view === 'all'
-    && state.listSort === 'latest'
-    && !state.unreadOnly
-    && !state.filterSource
-    && !state.filterCategory
-    && !state.q;
-}
-
-function homeAssetActivityItems(limit = 24) {
-  return latestAssetActivity(limit).filter(item => item.type);
-}
-
-function renderEntryPaneTabs() {
-  const tabs = $('#entry-pane-tabs');
-  if (!tabs) return;
-  const show = isHomeScope() && state.entries.length > 0;
-  tabs.classList.toggle('hidden', !show);
-  if (!show) return;
-  const assetCount = homeAssetActivityItems(1000).length;
-  const entryCount = state.entries.length;
-  $('#home-entry-count').textContent = entryCount;
-  $('#home-asset-count').textContent = assetCount;
-  $$('#entry-pane-tabs [data-home-tab]').forEach(btn => {
-    const active = btn.dataset.homeTab === state.homeTab;
-    btn.classList.toggle('active', active);
-    btn.setAttribute('aria-selected', active ? 'true' : 'false');
-  });
-}
-
 function currentEntryScopeLabel() {
   if (state.filterSource) return sourceById(state.filterSource)?.name || '当前订阅源';
   if (state.filterCategory) return CATEGORY_LABELS[state.filterCategory] || '当前类型';
@@ -3729,9 +3663,8 @@ function currentEntryScopeLabel() {
 }
 
 function renderListControls() {
-  const homeAssets = isHomeScope() && state.homeTab === 'assets';
-  const entryListVisible = state.view !== 'assets' && state.view !== 'contributors' && !homeAssets;
-  const sortVisible = state.view === 'all' && !homeAssets;
+  const entryListVisible = state.view !== 'assets' && state.view !== 'contributors';
+  const sortVisible = state.view === 'all';
   const scope = currentEntryScopeLabel();
 
   const sort = $('.list-sort-toggle');
@@ -3765,7 +3698,6 @@ function renderListControls() {
 function selectListSort(sort = 'latest') {
   state.listSort = sort === 'hot' ? 'hot' : 'latest';
   state.entryLimit = ENTRY_PAGE_SIZE;
-  state.homeTab = 'entries';
   updateListTitle();
   renderList();
 }
@@ -3773,58 +3705,8 @@ function selectListSort(sort = 'latest') {
 function toggleUnreadOnly() {
   state.unreadOnly = !state.unreadOnly;
   state.entryLimit = ENTRY_PAGE_SIZE;
-  state.homeTab = 'entries';
   updateListTitle();
   renderList();
-}
-
-function assetActivityItemHtml({ entry, type, labels, preview, previewMeta }, { large = false } = {}) {
-  const src = sourceById(entry.sourceId);
-  const itemId = preview && preview.id ? ` data-asset-item-id="${escapeHtml(preview.id)}"` : '';
-  const previewDisplay = preview ? assetPreviewDisplay(preview) : null;
-  const previewText = previewDisplay && previewDisplay.text ? previewDisplay.text : '';
-  const labelText = labels;
-  const helpfulMeta = preview && Number(preview.helpfulCount || 0) > 0
-    ? `有用 ${Number(preview.helpfulCount || 0)}`
-    : '';
-  const meta = [src && src.name, previewMeta, helpfulMeta, formatAssetTime(entry.assets.latestAt)].filter(Boolean).join(' · ');
-  return `<button type="button" class="asset-activity-item${large ? ' asset-activity-item-large' : ''} asset-activity-${type}" data-asset-entry="${escapeHtml(entry.id)}" data-asset-focus="${escapeHtml(type)}"${itemId}>
-    <span class="asset-activity-type">${escapeHtml(labelText)}</span>
-    <strong>${escapeHtml(entry.titleZh || entry.title || '无标题')}</strong>
-    ${previewText ? `<span class="asset-activity-preview">${escapeHtml(previewText)}</span>` : ''}
-    <span class="asset-activity-meta">${escapeHtml(meta)}</span>
-  </button>`;
-}
-
-function renderHomeAssetActivityList(el) {
-  const items = homeAssetActivityItems(30);
-  el.classList.add('home-asset-activity-list');
-  if (!items.length) {
-    el.innerHTML = '<div class="list-empty">还没有公开资产动态<br/>翻译、速览或对话后会出现在这里</div>';
-    return;
-  }
-  const { totalAssets, entries, helpfulTotal } = assetDashboardStats();
-  el.innerHTML = `
-    <div class="home-asset-hero">
-      <div>
-        <span>公开资产动态</span>
-        <strong>${totalAssets} 条资产 · ${entries.length} 篇文章</strong>
-        <em>${helpfulTotal ? `读者标记有用 ${helpfulTotal} 次` : '按最新沉淀排序'}</em>
-      </div>
-      <button type="button" class="ghost-btn" data-asset-open-all>全部资产</button>
-    </div>
-    <div class="home-asset-activity-grid">
-      ${items.map(item => assetActivityItemHtml(item, { large: true })).join('')}
-    </div>`;
-}
-
-async function openAssetActivityButton(btn) {
-  if (!btn) return;
-  const entry = state.entries.find(item => item.id === btn.dataset.assetEntry);
-  if (!entry) return;
-  const focus = btn.dataset.assetFocus;
-  const itemId = btn.dataset.assetItemId || '';
-  await openEntry(entry, assetOpenOptions(focus, itemId));
 }
 
 function renderAssetActivityStrip() {
@@ -5136,8 +5018,6 @@ function renderEntryListFooter(el) {
 function renderList({ preserveScroll = false } = {}) {
   $('#app').classList.toggle('view-assets', state.view === 'assets');
   $('#app').classList.toggle('view-contributors', state.view === 'contributors');
-  $('#app').classList.toggle('home-assets', isHomeScope() && state.homeTab === 'assets');
-  renderEntryPaneTabs();
   renderListControls();
   if (state.view === 'contributors') {
     renderContributorDirectory();
@@ -5147,12 +5027,7 @@ function renderList({ preserveScroll = false } = {}) {
   const el = $('#entry-list');
   const previousScrollTop = preserveScroll && el ? el.scrollTop : 0;
   el.innerHTML = '';
-  el.classList.remove('home-asset-activity-list');
   renderAssetActivityStrip();
-  if (isHomeScope() && state.homeTab === 'assets') {
-    renderHomeAssetActivityList(el);
-    return;
-  }
   const activeFilterSource = isSourceHistoryMode() ? sourceById(state.filterSource) : null;
   const sourceNoticeText = activeFilterSource
     ? sourceCoverageNoticeLabel(activeFilterSource)
@@ -5329,8 +5204,7 @@ function renderSourceRefreshButton() {
   const btn = $('#source-refresh-btn');
   if (!btn) return;
   const source = state.filterSource ? sourceById(state.filterSource) : null;
-  const homeAssets = isHomeScope() && state.homeTab === 'assets';
-  const visible = state.view !== 'assets' && state.view !== 'contributors' && !homeAssets;
+  const visible = state.view !== 'assets' && state.view !== 'contributors';
   const refreshing = source
     ? Boolean(state.refreshing && (!state.refreshProgress.sourceId || state.refreshProgress.sourceId === source.id))
     : state.scopeReloading;
@@ -10630,7 +10504,6 @@ function goHomeAll() {
   state.assetFilter = null;
   state.assetSort = 'latest';
   state.contributorSort = 'latest';
-  state.homeTab = 'entries';
   state.q = '';
   state.readerFocus = null;
   state.readerAssetId = '';
@@ -12099,35 +11972,11 @@ $('#asset-activity-strip').onclick = async (e) => {
     selectContributorSort(contributorSort.dataset.contributorSort || 'latest');
     return;
   }
-  const all = e.target.closest('[data-asset-open-all]');
-  if (all) {
-    selectAssetFilter(null);
-    return;
-  }
-  const btn = e.target.closest('[data-asset-entry]');
-  await openAssetActivityButton(btn);
-};
-$('#entry-pane-tabs').onclick = (e) => {
-  const btn = e.target.closest('[data-home-tab]');
-  if (!btn) return;
-  state.homeTab = btn.dataset.homeTab === 'assets' ? 'assets' : 'entries';
-  storage.setItem('qm_home_tab', state.homeTab);
-  renderList();
 };
 $$('[data-list-sort]').forEach(btn => {
   btn.onclick = () => selectListSort(btn.dataset.listSort);
 });
 $('#unread-only-btn').onclick = toggleUnreadOnly;
-$('#entry-list').onclick = async (e) => {
-  const all = e.target.closest('[data-asset-open-all]');
-  if (all) {
-    selectAssetFilter(null);
-    return;
-  }
-  const btn = e.target.closest('.home-asset-activity-list [data-asset-entry]');
-  if (!btn) return;
-  await openAssetActivityButton(btn);
-};
 $('#source-refresh-btn').onclick = refreshCurrentScope;
 $('#reader-pane').addEventListener('pointerdown', (e) => {
   if (articleContentLinkFromTarget(e.target)) suppressAnnotationPopoverForLink();

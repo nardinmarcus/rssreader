@@ -23,7 +23,6 @@ function renderListWith(stateOverrides) {
       filterCategory: null,
       assetFilter: null,
       listSort: 'latest',
-      homeTab: 'entries',
       q: '',
       read: new Set(),
       starred: new Set(),
