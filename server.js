@@ -71,10 +71,6 @@ const NEWS_REFRESH_INTERVAL_MS = parseInt(process.env.NEWS_REFRESH_INTERVAL_MS |
 const ARTICLE_REFRESH_INTERVAL_MS = parseInt(process.env.ARTICLE_REFRESH_INTERVAL_MS || `${2 * HOUR_MS}`, 10);
 const PODCAST_REFRESH_INTERVAL_MS = parseInt(process.env.PODCAST_REFRESH_INTERVAL_MS || `${6 * HOUR_MS}`, 10);
 const TITLE_TRANSLATION_LIMIT = parseInt(process.env.TITLE_TRANSLATION_LIMIT || '80', 10);
-const AUTO_REWRITE_SOURCE_IDS = new Set(String(process.env.AUTO_REWRITE_SOURCE_IDS || '')
-  .split(',')
-  .map(id => id.trim())
-  .filter(Boolean));
 const SESSION_COOKIE = 'namoo_session';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30;
 const INDEX_PATH = path.join(__dirname, 'public', 'index.html');
@@ -97,7 +93,7 @@ const PERIODICAL_WORKER_PATH = TEST_PERIODICAL_WORKER_PATH
 const BACKFILL_WORKER_PATH = path.join(__dirname, 'scripts', 'source-backfill-worker.js');
 const PERIODICAL_WORKER_SAFE_LOG = /^\[periodical-build\] issue=(?:periodical:(?:daily|weekly|monthly):[0-9W-]+|-) job=(?:periodical-job:[a-f0-9]{64}|-) source=(?:[a-f0-9]{1,12}|-) input=(?:[a-f0-9]{1,12}|-) revision=\d+ candidates=\d+ events=\d+ state=(?:queued|running|retry_wait|succeeded|failed|superseded|noop|worker_failed|check_failed) durationMs=\d+(?: inputs=(?:periodical:daily:\d{4}-\d{2}-\d{2}|-):[a-z0-9_]{1,40}(?:,(?:periodical:daily:\d{4}-\d{2}-\d{2}|-):[a-z0-9_]{1,40}){0,4}(?:,\+\d+)?)?$/;
 const DEFAULT_TITLE = 'Namoo Reader · RSS 阅读器';
-const DEFAULT_DESCRIPTION = '围绕 RSS 文章沉淀中文翻译、Namoo 创作草稿、人工点评和文章对话的公开阅读站。';
+const DEFAULT_DESCRIPTION = '围绕 RSS 文章沉淀中文翻译、速览和文章对话的公开阅读站。';
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const UMAMI_WEBSITE_ID = String(process.env.UMAMI_WEBSITE_ID || '').trim();
 const UMAMI_SRC = String(process.env.UMAMI_SRC || '').trim();
@@ -115,21 +111,9 @@ const ASSET_DIRECTORY_META = {
     label: '中文翻译',
     description: 'Namoo Reader 已沉淀中文双语对照翻译的公开 RSS 文章目录。',
   },
-  rewrite: {
-    label: 'Namoo 创作草稿',
-    description: 'Namoo Reader 已沉淀围绕原文事实、创作角度和真人补充位生成的公开创作草稿目录。',
-  },
   onepage: {
     label: '速览',
     description: 'Namoo Reader 已沉淀基于稳定原文证据生成并由用户主动发布的速览目录。',
-  },
-  comments: {
-    label: '人工点评',
-    description: 'Namoo Reader 已沉淀人工点评的公开 RSS 文章目录。',
-  },
-  annotations: {
-    label: '划线点评',
-    description: 'Namoo Reader 已沉淀文章划线点评和段落讨论的公开 RSS 文章目录。',
   },
   chat: {
     label: '文章对话',
@@ -206,8 +190,6 @@ let aiJob = null;
 let aiLast = null;
 let periodicalFinalizationTimer = null;
 const aiQueuedSourceIds = new Set();
-let autoRewriteRunning = false;
-let autoRewriteLast = null;
 const sourceInteractionRefreshAt = new Map();
 const faviconCache = new Map();
 const FAVICON_MAX_BYTES = 256 * 1024;
@@ -626,10 +608,8 @@ function requestAssetItemId(req, focus = '') {
   const assetFocus = normalizeAssetDirectoryType(focus);
   const articleRoute = articleRouteFromRequest(req);
   if (articleRoute && articleRoute.focus === assetFocus && articleRoute.itemId) return articleRoute.itemId;
-  if (assetFocus === 'translation' || assetFocus === 'rewrite') return String(req.query.assetId || '').trim();
+  if (assetFocus === 'translation') return String(req.query.assetId || '').trim();
   if (assetFocus === 'onepage') return String(req.query.onepageId || req.query.assetId || '').trim();
-  if (assetFocus === 'comments') return String(req.query.comment || '').trim();
-  if (assetFocus === 'annotations') return String(req.query.annotation || '').trim();
   if (assetFocus === 'chat') return String(req.query.chat || '').trim();
   return '';
 }
@@ -637,15 +617,12 @@ function requestAssetItemId(req, focus = '') {
 function requestAssetFocus(req) {
   const articleRoute = articleRouteFromRequest(req);
   if (articleRoute && articleRoute.focus) return articleRoute.focus;
-  if (String(req.query.comment || '').trim()) return 'comments';
-  if (String(req.query.annotation || '').trim()) return 'annotations';
   if (String(req.query.chat || '').trim()) return 'chat';
   if (String(req.query.onepageId || '').trim()) return 'onepage';
   const focus = normalizeAssetDirectoryType(String(req.query.focus || ''));
   if (focus) return focus;
   const tab = String(req.query.tab || '');
   if (tab === 'translation') return 'translation';
-  if (tab === 'rewrite') return 'rewrite';
   if (tab === 'onepage') return 'onepage';
   return '';
 }
@@ -664,13 +641,13 @@ function assetDirectoryMeta(req) {
     if (q) {
       return {
         title: `${sortPrefix}公开资产搜索：${q} · Namoo Reader`,
-        description: `搜索“${q}”相关的公开资产，包含中文翻译、Namoo 创作草稿、速览、划线点评、人工点评和文章对话。${sortDescription}${searchSuffix}`,
+        description: `搜索“${q}”相关的公开资产，包含中文翻译、速览和文章对话。${sortDescription}${searchSuffix}`,
       };
     }
     return {
       title: stats.assetCount ? `${sortPrefix}公开资产（${stats.assetCount} 条） · Namoo Reader` : `${sortPrefix}公开资产 · Namoo Reader`,
       description: stats.assetCount
-        ? `Namoo Reader 已沉淀 ${stats.assetCount} 条公开资产，覆盖 ${stats.entryCount} 篇文章，包括中文翻译、Namoo 创作草稿、速览、划线点评、人工点评和文章对话。${sortDescription}${latestSuffix}`
+        ? `Namoo Reader 已沉淀 ${stats.assetCount} 条公开资产，覆盖 ${stats.entryCount} 篇文章，包括中文翻译、速览和文章对话。${sortDescription}${latestSuffix}`
         : DEFAULT_DESCRIPTION,
     };
   }
@@ -710,8 +687,8 @@ function contributorDirectoryMeta(req = null) {
     contributors,
     title: contributors.length ? `${sortTitle}（${contributors.length} 人） · Namoo Reader` : `${sortTitle} · Namoo Reader`,
     description: contributors.length
-      ? `Namoo Reader 有 ${contributors.length} 位用户沉淀了 ${totalAssets} 条公开翻译、创作草稿、速览、划线点评、点评和文章对话。${helpfulSuffix}${sortDescription}${latestAt ? `最新更新 ${formatShanghaiMinute(latestAt)}。` : ''}`
-      : '浏览在 Namoo Reader 沉淀过公开翻译、创作草稿、速览、划线点评、点评和文章对话的贡献榜。',
+      ? `Namoo Reader 有 ${contributors.length} 位用户沉淀了 ${totalAssets} 条公开翻译、速览和文章对话。${helpfulSuffix}${sortDescription}${latestAt ? `最新更新 ${formatShanghaiMinute(latestAt)}。` : ''}`
+      : '浏览在 Namoo Reader 沉淀过公开翻译、速览和文章对话的贡献榜。',
     latestAt,
   };
 }
@@ -730,38 +707,23 @@ function contributorPageMetaForId(id, { type = '', sort = 'latest' } = {}) {
   const contributor = store.getContributor(id);
   if (!contributor) return null;
   const translations = store.getUserTranslations(id, { limit: 200 });
-  const rewrites = store.getUserRewrites(id, { limit: 200 });
   const onepages = store.getUserOnepages(id, { limit: 200 });
-  const comments = store.getUserComments(id, { limit: 200 });
-  const annotations = store.getUserAnnotations(id, { limit: 200 });
   const messages = store.getUserChatMessages(id, { limit: 200 });
   const translationCount = translations.length;
-  const rewriteCount = rewrites.length;
   const onepageCount = onepages.length;
-  const commentCount = comments.length;
-  const annotationCount = annotations.length;
   const chatCount = messages.length;
-  const assetCount = translationCount + rewriteCount + onepageCount + annotationCount + commentCount + chatCount;
-  const typeCounts = { translation: translationCount, rewrite: rewriteCount, onepage: onepageCount, annotations: annotationCount, comments: commentCount, chat: chatCount };
+  const assetCount = translationCount + onepageCount + chatCount;
+  const typeCounts = { translation: translationCount, onepage: onepageCount, chat: chatCount };
   const visibleAssetCount = assetType ? typeCounts[assetType] || 0 : assetCount;
   const latestAt = Math.max(
     translations.reduce((latest, item) => Math.max(latest, Number(item.updatedAt || item.createdAt) || 0), 0),
-    rewrites.reduce((latest, item) => Math.max(latest, Number(item.updatedAt || item.createdAt) || 0), 0),
     onepages.reduce((latest, item) => Math.max(latest, Number(item.publishedAt || item.createdAt) || 0), 0),
-    annotations.reduce((latest, annotation) => Math.max(latest, Number(annotation.updatedAt || annotation.createdAt) || 0), 0),
-    comments.reduce((latest, comment) => Math.max(latest, Number(comment.updatedAt || comment.createdAt) || 0), 0),
     messages.reduce((latest, message) => Math.max(latest, Number(message.createdAt) || 0), 0),
   );
   const typeLatestAt = assetType === 'translation'
     ? translations.reduce((latest, item) => Math.max(latest, Number(item.updatedAt || item.createdAt) || 0), 0)
-    : assetType === 'rewrite'
-    ? rewrites.reduce((latest, item) => Math.max(latest, Number(item.updatedAt || item.createdAt) || 0), 0)
     : assetType === 'onepage'
     ? onepages.reduce((latest, item) => Math.max(latest, Number(item.publishedAt || item.createdAt) || 0), 0)
-    : assetType === 'annotations'
-    ? annotations.reduce((latest, annotation) => Math.max(latest, Number(annotation.updatedAt || annotation.createdAt) || 0), 0)
-    : assetType === 'comments'
-    ? comments.reduce((latest, comment) => Math.max(latest, Number(comment.updatedAt || comment.createdAt) || 0), 0)
     : assetType === 'chat'
     ? messages.reduce((latest, message) => Math.max(latest, Number(message.createdAt) || 0), 0)
     : latestAt;
@@ -778,21 +740,15 @@ function contributorPageMetaForId(id, { type = '', sort = 'latest' } = {}) {
   const description = typeMeta
     ? `${displayName} 在 Namoo Reader 沉淀了 ${visibleAssetCount} 条${typeMeta.label}资产。${helpfulSentence}${sortSentence}${typeLatestAt ? `最新更新 ${formatShanghaiMinute(typeLatestAt)}。` : ''}`
     : assetCount
-      ? `${displayName} 在 Namoo Reader 沉淀了 ${assetCount} 条公开资产，包括 ${translationCount} 条中文翻译、${rewriteCount} 条 Namoo 创作草稿、${onepageCount} 条速览、${annotationCount} 条划线点评、${commentCount} 条人工点评和 ${chatCount} 条文章对话。${helpfulSentence}${sortSentence}${latestAt ? `最新更新 ${formatShanghaiMinute(latestAt)}。` : ''}`
+      ? `${displayName} 在 Namoo Reader 沉淀了 ${assetCount} 条公开资产，包括 ${translationCount} 条中文翻译、${onepageCount} 条速览和 ${chatCount} 条文章对话。${helpfulSentence}${sortSentence}${latestAt ? `最新更新 ${formatShanghaiMinute(latestAt)}。` : ''}`
       : `${displayName} 的 Namoo Reader 个人主页。`;
   return {
     contributor: { ...contributor, displayName },
     translations,
-    rewrites,
     onepages,
-    annotations,
-    comments,
     messages,
     translationCount,
-    rewriteCount,
     onepageCount,
-    annotationCount,
-    commentCount,
     chatCount,
     assetCount,
     visibleAssetCount,
@@ -925,10 +881,7 @@ function assetDirectoryStats(type = '', q = '', providedEntries = null) {
 function entryAssetCount(entry, type = '') {
   const assets = entry && entry.assets ? entry.assets : {};
   if (type === 'translation') return aiAssetCount(assets, 'translation');
-  if (type === 'rewrite') return aiAssetCount(assets, 'rewrite');
   if (type === 'onepage') return aiAssetCount(assets, 'onepage');
-  if (type === 'comments') return Number(assets.comments) || 0;
-  if (type === 'annotations') return Number(assets.annotations) || 0;
   if (type === 'chat') return Number(assets.chatMessages) || 0;
   return Object.keys(ASSET_DIRECTORY_META).reduce((sum, itemType) => sum + entryAssetCount(entry, itemType), 0);
 }
@@ -1077,14 +1030,6 @@ function contributorAssetStructuredItems(req, contributorPage) {
     helpfulCount: Number(item.helpfulCount) || 0,
     entry: item.entry,
   }));
-  const rewriteItems = (contributorPage.rewrites || []).map(item => ({
-    type: 'rewrite',
-    id: item.id,
-    text: item.bodySnippet || '',
-    at: item.updatedAt || item.createdAt,
-    helpfulCount: Number(item.helpfulCount) || 0,
-    entry: item.entry,
-  }));
   const onepageItems = (contributorPage.onepages || []).map(item => ({
     type: 'onepage',
     id: item.id,
@@ -1092,22 +1037,6 @@ function contributorAssetStructuredItems(req, contributorPage) {
     at: item.publishedAt || item.createdAt,
     helpfulCount: Number(item.helpfulCount) || 0,
     entry: item.entry,
-  }));
-  const commentItems = (contributorPage.comments || []).map(comment => ({
-    type: 'comments',
-    id: comment.id,
-    text: comment.bodySnippet || comment.body || '',
-    at: comment.updatedAt || comment.createdAt,
-    helpfulCount: Number(comment.helpfulCount) || 0,
-    entry: comment.entry,
-  }));
-  const annotationItems = (contributorPage.annotations || []).map(annotation => ({
-    type: 'annotations',
-    id: annotation.id,
-    text: `${annotation.quote || annotation.quoteSnippet || ''}\n${annotation.bodySnippet || annotation.body || ''}`,
-    at: annotation.updatedAt || annotation.createdAt,
-    helpfulCount: Number(annotation.helpfulCount) || 0,
-    entry: annotation.entry,
   }));
   const chatItems = (contributorPage.messages || []).map(message => ({
     type: 'chat',
@@ -1117,7 +1046,7 @@ function contributorAssetStructuredItems(req, contributorPage) {
     helpfulCount: Number(message.helpfulCount) || 0,
     entry: message.entry,
   }));
-  return [...translationItems, ...rewriteItems, ...onepageItems, ...annotationItems, ...commentItems, ...chatItems]
+  return [...translationItems, ...onepageItems, ...chatItems]
     .filter(item => item.entry && item.entry.id)
     .filter(item => !contributorPage.assetType || item.type === contributorPage.assetType)
     .sort((a, b) => {
@@ -1129,7 +1058,7 @@ function contributorAssetStructuredItems(req, contributorPage) {
     })
     .slice(0, 10)
     .map((item, index) => {
-      const label = ASSET_DIRECTORY_META[item.type]?.label || (item.type === 'chat' ? '文章对话' : '人工点评');
+      const label = ASSET_DIRECTORY_META[item.type]?.label || '文章对话';
       return {
         '@type': 'ListItem',
         position: index + 1,
@@ -1262,7 +1191,6 @@ function entryAssetStructuredPart(req, entry, focus) {
     author: structuredAuthor(preview.author || preview.model || 'Namoo Reader'),
     isPartOf: entryPublicUrl(req, entry),
   };
-  if (type === 'comments' || type === 'annotations') return { '@type': 'Comment', ...base };
   if (type === 'chat') {
     const schemaType = preview.role === 'user' ? 'Question' : preview.role === 'assistant' ? 'Answer' : 'CreativeWork';
     return { '@type': schemaType, ...base };
@@ -1293,7 +1221,7 @@ function entryShareTitle(entry, focus = '', req = null) {
 }
 
 function assetShareTitle(entry, focus = '', preview = null) {
-  const snapshotTitle = (focus === 'translation' || focus === 'rewrite') && preview && preview.title
+  const snapshotTitle = focus === 'translation' && preview && preview.title
     ? preview.title
     : '';
   const articleTitle = clipText(snapshotTitle || entry.titleZh || entry.title || '文章', 72);
@@ -1307,9 +1235,6 @@ function assetShareIdentity(focus = '', preview = null) {
   if (!preview) return '';
   const author = clipText(preview.author || preview.model || '', 24);
   if (focus === 'translation') return author ? `${author}的中文翻译` : '中文翻译';
-  if (focus === 'rewrite') return author ? `${author}的创作草稿` : 'Namoo 创作草稿';
-  if (focus === 'annotations') return author ? `${author}的划线点评` : '划线点评';
-  if (focus === 'comments') return author ? `${author}的点评` : '人工点评';
   if (focus === 'chat') {
     const roleLabel = preview.role === 'user' ? '提问' : '回答';
     const speaker = author || (preview.role === 'user' ? '读者' : 'AI');
@@ -1357,18 +1282,16 @@ function assetPreviewDescription(focus, preview) {
 
 function exactAssetPreview(entry, focus, req) {
   if (!entry || !req) return null;
-  if (focus === 'translation' || focus === 'rewrite') {
+  if (focus === 'translation') {
     const asset = store.getAiAssetContribution(requestAssetItemId(req, focus), focus);
     if (!asset || asset.entryId !== entry.id) return null;
     return {
       type: focus,
       id: asset.id,
       author: asset.contributorName || asset.author || asset.createdBy || '',
-      title: focus === 'translation' ? asset.titleZh || '' : asset.title || '',
+      title: asset.titleZh || '',
       model: asset.model || '',
-      text: focus === 'translation'
-        ? clipText((asset.content || []).map(translationBlockText).find(Boolean) || asset.summaryZh || '', 220)
-        : asset.body,
+      text: clipText((asset.content || []).map(translationBlockText).find(Boolean) || asset.summaryZh || '', 220),
       at: asset.updatedAt || asset.createdAt,
       helpfulCount: Number(store.getEntryAssetReaction(entry.id, focus, null, asset.id).helpfulCount) || 0,
     };
@@ -1385,33 +1308,6 @@ function exactAssetPreview(entry, focus, req) {
       text: onepage.previewText,
       at: onepage.publishedAt || onepage.createdAt,
       helpfulCount: Number(store.getEntryAssetReaction(entry.id, 'onepage', null, onepage.id).helpfulCount) || 0,
-    };
-  }
-  if (focus === 'comments') {
-    const comment = store.getComment(entry.id, requestAssetItemId(req, focus));
-    if (!comment) return null;
-    return {
-      type: 'comments',
-      id: comment.id,
-      author: comment.author,
-      model: comment.model || '',
-      text: comment.body,
-      at: comment.updatedAt || comment.createdAt,
-    };
-  }
-  if (focus === 'annotations') {
-    const annotation = store.getAnnotation(entry.id, requestAssetItemId(req, focus));
-    if (!annotation) return null;
-    return {
-      type: 'annotations',
-      id: annotation.id,
-      role: annotation.surface,
-      author: annotation.author,
-      model: '',
-      text: `${annotation.quote}\n${annotation.body}`,
-      at: annotation.updatedAt || annotation.createdAt,
-      helpfulCount: Number(annotation.helpfulCount) || 0,
-      replyCount: Number(annotation.replyCount) || 0,
     };
   }
   if (focus === 'chat') {
@@ -1433,16 +1329,13 @@ function exactAssetPreview(entry, focus, req) {
 
 function hasPublicAssets(entry) {
   const assets = entry && entry.assets ? entry.assets : {};
-  return Boolean(aiAssetCount(assets, 'translation') || aiAssetCount(assets, 'rewrite') || aiAssetCount(assets, 'onepage') || assets.annotations || assets.comments || assets.chatMessages);
+  return Boolean(aiAssetCount(assets, 'translation') || aiAssetCount(assets, 'onepage') || assets.chatMessages);
 }
 
 function hasPublicAssetType(entry, type) {
   const assets = entry && entry.assets ? entry.assets : {};
   if (type === 'translation') return Boolean(aiAssetCount(assets, 'translation'));
-  if (type === 'rewrite') return Boolean(aiAssetCount(assets, 'rewrite'));
   if (type === 'onepage') return Boolean(aiAssetCount(assets, 'onepage'));
-  if (type === 'annotations') return Boolean(assets.annotations);
-  if (type === 'comments') return Boolean(assets.comments);
   if (type === 'chat') return Boolean(assets.chatMessages);
   return hasPublicAssets(entry);
 }
@@ -1515,8 +1408,6 @@ function entryPublicPath(entry, focus = '', itemId = '', { includeHash = true } 
   if (assetFocus) parts.push(assetFocus);
   if (assetFocus && safeItemId) {
     parts.push(encodePathSegment(safeItemId));
-    if (includeHash && assetFocus === 'comments') hash = `#comment-${encodePathSegment(safeItemId)}`;
-    if (includeHash && assetFocus === 'annotations') hash = `#annotation-${encodePathSegment(safeItemId)}`;
     if (includeHash && assetFocus === 'chat') hash = `#chat-${encodePathSegment(safeItemId)}`;
   }
   return `${parts.join('/')}${hash}`;
@@ -1666,28 +1557,6 @@ function contributorFeedItems(req, contributorPage) {
       guid: `namoo-reader:contributor:${contributorPage.contributor.id}:translation:${item.id}`,
     };
   });
-  const rewrites = (contributorPage.rewrites || []).map(item => {
-    const preview = {
-      id: item.id,
-      author: item.contributorName || item.author || contributorPage.contributor.displayName || '读者',
-      model: item.model || '',
-      text: item.bodySnippet || '',
-      at: item.updatedAt || item.createdAt,
-      helpfulCount: Number(item.helpfulCount) || 0,
-    };
-    const entry = item.entry || {};
-    const helpfulCount = Number(preview.helpfulCount) || 0;
-    const baseDescription = assetPreviewDescription('rewrite', preview);
-    return {
-      type: 'rewrite',
-      title: assetFeedTitle(entry, 'rewrite', preview),
-      link: entryAssetItemUrl(req, entry, 'rewrite', preview),
-      description: helpfulCount ? `有用 ${helpfulCount} 次｜${baseDescription}` : baseDescription,
-      source: [preview.author, preview.model].filter(Boolean).join(' · '),
-      at: Number(preview.at) || 0,
-      guid: `namoo-reader:contributor:${contributorPage.contributor.id}:rewrite:${item.id}`,
-    };
-  });
   const onepages = (contributorPage.onepages || []).map(item => {
     const preview = {
       id: item.id,
@@ -1708,51 +1577,6 @@ function contributorFeedItems(req, contributorPage) {
       source: [preview.author, preview.model].filter(Boolean).join(' · '),
       at: Number(preview.at) || 0,
       guid: `namoo-reader:contributor:${contributorPage.contributor.id}:onepage:${item.id}`,
-    };
-  });
-  const comments = (contributorPage.comments || []).map(comment => {
-    const preview = {
-      id: comment.id,
-      author: comment.contributorName || comment.author || contributorPage.contributor.displayName || '读者',
-      model: comment.model || '',
-      text: comment.body || comment.bodySnippet || '',
-      at: comment.updatedAt || comment.createdAt,
-      helpfulCount: Number(comment.helpfulCount) || 0,
-    };
-    const entry = comment.entry || {};
-    const helpfulCount = Number(preview.helpfulCount) || 0;
-    const baseDescription = assetPreviewDescription('comments', preview);
-    return {
-      type: 'comments',
-      title: assetFeedTitle(entry, 'comments', preview),
-      link: entryAssetItemUrl(req, entry, 'comments', preview),
-      description: helpfulCount ? `有用 ${helpfulCount} 次｜${baseDescription}` : baseDescription,
-      source: preview.author,
-      at: Number(preview.at) || 0,
-      guid: `namoo-reader:contributor:${contributorPage.contributor.id}:comments:${comment.id}`,
-    };
-  });
-  const annotations = (contributorPage.annotations || []).map(annotation => {
-    const preview = {
-      id: annotation.id,
-      role: annotation.surface,
-      author: annotation.contributorName || annotation.author || contributorPage.contributor.displayName || '读者',
-      model: '',
-      text: `${annotation.quote || annotation.quoteSnippet || ''}\n${annotation.body || annotation.bodySnippet || ''}`,
-      at: annotation.updatedAt || annotation.createdAt,
-      helpfulCount: Number(annotation.helpfulCount) || 0,
-    };
-    const entry = annotation.entry || {};
-    const helpfulCount = Number(preview.helpfulCount) || 0;
-    const baseDescription = assetPreviewDescription('annotations', preview);
-    return {
-      type: 'annotations',
-      title: assetFeedTitle(entry, 'annotations', preview),
-      link: entryAssetItemUrl(req, entry, 'annotations', preview),
-      description: helpfulCount ? `有用 ${helpfulCount} 次｜${baseDescription}` : baseDescription,
-      source: preview.author,
-      at: Number(preview.at) || 0,
-      guid: `namoo-reader:contributor:${contributorPage.contributor.id}:annotations:${annotation.id}`,
     };
   });
   const messages = (contributorPage.messages || []).map(message => {
@@ -1778,7 +1602,7 @@ function contributorFeedItems(req, contributorPage) {
       guid: `namoo-reader:contributor:${contributorPage.contributor.id}:chat:${message.id}`,
     };
   });
-  return [...translations, ...rewrites, ...onepages, ...annotations, ...comments, ...messages]
+  return [...translations, ...onepages, ...messages]
     .filter(item => item.link && item.description)
     .sort((a, b) => b.at - a.at)
     .slice(0, 80);
@@ -1833,7 +1657,7 @@ function renderContributorFeed(req, contributorPage) {
   return renderRssChannel({
     title: `${displayName} 的公开资产 · Namoo Reader`,
     link: contributorPageUrl(req, contributorPage.contributor.id),
-    description: `${contributorPage.description} 当前订阅包含该贡献主页的公开翻译、创作草稿、速览、划线点评、点评和文章对话。`,
+    description: `${contributorPage.description} 当前订阅包含该贡献主页的公开翻译、速览和文章对话。`,
     selfUrl: contributorFeedUrl(req, contributorPage.contributor.id),
     items,
   });
@@ -1974,7 +1798,7 @@ function renderLlmsTxt(req) {
   return [
     '# Namoo Reader',
     '',
-    'Namoo Reader is a public Chinese RSS reading and knowledge asset site curated around article translation, Namoo creation drafts, inline text annotations, human comments, and article-context AI conversations.',
+    'Namoo Reader is a public Chinese RSS reading and knowledge asset site curated around article translation, one-page briefs, and article-context AI conversations.',
     '',
     'Primary language: zh-CN',
     `Canonical site: ${publicUrl(req, '/')}`,
@@ -1983,24 +1807,20 @@ function renderLlmsTxt(req) {
     'Important public directories:',
     `- All public assets: ${assetDirectoryUrl(req)}`,
     `- Chinese translations: ${assetDirectoryUrl(req, 'translation')}`,
-    `- Namoo creation drafts: ${assetDirectoryUrl(req, 'rewrite')}`,
-    `- Inline annotations: ${assetDirectoryUrl(req, 'annotations')}`,
-    `- Human comments: ${assetDirectoryUrl(req, 'comments')}`,
+    `- One-page briefs: ${assetDirectoryUrl(req, 'onepage')}`,
     `- Article conversations: ${assetDirectoryUrl(req, 'chat')}`,
     `- Contributor leaderboard: ${publicUrl(req, '/contributors')}`,
     '',
     'RSS feeds:',
     `- All public assets: ${assetFeedUrl(req)}`,
     `- Chinese translations: ${assetFeedUrl(req, 'translation')}`,
-    `- Namoo creation drafts: ${assetFeedUrl(req, 'rewrite')}`,
-    `- Inline annotations: ${assetFeedUrl(req, 'annotations')}`,
-    `- Human comments: ${assetFeedUrl(req, 'comments')}`,
+    `- One-page briefs: ${assetFeedUrl(req, 'onepage')}`,
     `- Article conversations: ${assetFeedUrl(req, 'chat')}`,
     '',
     'Citation guidance:',
     '- Prefer canonical /articles/<readable-slug>--<short-id> URLs over legacy ID-first or query-parameter URLs.',
     '- Prefer pages with public assets over raw RSS-only entries.',
-    '- Attribute inline annotations, human comments, translations, rewrites, and AI conversations to the displayed contributor or model metadata on the page.',
+    '- Attribute translations, one-page briefs, and AI conversations to the displayed contributor or model metadata on the page.',
     '',
     `Current public asset count: ${stats.assetCount || 0}`,
     `Covered article count: ${stats.entryCount || assetEntries.length}`,
@@ -2280,25 +2100,6 @@ const prepareEntryForAiAsset = createAiInputPreparation({
   wake: wakeTranslationWorkerIfNeeded,
 });
 
-function rewriteResponse(entry, viewer = null, assetId = '') {
-  const exactAssetId = String(assetId || '').trim();
-  const rewrite = exactAssetId
-    ? store.getAiAssetContribution(exactAssetId, 'rewrite')
-    : store.getRewrite(entry.id);
-  if (rewrite && exactAssetId && rewrite.entryId !== entry.id) return null;
-  if (!rewrite) return null;
-  const contentHash = deepseek.rewriteContentHash(entry);
-  const reaction = store.getEntryAssetReaction(entry.id, 'rewrite', viewer, exactAssetId);
-  const stale = entry && entry.sourceId === 'producthunt'
-    ? false
-    : Boolean(rewrite.contentHash && rewrite.contentHash !== contentHash);
-  return {
-    ...rewrite,
-    ...reaction,
-    stale,
-  };
-}
-
 function onepageResponse(onepage, viewer = null) {
   if (!onepage) return null;
   return {
@@ -2355,24 +2156,6 @@ async function translateSubmittedTitle(entry) {
   }
 }
 
-function queueSubmittedRewrite(entry) {
-  if (!entry || !entry.id || !deepseek.getConfig().configured) return;
-  setTimeout(async () => {
-    try {
-      const latest = fetcher.getEntryById(entry.id) || entry;
-      const prepared = await prepareEntryForAiAsset(latest, 'Submitted link rewrite');
-      await deepseek.rewriteEntry(prepared.entry, {
-        author: String(process.env.ADMIN_NAME || '大月 Namoo').trim() || '大月 Namoo',
-        temperature: 0.6,
-        maxTokens: 9000,
-      });
-      console.log(`Submitted link rewritten: ${entry.id}`);
-    } catch (error) {
-      console.warn(`Submit link rewrite skipped for ${entry.id}:`, error.message || error);
-    }
-  }, 0);
-}
-
 function notifyTarget(target, actor, { type, objectType, entryId, fallbackMessage }) {
   if (!target || !target.userId || !actor || !actor.id) return;
   store.createNotification({
@@ -2419,8 +2202,7 @@ function normalizeBackgroundJob(job = {}) {
   };
 }
 
-function defaultAutoRewriteSourceIds() {
-  if (AUTO_REWRITE_SOURCE_IDS.size) return Array.from(AUTO_REWRITE_SOURCE_IDS);
+function defaultTitleTranslationSourceIds() {
   return fetcher.getSourcesMeta()
     .filter(source => source && source.enabled)
     .map(source => source.id)
@@ -2467,7 +2249,7 @@ function reloadFetcherAfterWorker() {
   }
 }
 
-function autoRewriteSourceIdsFromRefresh(refresh, job = {}) {
+function titleTranslationSourceIdsFromRefresh(refresh, job = {}) {
   if (!refresh || typeof refresh !== 'object') return [];
   if (!Number(refresh.changedEntryCount || 0)) return [];
   if (Array.isArray(refresh.changedSourceIds) && refresh.changedSourceIds.length) return refresh.changedSourceIds;
@@ -2478,11 +2260,11 @@ function autoRewriteSourceIdsFromRefresh(refresh, job = {}) {
   return [];
 }
 
-function queueAutoRewriteForRefresh(refresh, job = {}) {
-  const sourceIds = autoRewriteSourceIdsFromRefresh(refresh, job);
+function queueTitleTranslationForRefresh(refresh, job = {}) {
+  const sourceIds = titleTranslationSourceIdsFromRefresh(refresh, job);
   if (!sourceIds.length) return { started: false, skipped: 'no changed sources' };
-  return startAutoRewriteJob({
-    kind: 'auto-rewrite',
+  return startTitleTranslationJob({
+    kind: 'title-translation',
     sourceIds,
     reason: `after-${job.reason || 'refresh'}`,
   });
@@ -2526,24 +2308,14 @@ function finishAiJob({ result = null, error = null, code = 0, signal = '' } = {}
     finishedAt,
     error: error ? String(error.message || error).slice(0, 300) : (code ? `AI worker exited with code ${code}${signal ? ` (${signal})` : ''}` : ''),
   };
-  autoRewriteRunning = false;
-  autoRewriteLast = {
-    ...(result && result.autoRewrite || autoRewriteLast || {}),
-    translated: result && result.translated || 0,
-    sourceIds: aiJob && aiJob.sourceIds || [],
-    startedAt: autoRewriteLast && autoRewriteLast.startedAt || aiJob && aiJob.startedAt || finishedAt,
-    finishedAt,
-    running: false,
-    error: aiLast.error || '',
-  };
   aiWorker = null;
   aiJob = null;
   reloadFetcherAfterWorker();
   if (aiQueuedSourceIds.size) {
     const queued = Array.from(aiQueuedSourceIds);
     aiQueuedSourceIds.clear();
-    setTimeout(() => startAutoRewriteJob({
-      kind: 'auto-rewrite',
+    setTimeout(() => startTitleTranslationJob({
+      kind: 'title-translation',
       sourceIds: queued,
       reason: 'queued',
     }), 0);
@@ -2557,7 +2329,6 @@ function startFetchJob(job = {}) {
       running: true,
       job: refreshJob,
       progress: refreshProgress,
-      autoRewrite: { running: autoRewriteRunning, last: autoRewriteLast },
     };
   }
 
@@ -2613,7 +2384,7 @@ function startFetchJob(job = {}) {
         postProcessingQueued: false,
         error: '',
       };
-      const queued = queueAutoRewriteForRefresh(message.refresh, refreshJob);
+      const queued = queueTitleTranslationForRefresh(message.refresh, refreshJob);
       refreshLast.postProcessingQueued = Boolean(queued.started || queued.running);
       if (message.periodical && message.periodical.action === 'queued') {
         wakePeriodicalWorkerIfNeeded();
@@ -2643,13 +2414,12 @@ function startFetchJob(job = {}) {
     running: true,
     job: refreshJob,
     progress: refreshProgress,
-    autoRewrite: { running: autoRewriteRunning, last: autoRewriteLast },
   };
 }
 
-function startAutoRewriteJob(job = {}) {
-  const normalized = { ...normalizeBackgroundJob(job), kind: 'auto-rewrite' };
-  const sourceIds = normalized.sourceIds.length ? normalized.sourceIds : defaultAutoRewriteSourceIds();
+function startTitleTranslationJob(job = {}) {
+  const normalized = { ...normalizeBackgroundJob(job), kind: 'title-translation' };
+  const sourceIds = normalized.sourceIds.length ? normalized.sourceIds : defaultTitleTranslationSourceIds();
   const uniqueSourceIds = [...new Set(sourceIds)];
   if (!uniqueSourceIds.length) return { started: false, skipped: 'no sources configured' };
   if (aiWorker) {
@@ -2659,15 +2429,12 @@ function startAutoRewriteJob(job = {}) {
       running: true,
       queuedSourceIds: Array.from(aiQueuedSourceIds),
       job: aiJob,
-      autoRewrite: { running: autoRewriteRunning, last: autoRewriteLast },
     };
   }
 
   const startedAt = Date.now();
   aiJob = { ...normalized, sourceIds: uniqueSourceIds, startedAt };
   aiLast = null;
-  autoRewriteRunning = true;
-  autoRewriteLast = { sourceIds: uniqueSourceIds, startedAt, finishedAt: 0, running: true };
 
   const worker = fork(REFRESH_WORKER_PATH, [], {
     cwd: __dirname,
@@ -2690,27 +2457,6 @@ function startAutoRewriteJob(job = {}) {
   });
   worker.on('message', message => {
     if (!message || typeof message !== 'object') return;
-    if (message.type === 'autoRewriteStart') {
-      autoRewriteRunning = true;
-      autoRewriteLast = {
-        sourceIds: message.sourceIds || uniqueSourceIds,
-        startedAt: message.startedAt || startedAt,
-        finishedAt: 0,
-        running: true,
-      };
-      return;
-    }
-    if (message.type === 'autoRewriteDone') {
-      autoRewriteRunning = false;
-      autoRewriteLast = {
-        ...(message.autoRewrite || {}),
-        sourceIds: (autoRewriteLast && autoRewriteLast.sourceIds) || uniqueSourceIds,
-        startedAt: (autoRewriteLast && autoRewriteLast.startedAt) || startedAt,
-        finishedAt: message.finishedAt || Date.now(),
-        running: false,
-      };
-      return;
-    }
     if (message.type === 'done') {
       workerResult = message.result || {};
       return;
@@ -2733,13 +2479,12 @@ function startAutoRewriteJob(job = {}) {
     started: true,
     running: true,
     job: aiJob,
-    autoRewrite: { running: autoRewriteRunning, last: autoRewriteLast },
   };
 }
 
 function startBackgroundJob(job = {}) {
   const normalized = normalizeBackgroundJob(job);
-  if (normalized.kind === 'auto-rewrite') return startAutoRewriteJob(normalized);
+  if (normalized.kind === 'title-translation') return startTitleTranslationJob(normalized);
   return startFetchJob(normalized);
 }
 
@@ -2992,7 +2737,6 @@ app.get('/api/sources', (req, res) => {
     sources: fetcher.getSourcesMeta({ includeDisabled: isAdmin, includeConfig: isAdmin, includeBackfill: isAdmin }),
     refreshing,
     progress: refreshProgress,
-    autoRewrite: { running: autoRewriteRunning, last: autoRewriteLast },
     backgroundJob: backgroundJobState(),
   });
 });
@@ -3173,11 +2917,6 @@ app.get('/api/me/entry-states', requireLogin, (req, res) => {
   res.json({ states: store.getUserEntryStates(req.user.id) });
 });
 
-app.get('/api/me/comments', requireLogin, (req, res) => {
-  const limit = Math.max(1, Math.min(200, Number.parseInt(req.query.limit, 10) || 100));
-  res.json({ comments: store.getUserComments(req.user.id, { limit }) });
-});
-
 app.get('/api/me/annotations', requireLogin, (req, res) => {
   const limit = Math.max(1, Math.min(200, Number.parseInt(req.query.limit, 10) || 100));
   res.json({ annotations: store.getUserAnnotations(req.user.id, { limit }) });
@@ -3186,11 +2925,6 @@ app.get('/api/me/annotations', requireLogin, (req, res) => {
 app.get('/api/me/translations', requireLogin, (req, res) => {
   const limit = Math.max(1, Math.min(200, Number.parseInt(req.query.limit, 10) || 100));
   res.json({ translations: store.getUserTranslations(req.user.id, { limit }) });
-});
-
-app.get('/api/me/rewrites', requireLogin, (req, res) => {
-  const limit = Math.max(1, Math.min(200, Number.parseInt(req.query.limit, 10) || 100));
-  res.json({ rewrites: store.getUserRewrites(req.user.id, { limit }) });
 });
 
 app.get('/api/me/onepages', requireLogin, (req, res) => {
@@ -3385,7 +3119,6 @@ app.post('/api/admin/submission-requests/:id/approve', requireAdmin, async (req,
     });
     if (result.entry) {
       await translateSubmittedTitle(result.entry);
-      queueSubmittedRewrite(result.entry);
     }
     res.json({ ok: true, ...result });
   } catch (e) {
@@ -3691,27 +3424,18 @@ app.get('/api/contributors/:id', (req, res) => {
   if (!contributor) return res.status(404).json({ error: 'contributor not found' });
   const limit = Math.max(1, Math.min(200, Number.parseInt(req.query.limit, 10) || 100));
   const translations = store.getUserTranslations(contributor.id, { limit });
-  const rewrites = store.getUserRewrites(contributor.id, { limit });
   const onepages = store.getUserOnepages(contributor.id, { limit });
-  const comments = store.getUserComments(contributor.id, { limit });
-  const annotations = store.getUserAnnotations(contributor.id, { limit });
   const messages = store.getUserChatMessages(contributor.id, { limit });
   const likedEntries = store.getUserEntryReactions(contributor.id, { limit, reaction: 'like' });
   res.json({
     contributor,
     translations,
-    rewrites,
     onepages,
-    comments,
-    annotations,
     messages,
     likedEntries,
     counts: {
       translation: translations.length,
-      rewrite: rewrites.length,
       onepage: onepages.length,
-      annotations: annotations.length,
-      comments: comments.length,
       chat: messages.length,
       likes: likedEntries.length,
       helpful: Number(contributor.helpfulCount) || 0,
@@ -3998,36 +3722,6 @@ app.post('/api/entry/:id/translation', requireLogin, async (req, res) => {
   }
 });
 
-app.get('/api/entry/:id/rewrite', (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
-  res.json({ rewrite: rewriteResponse(entry, req.user, req.query.assetId) });
-});
-
-app.post('/api/entry/:id/rewrite', requireLogin, async (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
-  try {
-    const prepared = await prepareEntryForAiAsset(entry, 'Rewrite');
-    const result = await deepseek.rewriteEntry(prepared.entry, {
-      ...requestAiConfig(req),
-      author: requestAuthor(req),
-      userId: req.user.id,
-      force: Boolean(req.body && req.body.force),
-    });
-    res.json({
-      ...result,
-      rewrite: rewriteResponse(prepared.entry, req.user) || result.rewrite,
-      originalFetched: prepared.fetched,
-      officialSiteFetched: Boolean(prepared.officialSiteFetched),
-      originalFetchError: prepared.error || null,
-      entry: prepared.fetched ? publicEntryWithoutAutoAiMarker(prepared.entry) : undefined,
-    });
-  } catch (e) {
-    sendError(res, e, 'rewrite failed');
-  }
-});
-
 app.get('/api/entry/:id/onepage', (req, res) => {
   const entry = fetcher.getEntryById(req.params.id);
   if (!entry) return res.status(404).json({ error: 'entry not found' });
@@ -4080,7 +3774,7 @@ app.post('/api/entry/:id/assets/:type/helpful', requireLogin, (req, res) => {
   const entry = fetcher.getEntryById(req.params.id);
   if (!entry) return res.status(404).json({ error: 'entry not found' });
   const type = normalizeAssetDirectoryType(String(req.params.type || ''));
-  if (!['translation', 'rewrite', 'onepage'].includes(type)) {
+  if (!['translation', 'onepage'].includes(type)) {
     return res.status(404).json({ error: 'asset not found' });
   }
   try {
@@ -4095,7 +3789,7 @@ app.post('/api/entry/:id/assets/:type/helpful', requireLogin, (req, res) => {
         type: 'asset_helpful',
         objectType: type,
         entryId: entry.id,
-        fallbackMessage: `有人觉得你的${type === 'translation' ? '中文翻译' : type === 'onepage' ? '速览' : '创作草稿'}有用`,
+        fallbackMessage: `有人觉得你的${type === 'translation' ? '中文翻译' : '速览'}有用`,
       });
     }
     res.json({
@@ -4104,90 +3798,16 @@ app.post('/api/entry/:id/assets/:type/helpful', requireLogin, (req, res) => {
         helpfulByMe: Boolean(reaction.helpful_by_me),
       },
       translation: type === 'translation' ? translationResponse(entry, req.user, assetId) : undefined,
-      rewrite: type === 'rewrite' ? rewriteResponse(entry, req.user, assetId) : undefined,
     });
   } catch (e) {
     sendError(res, e, 'asset feedback failed');
   }
 });
 
-app.get('/api/entry/:id/comments', (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
-  res.json({ comments: store.getComments(entry.id, req.user) });
-});
-
-app.post('/api/entry/:id/comments', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
-  const body = String((req.body && req.body.body) || '').trim();
-  if (!body) return res.status(400).json({ error: 'comment body is required' });
-  const comment = store.addComment(entry.id, {
-    userId: req.user.id,
-    author: requestAuthor(req),
-    body,
-  });
-  res.json({ comment, comments: store.getComments(entry.id, req.user) });
-});
-
-app.patch('/api/entry/:id/comments/:commentId', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
-  try {
-    const comment = store.updateComment(entry.id, req.params.commentId, {
-      body: req.body && req.body.body,
-    }, req.user);
-    if (!comment) return res.status(404).json({ error: 'comment not found' });
-    res.json({ comment, comments: store.getComments(entry.id, req.user) });
-  } catch (e) {
-    sendError(res, e, 'update comment failed');
-  }
-});
-
-app.post('/api/entry/:id/comments/:commentId/helpful', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
-  try {
-    const helpful = req.body && typeof req.body.helpful === 'boolean'
-      ? req.body.helpful
-      : true;
-    const reaction = store.setCommentHelpful(entry.id, req.params.commentId, req.user.id, helpful);
-    if (!reaction) return res.status(404).json({ error: 'comment not found' });
-    if (helpful) {
-      notifyTarget(store.getCommentNotificationTarget(entry.id, req.params.commentId), req.user, {
-        type: 'comment_helpful',
-        objectType: 'comment',
-        entryId: entry.id,
-        fallbackMessage: '有人觉得你的点评有用',
-      });
-    }
-    res.json({
-      reaction: {
-        helpfulCount: Number(reaction.helpful_count) || 0,
-        helpfulByMe: Boolean(reaction.helpful_by_me),
-      },
-      comments: store.getComments(entry.id, req.user),
-    });
-  } catch (e) {
-    sendError(res, e, 'comment feedback failed');
-  }
-});
-
-app.delete('/api/entry/:id/comments/:commentId', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
-  try {
-    const deleted = store.deleteComment(entry.id, req.params.commentId, req.user);
-    if (!deleted) return res.status(404).json({ error: 'comment not found' });
-    res.json({ ok: true, comments: store.getComments(entry.id, req.user) });
-  } catch (e) {
-    sendError(res, e, 'delete comment failed');
-  }
-});
-
 app.get('/api/entry/:id/annotations', (req, res) => {
   const entry = fetcher.getEntryById(req.params.id);
   if (!entry) return res.status(404).json({ error: 'entry not found' });
+  res.setHeader('Cache-Control', 'private, no-store');
   res.json({ annotations: store.getAnnotations(entry.id, req.user) });
 });
 
@@ -4211,59 +3831,6 @@ app.post('/api/entry/:id/annotations', requireLogin, (req, res) => {
     res.json({ annotation, annotations: store.getAnnotations(entry.id, req.user) });
   } catch (e) {
     sendError(res, e, 'annotation failed');
-  }
-});
-
-app.post('/api/entry/:id/annotations/:annotationId/replies', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
-  try {
-    const body = String((req.body && req.body.body) || '').trim();
-    if (!body) return res.status(400).json({ error: 'reply body is required' });
-    const annotation = store.addAnnotationReply(entry.id, req.params.annotationId, {
-      userId: req.user.id,
-      author: requestAuthor(req),
-      body,
-    });
-    if (!annotation) return res.status(404).json({ error: 'annotation not found' });
-    notifyTarget(store.getAnnotationNotificationTarget(entry.id, req.params.annotationId, '回复了'), req.user, {
-      type: 'annotation_reply',
-      objectType: 'annotation',
-      entryId: entry.id,
-      fallbackMessage: '有人回复了你的划线点评',
-    });
-    res.json({ annotation, annotations: store.getAnnotations(entry.id, req.user) });
-  } catch (e) {
-    sendError(res, e, 'annotation reply failed');
-  }
-});
-
-app.post('/api/entry/:id/annotations/:annotationId/helpful', requireLogin, (req, res) => {
-  const entry = fetcher.getEntryById(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'entry not found' });
-  try {
-    const helpful = req.body && typeof req.body.helpful === 'boolean'
-      ? req.body.helpful
-      : true;
-    const reaction = store.setAnnotationHelpful(entry.id, req.params.annotationId, req.user.id, helpful);
-    if (!reaction) return res.status(404).json({ error: 'annotation not found' });
-    if (helpful) {
-      notifyTarget(store.getAnnotationNotificationTarget(entry.id, req.params.annotationId, '觉得'), req.user, {
-        type: 'annotation_helpful',
-        objectType: 'annotation',
-        entryId: entry.id,
-        fallbackMessage: '有人觉得你的划线点评有用',
-      });
-    }
-    res.json({
-      reaction: {
-        helpfulCount: Number(reaction.helpful_count) || 0,
-        helpfulByMe: Boolean(reaction.helpful_by_me),
-      },
-      annotations: store.getAnnotations(entry.id, req.user),
-    });
-  } catch (e) {
-    sendError(res, e, 'annotation feedback failed');
   }
 });
 
@@ -4350,17 +3917,6 @@ app.post('/api/translate-titles', requireAdmin, async (req, res) => {
   }
 });
 
-app.post('/api/auto-rewrite', requireAdmin, async (req, res) => {
-  try {
-    const requested = Array.isArray(req.body && req.body.sourceIds) ? req.body.sourceIds : [];
-    const sourceIds = requested.length ? requested : defaultAutoRewriteSourceIds();
-    const result = startBackgroundJob({ kind: 'auto-rewrite', sourceIds });
-    res.json({ autoRewrite: result });
-  } catch (e) {
-    sendError(res, e, 'auto rewrite failed');
-  }
-});
-
 app.post('/api/refresh', requireLogin, async (req, res) => {
   const { sourceId } = req.body || {};
   if (sourceId) {
@@ -4374,13 +3930,13 @@ app.post('/api/refresh', requireLogin, async (req, res) => {
       sourceId: src.id,
       sourceIds: [src.id],
     });
-    return res.json({ started: result.started, running: result.running, job: result.job, progress: result.progress, autoRewrite: result.autoRewrite });
+    return res.json({ started: result.started, running: result.running, job: result.job, progress: result.progress });
   }
   if (!req.user || req.user.role !== 'admin') {
     return res.status(403).json({ error: '需要管理员权限' });
   }
   const result = doRefreshAll();
-  res.json({ started: result.started, running: result.running, job: result.job, progress: result.progress, autoRewrite: result.autoRewrite });
+  res.json({ started: result.started, running: result.running, job: result.job, progress: result.progress });
 });
 
 app.post('/api/admin/source-catalog/:key/activate', requireAdmin, async (req, res) => {

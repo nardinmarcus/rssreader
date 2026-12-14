@@ -135,7 +135,7 @@ async function waitForBackgroundIdle(baseUrl, cookie, timeoutMs = 15000) {
     assert.equal(response.status, 200, JSON.stringify(body));
     latest = body;
     const background = body.backgroundJob || {};
-    if (!background.fetch?.running && !background.ai?.running && !body.refreshing && !body.autoRewrite?.running) {
+    if (!background.fetch?.running && !background.ai?.running && !body.refreshing) {
       return background;
     }
     await new Promise(resolve => setTimeout(resolve, 50));
@@ -584,39 +584,16 @@ test('legacy catalog WeChat Custom Sources fail closed when enabled before expli
     const nonFetchOnlyResult = JSON.parse(nonFetchOnlyWorker.stdout);
     assert.equal(nonFetchOnlyResult.refresh.status, 'stale');
     assert.equal(nonFetchOnlyResult.translated, 0);
-    assert.equal(nonFetchOnlyResult.autoRewrite.changed, 0);
+    assert.equal(nonFetchOnlyResult.autoRewrite, undefined);
     assert.deepEqual(readAiCalls(aiCapturePath), [],
-      'the actual non-fetch-only refresh worker also skips title translation and rewrite for the legacy source');
+      'the actual non-fetch-only refresh worker also skips title translation for the legacy source');
     assert.equal((JSON.parse(fs.readFileSync(sourceCapturePath, 'utf8')).requests || [])
       .filter(request => request.url === feedUrl).length, 0);
     const oldEntry = await jsonRequest(server.baseUrl, `/api/entry/${encodeURIComponent(legacyEntryId)}`);
     assert.equal(oldEntry.response.status, 200);
     assert.match(oldEntry.body.entry.content, /Legacy readable content remains available/);
 
-    const bulkRewrite = await jsonRequest(server.baseUrl, '/api/auto-rewrite', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
-      body: JSON.stringify({ sourceIds: [sourceId, archivedSourceId] }),
-    });
-    assert.equal(bulkRewrite.response.status, 200, JSON.stringify(bulkRewrite.body));
-    assert.equal(bulkRewrite.body.autoRewrite.started, true);
-    const bulkRewriteBackground = await waitForBackgroundIdle(server.baseUrl, cookie);
-    assert.equal(bulkRewriteBackground.ai.last.kind, 'auto-rewrite');
-    const bulkRewriteCalls = readAiCalls(aiCapturePath);
-    const bulkRewriteSummary = bulkRewriteCalls.map(call => {
-      const messages = Array.isArray(call.messages) ? call.messages : [];
-      const promptText = messages.map(message => String(message.content || '')).join('\\n');
-      const containsLegacyBody = promptText.includes(legacyBodyMarker);
-      const containsArchivedBody = promptText.includes(archivedBodyMarker);
-      return {
-        kind: containsLegacyBody || containsArchivedBody ? 'rewrite' : 'title-translation',
-        containsLegacyTitle: promptText.includes(legacyTitle),
-        containsLegacyBody,
-        containsArchivedTitle: promptText.includes(archivedTitle),
-        containsArchivedBody,
-      };
-    });
-
+    const callsBeforeTitleScan = readAiCalls(aiCapturePath).length;
     const bulkTitleScan = await jsonRequest(server.baseUrl, '/api/translate-titles', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie },
@@ -624,7 +601,7 @@ test('legacy catalog WeChat Custom Sources fail closed when enabled before expli
     });
     assert.equal(bulkTitleScan.response.status, 200, JSON.stringify(bulkTitleScan.body));
     assert.equal(bulkTitleScan.body.translated, 0);
-    const bulkTitleCalls = readAiCalls(aiCapturePath).slice(bulkRewriteCalls.length);
+    const bulkTitleCalls = readAiCalls(aiCapturePath).slice(callsBeforeTitleScan);
     const bulkTitleSummary = bulkTitleCalls.map(call => {
       const messages = Array.isArray(call.messages) ? call.messages : [];
       const promptText = messages.map(message => String(message.content || '')).join('\\n');
@@ -635,10 +612,8 @@ test('legacy catalog WeChat Custom Sources fail closed when enabled before expli
         containsArchivedBody: promptText.includes(archivedBodyMarker),
       };
     });
-    assert.deepEqual({ bulkRewrite: bulkRewriteSummary, bulkTitleScan: bulkTitleSummary }, {
-      bulkRewrite: [],
-      bulkTitleScan: [],
-    }, `unregistered catalog sources must be excluded from both bulk paths: ${JSON.stringify({ bulkRewrite: bulkRewriteSummary, bulkTitleScan: bulkTitleSummary })}`);
+    assert.deepEqual(bulkTitleSummary, [],
+      `unregistered catalog sources must be excluded from the bulk title scan: ${JSON.stringify(bulkTitleSummary)}`);
 
     const manualTranslation = await jsonRequest(server.baseUrl, `/api/entry/${encodeURIComponent(legacyEntryId)}/translation`, {
       method: 'POST',
@@ -647,7 +622,7 @@ test('legacy catalog WeChat Custom Sources fail closed when enabled before expli
     });
     assert.equal(manualTranslation.response.status, 200, JSON.stringify(manualTranslation.body));
     const explicitCalls = readAiCalls(aiCapturePath);
-    assert.equal(explicitCalls.length, bulkRewriteCalls.length + bulkTitleCalls.length + 1,
+    assert.equal(explicitCalls.length, callsBeforeTitleScan + bulkTitleCalls.length + 1,
       'explicit per-entry translation is still available on an unregistered legacy source');
     assert.ok(explicitCalls.at(-1).messages.some(message => String(message.content || '').includes(legacyTitle)));
 
@@ -897,14 +872,12 @@ test('administrator activates a WeChat catalog key into one readable Custom Sour
   }
 });
 
-test('successful WeChat translation, rewrite, and onepage responses omit the internal AI exclusion marker', { timeout: 60000 }, async () => {
+test('successful WeChat translation and onepage responses omit the internal AI exclusion marker', { timeout: 60000 }, async () => {
   const dataDir = createTempDataDir();
   const sourceCapturePath = path.join(dataDir, 'source-requests.json');
   const translationCapturePath = path.join(dataDir, 'translation-ai-request.json');
-  const rewriteCapturePath = path.join(dataDir, 'rewrite-ai-request.json');
   const onepageCapturePath = path.join(dataDir, 'onepage-ai-request.json');
   const sourcePreloadPath = path.join(__dirname, 'helpers', 'mock-source-ingestion-preload.js');
-  const rewritePreloadPath = path.join(__dirname, 'helpers', 'mock-ai-preload.js');
   const onepagePreloadPath = path.join(__dirname, 'helpers', 'mock-onepage-preload.js');
   const catalogUrl = 'https://catalog-fixtures.example/opml/bestblogs_wechat2rss.xml';
   const catalogKey = 'wechat:2d790e38f8af54c5af77fa5fed687a7c66d34c22';
@@ -912,18 +885,16 @@ test('successful WeChat translation, rewrite, and onepage responses omit the int
   let sourceId = '';
   const testEntries = [
     { id: 'privacy-translation-entry', mid: '7001', action: 'translation' },
-    { id: 'privacy-rewrite-entry', mid: '7002', action: 'rewrite' },
     { id: 'privacy-onepage-entry', mid: '7003', action: 'onepage' },
   ];
   const versionedEntry = { id: 'privacy-versioned-translation-entry', mid: '7004' };
   let server = null;
   try {
     server = await startServer(dataDir, {
-      NODE_OPTIONS: `--require=${sourcePreloadPath} --require=${rewritePreloadPath} --require=${onepagePreloadPath}`,
+      NODE_OPTIONS: `--require=${sourcePreloadPath} --require=${onepagePreloadPath}`,
       MOCK_SOURCE_INGESTION_CAPTURE_PATH: sourceCapturePath,
       MOCK_SOURCE_INGESTION_AI_CAPTURE_PATH: translationCapturePath,
       MOCK_SOURCE_WECHAT_ORIGINAL_MODE: 'success',
-      MOCK_AI_CAPTURE_PATH: rewriteCapturePath,
       MOCK_ONEPAGE_CAPTURE_PATH: onepageCapturePath,
       SOURCE_CATALOG_FEED_URL: catalogUrl,
       SOURCE_CATALOG_REFRESH_INTERVAL_MS: '-1',
@@ -997,8 +968,7 @@ test('successful WeChat translation, rewrite, and onepage responses omit the int
         method: 'POST',
         headers: aiHeaders(
           item.action === 'translation' ? 'https://mock-source-ai.example/v1'
-            : item.action === 'rewrite' ? 'https://mock-ai.example/v1'
-              : 'https://mock-onepage.example/v1',
+            : 'https://mock-onepage.example/v1',
           `mock-${item.action}-model`,
         ),
         body: JSON.stringify({ force: true }),
@@ -1012,7 +982,6 @@ test('successful WeChat translation, rewrite, and onepage responses omit the int
         originalFetched: Boolean(entry && String(entry.content || '').includes('deliberately distinct from the short feed summary')),
       });
       if (item.action === 'translation') assert.ok(Array.isArray(result.body.translation.content));
-      if (item.action === 'rewrite') assert.match(result.body.rewrite.body, /## Namoo 风格草稿/);
       if (item.action === 'onepage') assert.match(result.body.onepage.html, /onepage-shell/);
     }
 
@@ -1023,11 +992,10 @@ test('successful WeChat translation, rewrite, and onepage responses omit the int
       originalFetched: true,
     })));
     assert.ok(fs.existsSync(translationCapturePath), 'translation request reached the mocked AI supplier');
-    assert.ok(fs.existsSync(rewriteCapturePath), 'rewrite request reached the mocked AI supplier');
     assert.ok(fs.existsSync(onepageCapturePath), 'onepage request reached the mocked AI supplier');
     const originalRequests = JSON.parse(fs.readFileSync(sourceCapturePath, 'utf8')).requests
       .filter(request => request.url.includes('mp.weixin.qq.com'));
-    assert.deepEqual(originalRequests.map(request => new URL(request.url).searchParams.get('mid')).sort(), ['7001', '7002', '7003']);
+    assert.deepEqual(originalRequests.map(request => new URL(request.url).searchParams.get('mid')).sort(), ['7001', '7003']);
 
     const finalDatabase = new DatabaseSync(path.join(dataDir, 'qmreader.sqlite'));
     try {
@@ -1061,7 +1029,7 @@ test('successful WeChat translation, rewrite, and onepage responses omit the int
         .filter(request => request.url.includes('mp.weixin.qq.com'))
         .map(request => new URL(request.url).searchParams.get('mid'))
         .sort();
-      assert.deepEqual(allOriginalMidValues, ['7001', '7002', '7003', '7004']);
+      assert.deepEqual(allOriginalMidValues, ['7001', '7003', '7004']);
     } finally {
       versionedDatabase.close();
     }
@@ -1941,7 +1909,7 @@ test('repeated bulk title scans do not let blocked WeChat rows starve older ordi
           ordinarySourceId,
           eligibleTitle,
           ordinaryTimestamp,
-          '<p>Too short for rewrite; title scan only.</p>',
+          '<p>Short body; title scan only.</p>',
           'older-ordinary-title-hash',
           null,
           'unknown',
@@ -1987,25 +1955,11 @@ test('repeated bulk title scans do not let blocked WeChat rows starve older ordi
       await recordScan(beforeCount);
     }
 
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const beforeCount = readAiCalls(aiCapturePath).length;
-      const bulk = await jsonRequest(server.baseUrl, '/api/auto-rewrite', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: cookie },
-        body: JSON.stringify({ sourceIds: [ordinarySourceId] }),
-      });
-      assert.equal(bulk.response.status, 200, JSON.stringify(bulk.body));
-      assert.equal(bulk.body.autoRewrite.started, true);
-      const background = await waitForBackgroundIdle(server.baseUrl, cookie);
-      assert.equal(background.ai.last.kind, 'auto-rewrite');
-      await recordScan(beforeCount);
-    }
-
-    assert.deepEqual(scanEvidence, Array.from({ length: 4 }, () => ({
+    assert.deepEqual(scanEvidence, Array.from({ length: 2 }, () => ({
       calls: 1,
       eligibleTitleHits: 1,
       blockedTitleMentions: 0,
-    })), 'both title scans must exclude blocked source IDs before SQL LIMIT, on every repeated run');
+    })), 'title scans must exclude blocked source IDs before SQL LIMIT, on every repeated run');
     const finalDatabase = new DatabaseSync(path.join(dataDir, 'qmreader.sqlite'));
     try {
       assert.equal(finalDatabase.prepare('SELECT title_zh FROM entry_translations WHERE entry_id = ?').get('older-ordinary-title-entry'), undefined,
@@ -2095,7 +2049,7 @@ test('the real refresh and AI worker skip future WeChat summary/unknown bodies b
     const background = await waitForBackgroundIdle(server.baseUrl, cookie);
     assert.ok(background.fetch.last.refresh.changedEntryCount > 0,
       'the actual fetch worker imports the post-cutoff feed item');
-    assert.equal(background.ai.last.kind, 'auto-rewrite',
+    assert.equal(background.ai.last.kind, 'title-translation',
       'the parent dispatches the actual automatic-AI worker after refresh');
 
     const entries = readIngestionDatabase(dataDir, sourceId).entries;
@@ -2113,8 +2067,8 @@ test('the real refresh and AI worker skip future WeChat summary/unknown bodies b
     const capturedPrompt = calls.flatMap(call => call.messages || [])
       .map(message => String(message.content || ''))
       .join('\n');
-    assert.match(capturedPrompt, /This feed-provided article body remains an excerpt/,
-      'the future feed-body control reaches automatic rewriting');
+    assert.match(capturedPrompt, /A new WeChat article after activation/,
+      'the future feed-body control reaches automatic title translation');
     for (const [id] of untrusted) {
       assert.doesNotMatch(capturedPrompt, new RegExp(`${id.toUpperCase()}_BODY_MUST_NOT_REACH_AUTOMATIC_AI`));
     }
@@ -2174,12 +2128,12 @@ test('historical exclusion survives refresh and restart through the real parent 
     assert.equal(firstRefresh.response.status, 200, JSON.stringify(firstRefresh.body));
     const firstIdle = await waitForBackgroundIdle(server.baseUrl, cookie);
     assert.ok(firstIdle.fetch.last.refresh.changedEntryCount > 0, 'actual refresh worker reported a changed historical entry');
-    assert.equal(firstIdle.ai.last.kind, 'auto-rewrite', 'the parent dispatched its actual post-refresh AI worker');
+    assert.equal(firstIdle.ai.last.kind, 'title-translation', 'the parent dispatched its actual post-refresh AI worker');
     let current = readIngestionDatabase(dataDir, sourceId);
     const firstHistorical = current.entries.find(entry => entry.title === 'A historical WeChat article 1');
     assert.ok(firstHistorical);
     assert.equal(firstHistorical.auto_ai_excluded_at, initial.ingestion.activation_cutoff);
-    assert.deepEqual(readAiCalls(aiCapturePath), [], 'title and rewrite scans made zero external AI calls after parent scheduling');
+    assert.deepEqual(readAiCalls(aiCapturePath), [], 'title scans made zero external AI calls after parent scheduling');
 
     await stopServer(server);
     server = await startServer(dataDir, serverEnv);
@@ -2193,13 +2147,13 @@ test('historical exclusion survives refresh and restart through the real parent 
     assert.equal(restartedRefresh.response.status, 200, JSON.stringify(restartedRefresh.body));
     const restartedIdle = await waitForBackgroundIdle(server.baseUrl, cookie);
     assert.ok(restartedIdle.fetch.last.refresh.changedEntryCount > 0);
-    assert.equal(restartedIdle.ai.last.kind, 'auto-rewrite');
+    assert.equal(restartedIdle.ai.last.kind, 'title-translation');
     current = readIngestionDatabase(dataDir, sourceId);
     const secondHistorical = current.entries.find(entry => entry.title === 'A historical WeChat article 2');
     assert.ok(secondHistorical);
     assert.equal(secondHistorical.auto_ai_excluded_at, initial.ingestion.activation_cutoff,
       'restart and a later refresh cannot reset the original activation cutoff');
-    assert.deepEqual(readAiCalls(aiCapturePath), [], 'restarted title/rewrite scans still make no automatic AI calls');
+    assert.deepEqual(readAiCalls(aiCapturePath), [], 'restarted title scans still make no automatic AI calls');
 
     const initialArticle = current.entries.find(entry => entry.title === 'How product teams validate real user needs');
     const manualTranslation = await jsonRequest(server.baseUrl, `/api/entry/${encodeURIComponent(initialArticle.id)}/translation`, {
@@ -2266,77 +2220,6 @@ test('an administrator password changed in the UI survives a server restart', { 
       body: JSON.stringify({ email: 'admin@example.com', password: changedPassword }),
     });
     assert.equal(changedLogin.response.status, 200, JSON.stringify(changedLogin.body));
-  } finally {
-    await stopServer(server);
-    fs.rmSync(dataDir, { recursive: true, force: true });
-  }
-});
-
-test('Namoo creation draft runs through the authenticated API and persists the mock model result', { timeout: 30000 }, async () => {
-  const dataDir = createTempDataDir();
-  const capturePath = path.join(dataDir, 'mock-ai-request.json');
-  const preloadPath = path.join(__dirname, 'helpers', 'mock-ai-preload.js');
-  const entryId = 'namoo-draft-e2e-entry';
-  const sourceText = '这是一段用于端到端测试的 AI 资料。'.repeat(80);
-  seedCacheFixture(dataDir, {
-    openai: {
-      fetchedAt: Date.now(),
-      feedUrl: 'https://openai.com/news/rss.xml',
-      feedTitle: 'OpenAI News',
-      status: 'ok',
-      error: null,
-      entries: [{
-        id: entryId,
-        sourceId: 'openai',
-        title: 'A testable AI creation workflow',
-        link: 'https://example.com/ai-workflow',
-        author: 'Example Author',
-        published: new Date().toISOString(),
-        publishedTs: Date.now(),
-        summary: sourceText.slice(0, 300),
-        content: `<p>${sourceText}</p>`,
-      }],
-    },
-  });
-
-  let server = null;
-  try {
-    server = await startServer(dataDir, {
-      NODE_OPTIONS: `--require=${preloadPath}`,
-      MOCK_AI_CAPTURE_PATH: capturePath,
-    });
-    const cookie = await adminCookie(server.baseUrl);
-    const generated = await jsonRequest(server.baseUrl, `/api/entry/${entryId}/rewrite`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Cookie: cookie,
-        'X-AI-Key': 'mock-key',
-        'X-AI-Provider': 'openai-compatible',
-        'X-AI-Provider-Name': 'Mock AI',
-        'X-AI-Provider-Type': 'openai_compatible',
-        'X-AI-Base-URL': 'https://mock-ai.example/v1',
-        'X-AI-Model': 'mock-model',
-      },
-      body: JSON.stringify({ force: true }),
-    });
-    assert.equal(generated.response.status, 200, JSON.stringify(generated.body));
-    assert.match(generated.body.rewrite.body, /## Namoo 风格草稿/);
-    assert.match(generated.body.rewrite.body, /\[需要 Namoo 补充：亲自使用后的判断和具体案例\]/);
-    assert.match(generated.body.rewrite.body, /\[原文链接\]\(https:\/\/example\.com\/ai-workflow\)/);
-    assert.equal(generated.body.rewrite.model, 'mock-model');
-    assert.equal(generated.body.rewrite.createdBy, '大月 Namoo');
-
-    const requestPayload = JSON.parse(fs.readFileSync(capturePath, 'utf8'));
-    assert.match(requestPayload.messages[0].content, /## 为什么值得写/);
-    assert.match(requestPayload.messages[0].content, /不得替大月编造第一手观察/);
-    assert.match(requestPayload.messages[1].content, /A testable AI creation workflow/);
-
-    await stopServer(server);
-    server = await startServer(dataDir, { NODE_OPTIONS: '', MOCK_AI_CAPTURE_PATH: '' });
-    const persisted = await jsonRequest(server.baseUrl, `/api/entry/${entryId}/rewrite`);
-    assert.equal(persisted.response.status, 200);
-    assert.match(persisted.body.rewrite.body, /## 发布前检查/);
   } finally {
     await stopServer(server);
     fs.rmSync(dataDir, { recursive: true, force: true });

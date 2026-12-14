@@ -67,7 +67,7 @@ function buildLatetalkItems(state) {
       <guid isPermaLink="false">latetalk-guid-190</guid>
       <pubDate>${new Date(futureTs).toUTCString()}</pubDate>
       <itunes:author>晚点 LatePost</itunes:author>
-      <content:encoded><![CDATA[<p>Episode 190 show notes published after activation cutoff. Enough text to pass auto-rewrite minimum length thresholds cleanly.</p>]]></content:encoded>
+      <content:encoded><![CDATA[<p>Episode 190 show notes published after activation cutoff. Enough text to look like real show notes.</p>]]></content:encoded>
       <enclosure url="https://aphid.fireside.fm/d/1437767933/latetalk/ep-190.mp3" length="12345678" type="audio/mpeg" />
     </item>`);
   }

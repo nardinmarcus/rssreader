@@ -77,14 +77,14 @@ function deferred() {
 function productionFixture() {
   const f = fixture();
   const requests = [];
-  const state = { me: { id: 'me' }, contributor: { sort: 'latest', tab: 'comments' }, entries: [], dashboardTab: 'profile' };
+  const state = { me: { id: 'me' }, contributor: { sort: 'latest', tab: 'translation' }, entries: [], dashboardTab: 'profile' };
   f.root.NamooWorkspaceNavigation = { createWorkspaceNavigation };
   f.root.location = { pathname: '/', href: 'https://reader.invalid/' };
   return { ...f, requests, context: {
     window: f.root, document: f.root.document, history: f.root.history, state,
     $: selector => f.root.document.querySelector(selector),
     api: (url, options = {}) => { const pending = deferred(); requests.push({ url, options, ...pending }); return pending.promise; },
-    normalizeContributorAssetSort: x => x, normalizeUserAssetTab: x => x,
+    normalizeContributorAssetSort: x => x, normalizeUserAssetTab: x => x, normalizeContributorTab: x => x,
     renderContributorAssets() {}, contributorPageTitle: () => state.contributor.profile?.name || 'loading',
     contributorUrlFor: id => `/contributors/${id}`, escapeHtml: x => x,
     wechatContentScopeLabel: () => '', wechatHistoryCoverageLabel: () => '', sourceCoverageNoticeLabel: () => '',
@@ -130,7 +130,7 @@ test('real entry-by-id opener takes ownership before fetching an absent entry', 
   await contributor;
 });
 
-for (const name of ['loadRewrite', 'loadOnepage', 'loadAnnotations', 'loadComments', 'loadAgentMessages']) {
+for (const name of ['loadOnepage', 'loadAnnotations', 'loadAgentMessages']) {
   for (const outcome of ['success', 'error']) {
     test(`real ${name} ignores late ${outcome} including catch/finally after A-B-A`, async () => {
       const f = productionFixture();
@@ -138,25 +138,22 @@ for (const name of ['loadRewrite', 'loadOnepage', 'loadAnnotations', 'loadCommen
       const c = f.context;
       c.state.activeEntry = { id: 'A' };
       c.getWorkspaceNavigation = () => f.navigation;
-      for (const render of ['renderRewrite', 'renderOnepage', 'renderAnnotations', 'renderComments', 'renderAgent', 'renderList', 'maybeGenerateRewriteAfterLoad']) {
+      for (const render of ['renderOnepage', 'renderAnnotations', 'renderAgent', 'renderList']) {
         c[render] = () => rendered.push(render);
       }
       c.updateEntryAssets = () => rendered.push('assets');
       c.entryAssetHelpfulPatch = () => ({});
-      c.annotationAssetPatch = () => ({});
       appFunctions(c, [name]);
       f.navigation.go('reading');
       const loading = c[name]({ id: 'A' });
       f.navigation.go('dashboard');
       f.navigation.go('reading');
-      c.state.rewriteLoading = true;
       c.state.onepageLoading = true;
       rendered.length = 0;
       if (outcome === 'error') f.requests[0].reject(new Error('obsolete'));
-      else f.requests[0].resolve({ rewrite: { body: 'old' }, onepage: {}, annotations: [], comments: [], messages: [] });
+      else f.requests[0].resolve({ onepage: {}, annotations: [], messages: [] });
       await loading;
       assert.deepEqual(rendered, []);
-      assert.equal(c.state.rewriteLoading, true);
       assert.equal(c.state.onepageLoading, true);
     });
   }
@@ -240,9 +237,9 @@ test('real article opener never paints first A content after A-contributor-A', a
   c.document.getElementById = id => c.$(`#${id}`);
   c.document.querySelector('#app').classList.add = () => {};
   for (const name of ['resetTranslationRequestState', 'recordEntryView', 'syncEntryState', 'persist',
-    'renderAdminEntryControls', 'renderTitle', 'updateRewriteUiLabels', 'renderReaderStatsUi', 'hideAnnotationPopover',
+    'renderAdminEntryControls', 'renderTitle', 'renderReaderStatsUi', 'hideAnnotationPopover',
     'renderReaderAssets', 'renderReaderAssetSummary', 'updateFetchOriginalButton', 'setReaderTab',
-    'loadTranslation', 'loadRewrite', 'loadOnepage', 'loadAnnotations', 'loadComments', 'loadAgentMessages',
+    'loadTranslation', 'loadOnepage', 'loadAnnotations', 'loadAgentMessages',
     'syncReaderUrl', 'normalizeReaderWorkbenchLayout', 'applyReaderPrefs', 'renderAgent', 'renderEntryStateUi']) c[name] = () => {};
   // Add DOM class operations used by the real renderer.
   const select = c.$;
@@ -278,29 +275,6 @@ test('queued asset-jump scroll does not revive first A after A-B-A', () => {
   assert.deepEqual(jumps, []);
   assert.equal(c.state.pendingAssetJump, 'translation');
 });
-
-for (const outcome of ['success', 'error']) {
-  test(`an already-started rewrite continues but cannot publish late ${outcome} into a new workspace`, async () => {
-    const f = productionFixture();
-    const effects = [];
-    Object.assign(f.context, {
-      getWorkspaceNavigation: () => f.navigation, requireAuth: () => true,
-      setReaderTab: () => effects.push('tab'), rewriteAiConfig: () => ({}),
-      rewriteUiCopy: () => ({}), applyServerEntryUpdate: () => effects.push('entry'),
-      renderRewrite: () => effects.push('render'), toast: () => effects.push('toast'),
-    });
-    f.context.state.activeEntry = { id: 'A' };
-    const c = appFunctions(f.context, ['generateRewrite']);
-    const generation = c.generateRewrite();
-    assert.equal(f.requests[0].url, '/api/entry/A/rewrite');
-    f.navigation.go('contributor');
-    effects.length = 0;
-    if (outcome === 'error') f.requests[0].reject(new Error('obsolete'));
-    else f.requests[0].resolve({});
-    await generation;
-    assert.deepEqual(effects, []);
-  });
-}
 
 test('queued real annotation animation-frame scroll belongs to the visit that scheduled it', () => {
   const f = productionFixture();
@@ -359,26 +333,24 @@ function retainedReaderFixture() {
   Object.assign(c, {
     $$: () => [], clearTimeout() {},
     requireAuth: () => true, hasUsableAiConfig: () => true,
-    rewriteAiConfig: () => ({}), onepageAiConfig: () => ({}), translationAiConfig: () => ({}),
-    rewriteUiCopy: () => ({ action: '生成', generating: '生成中' }),
+    onepageAiConfig: () => ({}), translationAiConfig: () => ({}),
     setReaderTab: tab => { c.state.readerTab = tab; },
     isVersionedTranslationEnvelope: () => false,
     readerUrlFor: () => '/articles/A', readerRouteTitle: () => 'Article A', listUrlFor: () => '/', listRouteTitle: () => 'List',
   });
-  for (const name of ['updateRewriteUiLabels', 'renderReaderStatsUi', 'renderAssetHelpfulButton',
+  for (const name of ['renderReaderStatsUi', 'renderAssetHelpfulButton',
     'setTranslationJobStatus', 'updateEntryAssets', 'renderList', 'renderReaderAssetSummary',
-    'renderAnnotations', 'renderComments', 'renderAgent', 'annotationAssetPatch', 'renderAiProfileSelect']) c[name] = () => {};
+    'renderAnnotations', 'renderAgent', 'renderAiProfileSelect']) c[name] = () => {};
   appFunctions(c, ['getWorkspaceNavigation', 'prepareWorkspaceRestore', 'setWorkspacePage',
     'resumeRetainedReader', 'loadOriginalContent', 'loadReaderRelatedData', 'observeOriginalFetch', 'openMyCommentsModal', 'loadMyComments', 'closeMyCommentsModal', 'openContributor', 'loadContributor', 'closeContributorModal',
-    'generateRewrite', 'generateOnepage', 'generateTranslation', 'loadRewrite', 'loadOnepage', 'loadTranslation',
-    'loadAnnotations', 'loadComments', 'loadAgentMessages',
-    'renderRewrite', 'renderOnepage', 'renderTranslation', 'onepageCanGenerate', 'entryAssetHasContent',
-    'resetTranslationRequestState', 'currentTranslationAssetId', 'isTranslationRequestCurrent', 'maybeGenerateRewriteAfterLoad']);
+    'generateOnepage', 'generateTranslation', 'loadOnepage', 'loadTranslation',
+    'loadAnnotations', 'loadAgentMessages',
+    'renderOnepage', 'renderTranslation', 'onepageCanGenerate', 'entryAssetHasContent',
+    'resetTranslationRequestState', 'currentTranslationAssetId', 'isTranslationRequestCurrent']);
   return { ...f, c };
 }
 
 for (const [generate, flag, button] of [
-  ['generateRewrite', 'rewriteGenerating', '#reader-rewrite'],
   ['generateOnepage', 'onepageGenerating', '#reader-onepage'],
   ['generateTranslation', 'translationGenerating', '#reader-bilingual'],
 ]) {
@@ -394,7 +366,6 @@ for (const [generate, flag, button] of [
         root.location.pathname = view === 'personal' ? '/me' : '/contributors/B';
         const beforeReturn = requests.length;
         c.state.pendingTranslationGenerate = true;
-        c.state.pendingRewriteGenerate = true;
         const returning = view === 'personal' ? c.closeMyCommentsModal() : c.closeContributorModal();
         requests.slice(beforeReturn).forEach(request => request.resolve({}));
         await returning;
@@ -404,13 +375,12 @@ for (const [generate, flag, button] of [
         assert.equal(c.state[flag], false);
         assert.equal(c.$(button).disabled, false);
         assert.equal(c.state.translationLoading, false);
-        assert.equal(c.state.rewriteLoading, false);
         assert.equal(c.state.onepageLoading, false);
-        assert.equal(c.state.readerTab, generate === 'generateRewrite' ? 'rewrite' : generate === 'generateOnepage' ? 'onepage' : 'translation');
+        assert.equal(c.state.readerTab, generate === 'generateOnepage' ? 'onepage' : 'translation');
         assert.equal(requests.filter(request => request.options.method === 'POST').length, 1);
         assert.deepEqual(requests.slice(beforeReturn).map(request => request.url).sort(),
-          ['/api/entry/A/annotations', '/api/entry/A/chat', '/api/entry/A/comments',
-            '/api/entry/A/onepage', '/api/entry/A/rewrite', '/api/entry/A/translation']);
+          ['/api/entry/A/annotations', '/api/entry/A/chat',
+            '/api/entry/A/onepage', '/api/entry/A/translation']);
         const retry = c[generate]();
         assert.equal(requests.filter(request => request.options.method === 'POST').length, 2);
         requests.at(-1).resolve({});
@@ -423,19 +393,19 @@ for (const [generate, flag, button] of [
 for (const view of ['personal', 'contributor']) {
   test(`return from ${view} clears abandoned loader state even when fresh asset reads fail`, async () => {
     const { c, requests, root } = retainedReaderFixture();
-    const oldLoads = [c.loadTranslation(c.state.activeEntry), c.loadRewrite(c.state.activeEntry), c.loadOnepage(c.state.activeEntry)];
+    const oldLoads = [c.loadTranslation(c.state.activeEntry), c.loadOnepage(c.state.activeEntry)];
     const away = view === 'personal' ? c.openMyCommentsModal() : c.openContributor('B');
-    requests.slice(3).forEach(request => request.resolve({}));
+    requests.slice(2).forEach(request => request.resolve({}));
     await away;
     root.location.pathname = view === 'personal' ? '/me' : '/contributors/B';
     const beforeReturn = requests.length;
     const returning = view === 'personal' ? c.closeMyCommentsModal() : c.closeContributorModal();
     requests.slice(beforeReturn).forEach(request => request.reject(new Error('current read failed')));
     await returning;
-    requests.slice(0, 3).forEach(request => request.reject(new Error('abandoned read failed')));
+    requests.slice(0, 2).forEach(request => request.reject(new Error('abandoned read failed')));
     await Promise.all(oldLoads);
-    for (const field of ['translationLoading', 'rewriteLoading', 'onepageLoading']) assert.equal(c.state[field], false);
-    for (const selector of ['#reader-bilingual', '#reader-rewrite', '#reader-onepage']) assert.equal(c.$(selector).disabled, false);
+    for (const field of ['translationLoading', 'onepageLoading']) assert.equal(c.state[field], false);
+    for (const selector of ['#reader-bilingual', '#reader-onepage']) assert.equal(c.$(selector).disabled, false);
     assert.equal(requests.filter(request => request.options.method === 'POST').length, 0);
   });
 }
@@ -462,10 +432,10 @@ for (const view of ['personal', 'contributor']) {
           'hideAnnotationPopover', 'renderReaderAssets', 'updateFetchOriginalButton', 'syncReaderUrl', 'normalizeReaderWorkbenchLayout',
           'applyReaderPrefs', 'renderAgent', 'renderEntryStateUi']) c[name] = () => {};
         appFunctions(c, ['openEntry', 'loadEntry', 'loadOriginalContent', 'loadReaderRelatedData', 'observeOriginalFetch']);
-        const opening = c.openEntry({ id: 'A', summary: 'fallback' }, { tab: 'rewrite' });
+        const opening = c.openEntry({ id: 'A', summary: 'fallback' }, { tab: 'onepage' });
         const oldDetail = requests.find(request => request.url === '/api/entry/A');
         const readerReads = ['/api/entry/A', '/api/entry/A/annotations', '/api/entry/A/chat',
-          '/api/entry/A/comments', '/api/entry/A/onepage', '/api/entry/A/rewrite', '/api/entry/A/translation'];
+          '/api/entry/A/onepage', '/api/entry/A/translation'];
         assert.deepEqual(requests.map(request => request.url).sort(), readerReads);
         const away = view === 'personal' ? c.openMyCommentsModal() : c.openContributor('B');
         requests.filter(request => request !== oldDetail).forEach(request => request.resolve({}));
@@ -486,7 +456,7 @@ for (const view of ['personal', 'contributor']) {
         else freshDetail.resolve({ entry: { id: 'A', content: 'current body' } });
         await returning;
         assert.deepEqual(painted, [['A', freshOutcome === 'error' ? 'fallback' : 'current body']]);
-        assert.equal(c.state.readerTab, 'rewrite');
+        assert.equal(c.state.readerTab, 'onepage');
         assert.equal(c.$('#reader-content').innerHTML.includes('加载内容中'), false);
         if (freshOutcome === 'error') {
           const retryAway = view === 'personal' ? c.openMyCommentsModal() : c.openContributor('B');
@@ -510,7 +480,6 @@ for (const view of ['personal', 'contributor']) {
 
 for (const [loader, field, endpoint, responseField] of [
   ['loadAnnotations', 'annotations', 'annotations', 'annotations'],
-  ['loadComments', 'comments', 'comments', 'comments'],
   ['loadAgentMessages', 'agentMessages', 'chat', 'messages'],
 ]) {
   for (const view of ['personal', 'contributor']) {
@@ -519,10 +488,9 @@ for (const [loader, field, endpoint, responseField] of [
         test(`retained ${field} from ${view}: old ${oldOutcome}, fresh ${freshOutcome}`, async () => {
           const { c, requests, root } = retainedReaderFixture();
           const renders = [];
-          const renderer = field === 'annotations' ? 'renderAnnotations' : field === 'comments' ? 'renderComments' : 'renderAgent';
+          const renderer = field === 'annotations' ? 'renderAnnotations' : 'renderAgent';
           c[renderer] = () => renders.push(JSON.stringify(c.state[field]));
-          c.state.readerTab = 'rewrite';
-          c.state.pendingCommentId = 'comment-focus';
+          c.state.readerTab = 'onepage';
           c.state.pendingAnnotationId = 'annotation-focus';
           c.state.pendingChatMessageId = 'chat-focus';
           const oldLoad = c[loader](c.state.activeEntry);
@@ -547,8 +515,7 @@ for (const [loader, field, endpoint, responseField] of [
           await returning;
           assert.deepEqual(Array.from(c.state[field]), freshOutcome === 'error' ? [] : [{ id: 'current' }]);
           assert.equal(renders.length, renderCount + 1, 'new success/catch renders its result');
-          assert.equal(c.state.readerTab, 'rewrite');
-          assert.equal(c.state.pendingCommentId, 'comment-focus');
+          assert.equal(c.state.readerTab, 'onepage');
           assert.equal(c.state.pendingAnnotationId, 'annotation-focus');
           assert.equal(c.state.pendingChatMessageId, 'chat-focus');
           assert.equal(requests.filter(request => request.options.method === 'POST').length, 0);

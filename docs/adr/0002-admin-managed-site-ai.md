@@ -16,7 +16,7 @@ accepted
 ## Decision
 
 - `site_ai_providers` holds id, name, protocol (`openai_compatible` or `anthropic_compatible`), base URL, model list, enabled flag, and the API key as AES-256-GCM ciphertext. The cipher key is derived from `AI_SECRETS_KEY` with HKDF, and the provider id is bound as additional authenticated data so ciphertext cannot be moved between rows.
-- `site_ai_routes` holds one `default` route and optional routes for `title`, `translation`, `rewrite`, `onepage`, `chat`, and `periodical`. A task without its own route follows the default.
+- `site_ai_routes` holds one `default` route and optional routes for `title`, `translation`, `onepage`, `chat`, and `periodical`. (A former `rewrite` route may remain in older databases; it is ignored.) A task without its own route follows the default.
 - `getConfig` resolves in this order: an explicit browser-owned key (BYOK, unchanged); the managed provider recorded on a queued job; the managed route for the task; the `DEEPSEEK_*` / `AI_*` environment.
 - Managed providers are not restricted to one DeepSeek model or origin. The official-origin and `deepseek-v4-flash` restrictions still apply to the environment fallback and to BYOK profiles identified as DeepSeek.
 - A provider cannot be deleted or disabled while a route points at it.

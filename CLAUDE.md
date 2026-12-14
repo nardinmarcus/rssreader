@@ -58,7 +58,7 @@ Keep only the newest database backup: after the new deploy is verified, delete t
 - Session and personal workspace: `/api/auth/*`, `/api/me*`.
 - Moderation and user governance: `/api/admin/*` plus administrator source routes.
 - Site AI management: `/api/admin/ai`, `/api/admin/ai/providers*`, `/api/admin/ai/routing`.
-- AI assets: `/api/entry/:id/translation`, `/rewrite`, `/onepage`, `/chat`; versioned translation jobs use `/api/translation-jobs/:jobId`.
+- AI assets: `/api/entry/:id/translation`, `/onepage`, `/chat`; private highlights use `/api/entry/:id/annotations`; versioned translation jobs use `/api/translation-jobs/:jobId`.
 
 ## Documentation map
 

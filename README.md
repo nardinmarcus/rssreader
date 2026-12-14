@@ -12,7 +12,7 @@
 
 </div>
 
-Namoo Reader pulls AI product news, research papers, and writing-relevant feeds into one reader, then keeps the path from reading to translation, chat, and a human-in-the-loop creation draft inside a single Node container with SQLite.
+Namoo Reader pulls AI product news, research papers, and writing-relevant feeds into one reader, then keeps reading, translation, Onepage briefs, and article chat inside a single Node container with SQLite.
 
 ![Namoo Reader home](docs/assets/namoo-reader-home.png)
 
@@ -60,14 +60,14 @@ Put Caddy, Nginx, or OpenResty in front for HTTPS. PWA install needs a secure co
 
 ## What it does
 
-Most RSS tools stop at the feed list. Namoo Reader is built for a read → understand → draft loop:
+Most RSS tools stop at the feed list. Namoo Reader is built for a collect → read → understand loop:
 
 1. Aggregate feeds (direct RSS, RSSHub, sitemap, Hacker News, Product Hunt, GitHub Trending, Hugging Face Papers, and more).
 2. Read full articles with unread / starred / history / search.
-3. Translate, chat in article context, and generate a six-part creation draft that keeps facts and source links, and marks gaps the human author must fill.
+3. Translate, chat in article context, keep private highlights and notes, and generate Onepage briefs.
 4. Optionally publish immutable Onepages and shareable public assets when rollout flags allow.
 
-RSS and original reading work without AI keys. Translation, drafts, Onepage, and article chat need a configured model.
+RSS and original reading work without AI keys. Translation, Onepage, and article chat need a configured model.
 
 ![Sources and article list](docs/assets/namoo-reader-article-list.png)
 
@@ -75,14 +75,12 @@ RSS and original reading work without AI keys. Translation, drafts, Onepage, and
 
 - **Multi-source ingestion**: direct RSS/Atom, RSSHub routes, sitemap, and built-in adapters. Catalog: **77** sources in `lib/sources.js`, **54** enabled by default. Per-source enablement, editorial priority, and sidebar order live in SQLite.
 - **Reading modes**: articles, news, podcasts; latest, popular, unread, starred, history, search.
-- **AI assist (optional)**: Chinese translation, article chat, Namoo creation draft, Onepage (feature-flagged).
-- **Creation draft contract**: six fixed sections; the model must not invent first-person experience, research process, or judgment. Missing material becomes `[需要 Namoo 补充：…]`.
+- **AI assist (optional)**: Chinese translation, article chat, Onepage (feature-flagged).
+- **Private highlights**: signed-in readers highlight passages and attach notes; highlights are visible only to their author and never appear in public assets.
 - **Link submissions**: signed-in users submit URLs into an isolated moderation queue. Admins approve or reject; only then does fetch start. Plain pages become articles; RSS/Atom URLs create or revive custom sources.
 - **Admin workspace**: source controls, submission queue, user search/filter, disable/restore with audited impact.
-- **Public assets**: published translations, drafts, Onepages, notes, highlights, and chats can appear under `/assets` and `/assets.xml`.
+- **Public assets**: published translations, Onepages, and chats can appear under `/assets` and `/assets.xml`.
 - **PWA shell**: installable standalone window; Service Worker caches only the reading chrome, never articles or `/api/*`. Offline = shell only. See [ADR 0001](docs/adr/0001-pwa-installable-offline-shell.md).
-
-![Creation draft](docs/assets/namoo-reader-creation-draft.png)
 
 ## Configuration
 
@@ -103,7 +101,7 @@ Copy `.env.example` and fill what you need. Full defaults and comments live ther
 | `NAMOO_READER_DATA_DIR` | `./data` | Data root (tests must use an isolated dir) |
 | `UMAMI_SRC` / `UMAMI_WEBSITE_ID` | empty | Optional analytics; both must be valid or nothing is injected |
 
-Administrators manage server-funded AI in the admin console at `/admin` → AI (sections: 概览, 审核, 订阅源, 用户, AI; personal settings stay in My Space at `/me`): add providers, pick a default model, and optionally route title translation, translation, drafts, Onepage, chat, and periodical summaries to different models. API keys are stored in SQLite encrypted with AES-256-GCM under `AI_SECRETS_KEY`; rotating or losing that value requires re-entering each provider key. Models are never typed in: the server fetches each provider's `/models` list when the provider is saved or refreshed, only fetched models can be enabled or routed, and a provider that cannot list its models is not supported. While no default model is set, the environment variables above apply.
+Administrators manage server-funded AI in the admin console at `/admin` → AI (sections: 概览, 审核, 订阅源, 用户, AI; personal settings stay in My Space at `/me`): add providers, pick a default model, and optionally route title translation, translation, Onepage, chat, and periodical summaries to different models. API keys are stored in SQLite encrypted with AES-256-GCM under `AI_SECRETS_KEY`; rotating or losing that value requires re-entering each provider key. Models are never typed in: the server fetches each provider's `/models` list when the provider is saved or refreshed, only fetched models can be enabled or routed, and a provider that cannot list its models is not supported. While no default model is set, the environment variables above apply.
 
 Without AI keys, feeds and reading still work; AI features prompt for configuration.
 
@@ -123,19 +121,6 @@ Each source has four independent axes:
 | `refreshPriority` | Fetch scheduler only; not content value |
 
 Definitions live in `lib/sources.js`. Preferences live in SQLite. Disabling a source does not delete history; deep links remain.
-
-## Creation draft shape
-
-Every draft has the same six parts:
-
-1. Why it is worth writing  
-2. Angle  
-3. Fact sheet and original links  
-4. Namoo-style draft  
-5. What Namoo must still add  
-6. Pre-publish checklist  
-
-Final voice and lived detail stay with the human author.
 
 ## Rollouts and ops
 
@@ -193,7 +178,6 @@ The DB filename `qmreader.sqlite` is a compatibility name for in-place upgrades,
 | `GET` | `/api/entry/:id` | Single entry |
 | `GET`/`POST` | `/api/entry/:id/translation` | Read / generate translation |
 | `GET` | `/api/translation-jobs/:jobId` | V2 job progress (authorized) |
-| `GET`/`POST` | `/api/entry/:id/rewrite` | Creation draft |
 | `GET`/`POST` | `/api/entry/:id/onepage` | Onepage versions |
 | `POST` | `/api/onepages/:onepageId/publish` | Explicit publish |
 | `GET` | `/api/admin/*` | Submissions, users, disable/restore |
@@ -229,7 +213,7 @@ NAMOO_READER_DATA_DIR="$(mktemp -d)" \
 - Pending submissions perform no network or AI work before admin approval; approved fetches still block private addresses, unsafe redirects, and oversized bodies.
 - Server AI ignores forged browser provider/model/key/base URL unless the request is explicit BYOK.
 - AI base URLs must be HTTPS and non-private.
-- Public assets may surface translations, drafts, Onepages, notes, highlights, and chats. Do not put secrets there.
+- Public assets may surface translations, Onepages, and chats. Do not put secrets there.
 
 Report vulnerabilities privately via [SECURITY.md](SECURITY.md).
 

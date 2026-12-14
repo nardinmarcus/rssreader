@@ -21,12 +21,6 @@ async function run(job = {}) {
       onFetchDone(refresh, periodical) {
         send({ type: 'fetchDone', refresh, periodical, finishedAt: Date.now() });
       },
-      onAutoRewriteStart(sourceIds) {
-        send({ type: 'autoRewriteStart', sourceIds, startedAt: Date.now() });
-      },
-      onAutoRewriteDone(autoRewrite) {
-        send({ type: 'autoRewriteDone', autoRewrite, finishedAt: Date.now() });
-      },
     });
     send({ type: 'done', result });
     return result;
