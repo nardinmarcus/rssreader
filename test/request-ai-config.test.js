@@ -28,7 +28,7 @@ test('requests without a browser key cannot control the server-owned AI route', 
   assert.deepEqual(config, {});
 });
 
-test('BYOK requests preserve the caller-owned provider configuration', () => {
+test('BYOK requests preserve the caller-owned provider route but drop caller tuning', () => {
   const config = requestAiConfig(request({
     'x-ai-key': 'caller-owned-test-key',
     'x-ai-provider': 'openai-compatible',
@@ -47,8 +47,6 @@ test('BYOK requests preserve the caller-owned provider configuration', () => {
     providerType: 'openai_compatible',
     baseUrl: 'https://gateway.example/v1',
     model: 'caller-model',
-    temperature: '0.4',
-    maxTokens: '1200',
   });
 });
 

@@ -291,7 +291,7 @@ test('BYOK DeepSeek is restricted to the official origin and V4 Flash model', ()
   });
 });
 
-test('custom BYOK providers keep their public HTTPS route, model, and tuning', () => {
+test('custom BYOK providers keep their public HTTPS route, model, and server-supplied tuning', () => {
   const config = deepseek.getConfig({
     apiKey: 'caller-owned-test-key',
     provider: 'openai-compatible',
@@ -480,6 +480,63 @@ test('kimi forced-thinking models omit temperature and never send the thinking p
     assert.equal(payloads.length, 1);
     assert.equal('temperature' in payloads[0], false);
     assert.equal('thinking' in payloads[0], false);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('kimi code k-series models omit temperature and never send the thinking parameter', async () => {
+  const originalFetch = global.fetch;
+  const payloads = [];
+  global.fetch = async (url, options) => {
+    payloads.push(JSON.parse(options.body));
+    return openAiResponse('pong');
+  };
+  try {
+    await deepseek.testConnection(providerOptions({
+      provider: 'moonshot',
+      providerName: 'Kimi (Moonshot)',
+      baseUrl: 'https://api.kimi.com/coding/v1',
+      model: 'k3.1-pro',
+    }));
+    assert.equal(payloads.length, 1);
+    assert.equal('temperature' in payloads[0], false);
+    assert.equal('thinking' in payloads[0], false);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('article chat leaves temperature to the model default', async () => {
+  const originalFetch = global.fetch;
+  const payloads = [];
+  global.fetch = async (url, options) => {
+    payloads.push(JSON.parse(options.body));
+    return openAiResponse('回答');
+  };
+  const entry = {
+    id: 'chat-temperature-entry',
+    sourceId: 'openai',
+    title: 'Chat temperature fixture',
+    link: 'https://example.com/chat-temperature-entry',
+    author: '',
+    published: null,
+    publishedTs: 0,
+    summary: '',
+    content: '<p>Fixture content</p>',
+    image: null,
+    audio: null,
+  };
+  store.upsertEntries([entry]);
+  try {
+    await deepseek.chatWithEntry(
+      entry,
+      [{ role: 'user', content: '总结一下' }],
+      providerOptions(),
+    );
+    assert.equal(payloads.length, 1);
+    assert.equal('temperature' in payloads[0], false);
+    assert.equal(payloads[0].max_tokens, 2000);
   } finally {
     global.fetch = originalFetch;
   }

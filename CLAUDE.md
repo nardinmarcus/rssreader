@@ -19,7 +19,7 @@ Namoo Reader is a single-container Node.js RSS reader and creation workspace. Ke
 - Keep the Onepage validator hard limit at 1200 aggregate text characters. Generation guidance and retry output must leave headroom below that contract.
 - Server-funded AI is resolved by `getConfig` in `lib/deepseek.js`: administrator-managed providers and per-task routing in SQLite (`lib/site-ai-store.js`) first, then the `DEEPSEEK_*` / `AI_*` environment as bootstrap fallback. See `docs/adr/0002-admin-managed-site-ai.md`.
 - Site AI API keys are stored only as AES-256-GCM ciphertext under `AI_SECRETS_KEY`. They must never be returned by an API, logged, or copied into jobs.
-- Caller routing or tuning is accepted only with an explicit browser-owned key.
+- Caller routing is accepted only with an explicit browser-owned key. Sampling tuning (`temperature`, max tokens) is server-owned per task and never accepted from the browser.
 
 ## Security and data safety
 

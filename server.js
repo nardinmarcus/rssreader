@@ -1996,8 +1996,6 @@ function siteAiMetadata(user = null) {
     providerTitle: config.providerTitle,
     providerType: config.providerType,
     model: config.model,
-    temperature: config.temperature,
-    maxTokens: config.maxTokens,
     managed: Boolean(config.managed),
     onepageMode: onepageMode(),
     onepageEnabled: onepageEnabledFor(user),

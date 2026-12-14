@@ -656,19 +656,6 @@ function isPaperEntry(entry = state.activeEntry) {
   return Boolean(entry && (entry.sourceId === 'huggingface' || source?.contentKind === 'paper'));
 }
 
-function clampTemperature(value) {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return 0.7;
-  return Math.max(0, Math.min(2, n));
-}
-
-function clampMaxTokens(value) {
-  const digits = String(value || '').replace(/[^\d]/g, '');
-  const n = Number(digits || 2000);
-  if (!Number.isFinite(n) || n <= 0) return 2000;
-  return Math.max(1, Math.min(32768, Math.floor(n)));
-}
-
 function maskApiKey(value) {
   const key = String(value || '').trim();
   if (!key) return '';
@@ -693,8 +680,6 @@ function createProfileFromPreset(presetId = DEFAULT_AI_PRESET_ID, overrides = {}
     apiKeyUrl: preset.apiKeyUrl || '',
     baseUrl: preset.baseUrl,
     model: preset.defaultModel,
-    temperature: 0.7,
-    maxTokens: 2000,
     apiKey: '',
     isDefault: false,
     createdAt: now,
@@ -715,8 +700,6 @@ function createCustomProfile(overrides = {}) {
     apiKeyUrl: '',
     baseUrl: '',
     model: '',
-    temperature: 0.7,
-    maxTokens: 2000,
     apiKey: '',
     isDefault: false,
     createdAt: now,
@@ -739,8 +722,6 @@ function normalizeProfile(raw, index = 0) {
     apiKeyUrl: String(raw && (raw.apiKeyUrl || raw.api_key_url) || (preset ? preset.apiKeyUrl || '' : '')).trim(),
     baseUrl: normalizeBaseUrl(raw && (raw.baseUrl || raw.base_url) || (preset ? preset.baseUrl : '')),
     model: String(raw && raw.model || (preset ? preset.defaultModel : '')).trim(),
-    temperature: clampTemperature(raw && raw.temperature),
-    maxTokens: clampMaxTokens(raw && (raw.maxTokens || raw.max_tokens)),
     apiKey: String(raw && (raw.apiKey || raw.api_key) || '').trim(),
     isDefault: hasDefaultFlag ? Boolean(raw.isDefault || raw.is_default) : index === 0,
     createdAt: Number(raw && raw.createdAt) || Date.now(),
@@ -1763,8 +1744,6 @@ function siteAiProfile() {
     apiKey: '',
     baseUrl: '',
     model: config.model || '',
-    temperature: clampTemperature(config.temperature),
-    maxTokens: clampMaxTokens(config.maxTokens),
     useSiteAi: true,
     isDefault: false,
   };
@@ -1856,7 +1835,7 @@ function persistAiProfiles() {
    leave this browser. The shadow records what the server last confirmed, and
    every sync uploads whatever differs from it. */
 const AI_SYNC_SLOTS = ['default', 'translation', 'agent', 'onepage'];
-const AI_SYNC_PROFILE_FIELDS = ['name', 'provider', 'providerName', 'providerType', 'providerCategory', 'apiKeyUrl', 'baseUrl', 'model', 'temperature', 'maxTokens'];
+const AI_SYNC_PROFILE_FIELDS = ['name', 'provider', 'providerName', 'providerType', 'providerCategory', 'apiKeyUrl', 'baseUrl', 'model'];
 const aiProfileSync = { timer: null, running: false, queued: false, applying: false, prompting: false, status: '', statusScope: '', skipped: 0 };
 
 function aiSyncStateKey(scope = aiScope()) {
@@ -2295,8 +2274,6 @@ function configFromProfile(profile) {
     apiKey: String(profile.apiKey || '').trim(),
     baseUrl: normalizeBaseUrl(profile.baseUrl),
     model: String(profile.model || '').trim(),
-    temperature: clampTemperature(profile.temperature),
-    maxTokens: clampMaxTokens(profile.maxTokens),
     useSiteAi: Boolean(profile.useSiteAi),
   };
 }
@@ -2330,8 +2307,6 @@ function aiHeadersFromConfig(config) {
     'X-AI-Key': aiHeaderValue(config.apiKey),
     'X-AI-Base-URL': aiHeaderValue(config.baseUrl),
     'X-AI-Model': aiHeaderValue(config.model),
-    'X-AI-Temperature': String(config.temperature ?? ''),
-    'X-AI-Max-Tokens': String(config.maxTokens ?? ''),
   };
 }
 
@@ -2349,16 +2324,12 @@ function translationAiConfig() {
     apiKey: '',
     baseUrl: '',
     model: '',
-    temperature: 0.15,
-    maxTokens: 4500,
   };
 }
 
 function onepageAiConfig() {
   const config = aiConfigForPurpose('onepage');
-  if (hasUsableAiConfig(config)) {
-    return { ...config, temperature: Math.min(config.temperature || 0.2, 0.2), maxTokens: Math.max(config.maxTokens || 0, 4500) };
-  }
+  if (hasUsableAiConfig(config)) return config;
   return {
     provider: 'deepseek',
     providerName: 'DeepSeek',
@@ -2366,8 +2337,6 @@ function onepageAiConfig() {
     apiKey: '',
     baseUrl: '',
     model: '',
-    temperature: 0.2,
-    maxTokens: 4500,
   };
 }
 
@@ -11250,8 +11219,6 @@ function fillAiProfileForm(profile) {
   $('#ai-api-key-url').value = profile.apiKeyUrl || '';
   $('#ai-api-key').value = profile.apiKey || '';
   $('#ai-base-url').value = profile.baseUrl || '';
-  $('#ai-temperature').value = String(clampTemperature(profile.temperature));
-  $('#ai-max-tokens').value = String(clampMaxTokens(profile.maxTokens));
   $('#ai-default-profile').checked = Boolean(profile.isDefault);
   const keyLink = $('#ai-key-link');
   const keyUrl = safeHttpUrl(profile.apiKeyUrl);
@@ -11310,8 +11277,6 @@ function readAiProfileForm() {
     apiKeyUrl: $('#ai-api-key-url').value.trim(),
     baseUrl: normalizeBaseUrl($('#ai-base-url').value),
     model: $('#ai-model').value.trim(),
-    temperature: clampTemperature($('#ai-temperature').value),
-    maxTokens: clampMaxTokens($('#ai-max-tokens').value),
     apiKey: $('#ai-api-key').value.trim(),
     isDefault: $('#ai-default-profile').checked,
     updatedAt: Date.now(),
@@ -12542,7 +12507,6 @@ $('#ai-template-list').onclick = (e) => {
   if (btn) applyAiPreset(btn.dataset.preset);
 };
 $('#ai-model-filter').oninput = () => renderAiModelOptions();
-$('#ai-max-tokens').oninput = (e) => { e.target.value = e.target.value.replace(/[^\d]/g, ''); };
 $('#ai-fetch-models').onclick = fetchAiModels;
 $('#ai-test').onclick = testAiConnection;
 $('.agent-prompts').onclick = (e) => {
