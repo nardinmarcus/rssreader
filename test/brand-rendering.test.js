@@ -111,7 +111,7 @@ test('article list separates ordering, unread filtering, and contextual actions'
 
   const selectSort = app.slice(app.indexOf('function selectListSort('), app.indexOf('function toggleUnreadOnly('));
   assert.doesNotMatch(selectSort, /filterSource\s*=|filterCategory\s*=/);
-  const toggleUnread = app.slice(app.indexOf('function toggleUnreadOnly('), app.indexOf('function assetActivityItemHtml('));
+  const toggleUnread = app.slice(app.indexOf('function toggleUnreadOnly('), app.indexOf('function renderAssetActivityStrip('));
   assert.doesNotMatch(toggleUnread, /filterSource\s*=|filterCategory\s*=/);
   const markRead = app.slice(app.indexOf("$('#mark-read-btn').onclick"), app.indexOf("$('#reader-star').onclick"));
   assert.match(markRead, /currentEntryScopeLabel\(\)/);

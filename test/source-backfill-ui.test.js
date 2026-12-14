@@ -106,7 +106,6 @@ test('renderList keeps source-coverage-banner even when the filtered source list
       filterCategory: null,
       assetFilter: null,
       listSort: 'latest',
-      homeTab: 'entries',
       q: '',
       read: new Set(),
       starred: new Set(),
