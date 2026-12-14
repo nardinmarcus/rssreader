@@ -333,13 +333,14 @@ test('discussion counts, previews and helpful rankings survive item limits, tied
   }
 });
 
-test('single-entry and contributor discussion reads do not scan unrelated history', t => {
+test('entry stats and discussion reads do not scan unrelated history', t => {
   const scans = new Set();
   const { prepare } = DatabaseSync.prototype;
   t.mock.method(DatabaseSync.prototype, 'prepare', function (sql) {
     const plan = prepare.call(this, `EXPLAIN QUERY PLAN ${sql}`);
     for (const { detail } of plan.all(...Array(sql.split('?').length - 1).fill('target'))) {
-      if (/^SCAN /.test(detail)) scans.add(detail);
+      // Iterating a caller-supplied JSON array of entry IDs is bounded by the request.
+      if (/^SCAN /.test(detail) && !detail.includes('VIRTUAL TABLE')) scans.add(detail);
     }
     return prepare.call(this, sql);
   });
@@ -350,7 +351,37 @@ test('single-entry and contributor discussion reads do not scan unrelated histor
   store.getUserComments('reader');
   store.getUserAnnotations('reader');
   store.getUserChatMessages('reader');
+  store.getEntryStats(['target', 'another'], { id: 'reader' });
   assert.deepEqual([...scans], []);
+});
+
+test('batched stats keep zero rows, independent counts and each viewer reaction', () => {
+  const ids = ['stats-views', 'stats-votes', 'stats-stars', 'stats-empty'];
+  store.upsertEntries(ids.map(id => ({ id, sourceId: 'openai', title: id })));
+  const [a, b] = ['a', 'b'].map(name =>
+    store.createUser({ email: `stats-${name}@example.com`, displayName: name, password: 'fixture-reader' }));
+  store.recordEntryView(ids[0], a);
+  store.recordEntryView(ids[0], b);
+  store.setUserEntryState(a.id, ids[1], { read: true, viewed: true });
+  store.setUserEntryState(b.id, ids[1], { starred: true });
+  store.setUserEntryState(a.id, ids[2], { starred: true });
+  store.setUserEntryState(b.id, ids[2], { starred: true });
+  for (const left of ['', 'like', 'dislike']) {
+    for (const right of ['dislike', 'like', '']) {
+      store.setEntryReaction(ids[1], a.id, left);
+      store.setEntryReaction(ids[1], b.id, right);
+      for (const [viewer, mine] of [[null, ''], [a, left], [b, right]]) {
+        const batch = store.getEntryStats([...ids, ` ${ids[1]} `, null, 'missing'], viewer);
+        assert.deepEqual(Object.keys(batch), [...ids, 'missing']);
+        assert.deepEqual(Object.values(batch).map(row => row.favoriteCount), [0, 1, 2, 0, 0]);
+        assert.deepEqual(Object.values(batch).map(row => row.viewCount), [2, 0, 0, 0, 0]);
+        assert.deepEqual(Object.values(batch).map(row => row.reactionByMe), ['', mine, '', '', '']);
+        assert.equal(batch[ids[1]].likeCount, [left, right].filter(v => v === 'like').length);
+        assert.equal(batch[ids[1]].dislikeCount, [left, right].filter(v => v === 'dislike').length);
+        for (const [id, row] of Object.entries(batch)) assert.deepEqual(store.getEntryStats([id], viewer)[id], row);
+      }
+    }
+  }
 });
 
 test('helpful toggles are idempotent, viewer-specific and limited to public items of this entry', t => {
