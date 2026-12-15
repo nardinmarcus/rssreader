@@ -772,6 +772,7 @@ const state = {
   filterSource: null,
   filterCategory: null,
   assetFilter: null,
+  assetDirectory: null,
   assetSort: 'latest',
   contributorSort: 'latest',
   q: '',
@@ -2448,21 +2449,41 @@ function entryPublishedListLabel(entry) {
 
 function entryListParams() {
   const p = new URLSearchParams();
+  if (state.view === 'assets') {
+    if (state.assetFilter) p.set('asset', state.assetFilter);
+    p.set('sort', state.assetSort);
+    if (state.q) p.set('q', state.q);
+    return p;
+  }
   p.set('limit', String(state.entryLimit));
   if (state.filterSource) p.set('source', state.filterSource);
   if (state.filterCategory) p.set('category', state.filterCategory);
-  if (state.q && state.view !== 'assets' && state.view !== 'contributors') p.set('q', state.q);
+  if (state.q && state.view !== 'contributors') p.set('q', state.q);
   return p;
 }
 
-async function loadEntries() {
+async function loadEntries({ after = '' } = {}) {
   const owner = getWorkspaceNavigation().current();
   const sourceId = isSourceHistoryMode() ? state.filterSource : '';
   const params = entryListParams();
   const requestKey = sourceId
     ? `source-history:${sourceId}:${SOURCE_HISTORY_PAGE_SIZE}`
     : params.toString();
+  if (after && state.assetDirectory?.requestKey !== requestKey) return false;
   const requestSequence = ++entryListRequestSequence;
+  if (state.view === 'assets') {
+    if (after) params.set('after', after);
+    const data = await api('/api/assets?' + params);
+    if (!owner.isCurrent() || requestSequence !== entryListRequestSequence
+        || state.view !== 'assets' || entryListParams().toString() !== requestKey) return false;
+    resetSourceHistoryState();
+    const previous = after && !data.reset ? state.entries : [];
+    const seen = new Set(previous.map(entry => entry.id));
+    state.entries = previous.concat(data.entries.filter(entry => !seen.has(entry.id)));
+    state.assetDirectory = { ...data.directory, nextCursor: data.nextCursor, requestKey };
+    state.entriesLoadState = 'ready';
+    return true;
+  }
   const data = sourceId
     ? await api(`/api/sources/${encodeURIComponent(sourceId)}/history?limit=${SOURCE_HISTORY_PAGE_SIZE}`)
     : await api('/api/entries?' + requestKey);
@@ -2535,6 +2556,19 @@ function formatUnreadCount(count) {
 
 async function loadMoreEntries(button) {
   const owner = getWorkspaceNavigation().current();
+  if (state.view === 'assets') {
+    const after = state.assetDirectory?.nextCursor;
+    if (!after || button.disabled) return false;
+    button.disabled = true;
+    try {
+      if (await loadEntries({ after }) && owner.isCurrent()) renderList({ preserveScroll: true });
+    } catch (error) {
+      if (owner.isCurrent()) toast('加载更多失败: ' + error.message, 4000);
+    } finally {
+      button.disabled = false;
+    }
+    return;
+  }
   if (state.filterSource && !state.q) {
     const sourceId = state.filterSource;
     const historyState = state.sourceHistory || {};
@@ -3083,10 +3117,6 @@ function renderSidebarMore() {
 }
 
 /* ---------- Entry list ---------- */
-function hasEntryAssets(entry) {
-  return ASSET_FILTER_TYPES.some(type => assetCountForType(entry, type) > 0);
-}
-
 function assetCountForType(entry, type) {
   const assets = entry && entry.assets ? entry.assets : {};
   if (type === 'translation' || type === 'onepage') {
@@ -3098,11 +3128,6 @@ function assetCountForType(entry, type) {
   }
   if (type === 'chat') return Number(assets.chatMessages) || 0;
   return 0;
-}
-
-function entryHasAssetType(entry, type) {
-  if (ASSET_FILTER_TYPES.includes(type)) return assetCountForType(entry, type) > 0;
-  return hasEntryAssets(entry);
 }
 
 function normalizeSearchText(value) {
@@ -3144,56 +3169,6 @@ function readerContextTarget({
   return { collapsed: Boolean(preferenceCollapsed), auto: false };
 }
 
-function sourceNameForEntry(entry) {
-  return sourceById(entry && entry.sourceId)?.name || (entry && entry.sourceId) || '';
-}
-
-function assetSearchText(entry) {
-  const assets = entry && entry.assets ? entry.assets : {};
-  const previews = assets.previews || {};
-  const items = assets.items || {};
-  const parts = [];
-  for (const type of ASSET_FILTER_TYPES) {
-    const preview = previews[type];
-    if (!entryHasAssetType(entry, type)) continue;
-    if (preview) {
-      const display = assetPreviewDisplay(preview);
-      parts.push(
-        ASSET_TYPE_LABELS[type],
-        ASSET_FOCUS_LABELS[type],
-        display.label,
-        display.text,
-        preview.author,
-        preview.title,
-        preview.model,
-        preview.role,
-      );
-    }
-    for (const item of items[type] || []) {
-      const display = assetPreviewDisplay(item);
-      parts.push(display.label, display.text, item.author, item.title, item.model, item.role);
-    }
-  }
-  return parts.filter(Boolean).join(' ');
-}
-
-function entrySearchText(entry, { includeAssets = false } = {}) {
-  return [
-    entry.title,
-    entry.titleZh,
-    entry.summary,
-    entry.summaryZh,
-    sourceNameForEntry(entry),
-    includeAssets ? assetSearchText(entry) : '',
-  ].filter(Boolean).join(' ');
-}
-
-function entryMatchesSearch(entry, { includeAssets = false } = {}) {
-  const needle = normalizeSearchText(state.q);
-  if (!needle) return true;
-  return normalizeSearchText(entrySearchText(entry, { includeAssets })).includes(needle);
-}
-
 function contributorSearchText(contributor) {
   return [
     contributor.displayName,
@@ -3220,14 +3195,6 @@ function visibleEntries() {
       .filter(e => state.history.has(e.id))
       .slice()
       .sort((a, b) => (Number(state.history.get(b.id)) || 0) - (Number(state.history.get(a.id)) || 0));
-  }
-  if (state.view === 'assets') {
-    list = list
-      .filter(hasEntryAssets)
-      .filter(entry => !state.assetFilter || entryHasAssetType(entry, state.assetFilter))
-      .filter(entry => entryMatchesSearch(entry, { includeAssets: true }))
-      .slice()
-      .sort(compareAssetEntries);
   }
   if (state.unreadOnly && state.view !== 'assets') {
     list = list.filter(e => !state.read.has(e.id));
@@ -3311,9 +3278,9 @@ function assetDirectoryLabel(type) {
 }
 
 const ASSET_FILTERS = {
-  translation: { label: '中译', count: entry => assetCountForType(entry, 'translation'), title: '查看有中文翻译的文章' },
-  onepage: { label: '速览', count: entry => assetCountForType(entry, 'onepage'), title: '查看有速览的文章' },
-  chat: { label: '对话', count: entry => assetCountForType(entry, 'chat'), title: '查看有文章对话的文章' },
+  translation: { label: '中译', title: '查看有中文翻译的文章' },
+  onepage: { label: '速览', title: '查看有速览的文章' },
+  chat: { label: '对话', title: '查看有文章对话的文章' },
 };
 
 const ASSET_SORTS = {
@@ -3398,16 +3365,6 @@ function resetUserManagementSubmissions(directory = state.userManagement) {
   directory.allSubmissionsLoading = false;
 }
 
-function assetTypeCount(entries, type) {
-  const def = ASSET_FILTERS[type];
-  if (!def) return 0;
-  return entries.reduce((sum, entry) => sum + def.count(entry), 0);
-}
-
-function assetTotalCount(entries) {
-  return Object.keys(ASSET_FILTERS).reduce((sum, type) => sum + assetTypeCount(entries, type), 0);
-}
-
 function assetLatestAtForType(entry, type = '') {
   const assets = entry && entry.assets ? entry.assets : {};
   if (!type) return Number(assets.latestAt || 0);
@@ -3422,45 +3379,6 @@ function assetHelpfulScoreForType(entry, type = '') {
   if (type === 'onepage') return Number(assets.onepageHelpfulCount) || 0;
   if (type === 'chat') return Number(assets.chatHelpfulCount) || 0;
   return Number(assets.helpfulCount) || 0;
-}
-
-function assetHelpfulItemCount(entry, type = '') {
-  const assets = entry && entry.assets ? entry.assets : {};
-  if (type === 'translation') return helpfulAiAssetItemCount(assets, 'translation');
-  if (type === 'onepage') return helpfulAiAssetItemCount(assets, 'onepage');
-  if (type === 'chat') return Number(assets.helpfulChats) || 0;
-  return helpfulAiAssetItemCount(assets, 'translation')
-    + helpfulAiAssetItemCount(assets, 'onepage')
-    + (Number(assets.helpfulChats) || 0);
-}
-
-function compareAssetEntries(a, b) {
-  const latestDelta = assetLatestAtForType(b, state.assetFilter) - assetLatestAtForType(a, state.assetFilter);
-  if (state.assetSort === 'helpful') {
-    const helpfulDelta = assetHelpfulScoreForType(b, state.assetFilter) - assetHelpfulScoreForType(a, state.assetFilter);
-    if (helpfulDelta) return helpfulDelta;
-    const helpfulItemDelta = assetHelpfulItemCount(b, state.assetFilter) - assetHelpfulItemCount(a, state.assetFilter);
-    if (helpfulItemDelta) return helpfulItemDelta;
-  }
-  return latestDelta || (b.publishedTs || 0) - (a.publishedTs || 0);
-}
-
-function assetDashboardStats() {
-  const entries = state.entries.filter(hasEntryAssets);
-  const latest = entries
-    .slice()
-    .sort((a, b) => Number(b.assets?.latestAt || 0) - Number(a.assets?.latestAt || 0))[0] || null;
-  const counts = Object.fromEntries(Object.keys(ASSET_FILTERS).map(type => [type, assetTypeCount(entries, type)]));
-  const helpfulTotal = entries.reduce((sum, entry) => sum + assetHelpfulScoreForType(entry), 0);
-  const helpfulEntries = entries.reduce((sum, entry) => sum + (assetHelpfulScoreForType(entry) > 0 ? 1 : 0), 0);
-  return {
-    entries,
-    latest,
-    counts,
-    helpfulEntries,
-    helpfulTotal,
-    totalAssets: Object.values(counts).reduce((sum, count) => sum + count, 0),
-  };
 }
 
 function renderAssetDashboard() {
@@ -3683,37 +3601,25 @@ function renderAssetActivityStrip() {
   if (!el) return;
   el.classList.remove('asset-filter-strip', 'qscore-strip');
   if (state.view === 'assets') {
-    const { entries, latest, counts, totalAssets } = assetDashboardStats();
-    const total = entries.length;
-    const allActiveEntries = state.assetFilter
-      ? entries.filter(entry => entryHasAssetType(entry, state.assetFilter))
-      : entries;
-    const scopedEntries = state.q
-      ? allActiveEntries.filter(entry => entryMatchesSearch(entry, { includeAssets: true }))
-      : allActiveEntries;
-    const activeAssetCount = state.assetFilter ? assetTypeCount(scopedEntries, state.assetFilter) : assetTotalCount(scopedEntries);
-    const activeEntryCount = scopedEntries.length;
+    const {
+      counts = {}, assetCount: activeAssetCount = 0, entryCount: activeEntryCount = 0,
+      latestAt: activeLatestAt, helpfulCount: activeHelpfulCount, latestTypes: types = [],
+    } = state.assetDirectory || {};
+    const totalAssets = Object.values(counts).reduce((sum, count) => sum + count, 0);
     const activeLabel = state.assetFilter ? `${assetDirectoryLabel(state.assetFilter)}资产` : '公开资产';
-    el.classList.toggle('hidden', !total && !state.assetFilter);
-    if (!total && !state.assetFilter) {
+    el.classList.toggle('hidden', !totalAssets && !state.assetFilter);
+    if (!totalAssets && !state.assetFilter) {
       el.innerHTML = '';
       return;
     }
     el.classList.add('asset-filter-strip');
-    const activeLatest = scopedEntries
-      .slice()
-      .sort((a, b) => assetLatestAtForType(b, state.assetFilter) - assetLatestAtForType(a, state.assetFilter))[0] || null;
-    const activeLatestAt = activeLatest ? assetLatestAtForType(activeLatest, state.assetFilter) : 0;
-    const latestTypes = !state.assetFilter && latest && Array.isArray(latest.assets?.latestTypes)
-      ? latest.assets.latestTypes.map(type => ASSET_TYPE_LABELS[type]).filter(Boolean)
-      : [];
+    const latestTypes = types.map(type => ASSET_TYPE_LABELS[type]).filter(Boolean);
     const latestLabel = state.assetFilter
       ? (ASSET_TYPE_LABELS[state.assetFilter] || '资产')
       : (latestTypes.length ? latestTypes.join(' / ') : '资产');
     const latestText = activeLatestAt
       ? `${latestLabel} · ${formatAssetTime(activeLatestAt)}`
       : '暂无沉淀';
-    const activeHelpfulCount = scopedEntries.reduce((sum, entry) => sum + assetHelpfulScoreForType(entry, state.assetFilter), 0);
     const sortText = state.assetSort === 'helpful'
       ? (activeHelpfulCount ? `有用 ${activeHelpfulCount} 次` : '暂无有用标记')
       : '按最新沉淀';
@@ -4091,10 +3997,21 @@ function copyArticleAssetLink(type) {
   copyText(url, `${label}链接已复制`);
 }
 
+// A write can change the ranking, counts and page boundary, not just one card.
+async function refreshAssetDirectory() {
+  if (state.view !== 'assets') return;
+  const owner = getWorkspaceNavigation().current();
+  try {
+    if (await loadEntries() && owner.isCurrent()) renderList({ preserveScroll: true });
+  } catch (error) {
+    if (owner.isCurrent()) toast('刷新公开资产失败: ' + error.message, 4000);
+  }
+}
+
 function updateEntryAssets(entryId, patch = {}, { rerenderList = true } = {}) {
   if (!entryId) return;
   const idx = state.entries.findIndex(entry => entry.id === entryId);
-  if (idx >= 0) {
+  if (idx >= 0 && state.view !== 'assets') {
     state.entries[idx] = { ...state.entries[idx], assets: mergeAssets(state.entries[idx], patch) };
   }
   if (state.activeEntry?.id === entryId) {
@@ -4933,7 +4850,7 @@ function renderContributorDirectory() {
 }
 
 function renderEntryListFooter(el) {
-  if (!el || state.view === 'assets' || state.view === 'contributors') return;
+  if (!el || state.view === 'contributors') return;
   if (isSourceHistoryMode()) {
     const historyState = state.sourceHistory || {};
     if (historyState.sourceId !== state.filterSource) return;
@@ -4971,7 +4888,8 @@ function renderEntryListFooter(el) {
     }
     return;
   }
-  if (state.entries.length >= state.entryLimit && state.entryLimit < ENTRY_MAX_LIMIT) {
+  if (state.view === 'assets' ? state.assetDirectory?.nextCursor
+    : state.entries.length >= state.entryLimit && state.entryLimit < ENTRY_MAX_LIMIT) {
     const more = document.createElement('button');
     more.type = 'button';
     more.className = 'entry-load-more';
@@ -5144,7 +5062,8 @@ function syncListCount() {
     count.setAttribute('aria-label', state.entriesLoadState === 'loading' ? '正在加载' : '加载失败');
     return;
   }
-  const amount = contributors ? visibleContributors().length : visibleEntries().length;
+  const amount = contributors ? visibleContributors().length
+    : state.view === 'assets' ? state.assetDirectory?.entryCount || 0 : visibleEntries().length;
   count.textContent = `${amount}`;
   count.setAttribute('aria-label', contributors ? `${amount} 位贡献者` : `${amount} 篇文章`);
 }
@@ -6521,6 +6440,7 @@ async function pollTranslationJob(context) {
     if (job.status === 'succeeded') {
       state.translationJob = null;
       setTranslationJobStatus('翻译完成，正在刷新…');
+      refreshAssetDirectory();
       await loadTranslation(state.activeEntry, { expectedAssetId: context.assetId });
       return;
     }
@@ -6823,6 +6743,7 @@ async function publishOnepage() {
     renderOnepage(data.onepage);
     updateEntryAssets(entry.id, entryAssetHelpfulPatch('onepage', data.onepage), { rerenderList: false });
     renderList();
+    refreshAssetDirectory();
     syncReaderUrl({ replace: true });
     toast('速览已发布');
   } catch (error) {
@@ -6881,6 +6802,7 @@ async function toggleEntryAssetHelpful(type) {
     if (type === 'onepage') renderOnepage(nextAsset);
     updateEntryAssets(entry.id, entryAssetHelpfulPatch(type, nextAsset, state.activeEntry), { rerenderList: false });
     renderList();
+    refreshAssetDirectory();
     toast(nextHelpful ? '已标记有用' : '已取消有用标记');
   } catch (err) {
     toast('反馈失败: ' + err.message, 5000);
@@ -6936,6 +6858,7 @@ async function generateTranslation({ force = false } = {}) {
       renderList();
     }
     setReaderTab('translation');
+    if (!state.translationJob && !data.cached) refreshAssetDirectory();
     if (!state.translationJob) toast(data.originalFetched ? '已获取原文并保存双语翻译' : data.cached ? '已显示缓存翻译' : '双语翻译已保存');
   } catch (err) {
     if (!isTranslationRequestCurrent(context)) return;
@@ -9846,6 +9769,7 @@ async function toggleAgentHelpful(messageId) {
     updateEntryAssets(entry.id, chatHelpfulAssetPatch(state.agentMessages, state.activeEntry), { rerenderList: false });
     renderAgentMessages(false, { preserveScroll: true });
     renderList();
+    refreshAssetDirectory();
     toast(nextHelpful ? '已标记有用' : '已取消有用标记');
   } catch (err) {
     toast('反馈失败: ' + err.message, 5000);
@@ -9866,9 +9790,10 @@ async function deleteAgentMessage(messageId) {
     const data = await api(`/api/entry/${entry.id}/chat/${encodeURIComponent(messageId)}`, { method: 'DELETE' });
     if (state.activeEntry?.id !== entry.id) return;
     state.agentMessages = data.messages || [];
+    if (state.view === 'assets') state.entries = state.entries.filter(item => item.id !== entry.id);
     updateEntryAssets(entry.id, { chatMessages: state.agentMessages.length });
     renderAgentMessages();
-    renderList();
+    refreshAssetDirectory();
     toast('对话已撤回');
   } catch (err) {
     toast('撤回对话失败: ' + err.message, 5000);
@@ -9990,6 +9915,7 @@ async function sendAgentMessage(text) {
     });
     if (state.activeEntry?.id === entry.id) {
       state.agentMessages = [...state.agentMessages.filter(m => !m.pending), data.assistantMessage || { role: 'assistant', author: 'DeepSeek', content: data.answer }];
+      refreshAssetDirectory();
       await loadAgentMessages(entry);
     }
   } catch (err) {
@@ -10307,6 +10233,16 @@ function openEntryFromUrl({ entriesLoaded = false } = {}) {
   return getWorkspaceNavigation().restore({ url: window.location.href, state: history.state, entriesLoaded });
 }
 
+function applyAssetRoute(route) {
+  state.view = 'assets';
+  state.filterSource = null;
+  state.filterCategory = null;
+  state.assetFilter = route.assetFilter;
+  state.assetSort = route.assetSort;
+  state.contributorSort = 'latest';
+  state.q = route.q;
+}
+
 async function loadReaderRoute({ entriesLoaded = false, navigation: owner, ...route } = {}) {
   route.view = route.listView;
   if (!route.entryId) {
@@ -10320,13 +10256,7 @@ async function loadReaderRoute({ entriesLoaded = false, navigation: owner, ...ro
       state.contributorSort = route.contributorSort;
       state.q = route.q;
     } else if (route.view === 'assets') {
-      state.view = 'assets';
-      state.filterSource = null;
-      state.filterCategory = null;
-      state.assetFilter = route.assetFilter;
-      state.assetSort = route.assetSort;
-      state.contributorSort = 'latest';
-      state.q = route.q;
+      applyAssetRoute(route);
     } else {
       returningToLoadedList = !entriesLoaded
         && Boolean(state.filterSource || state.filterCategory)
@@ -12996,6 +12926,9 @@ $$('.modal').forEach(watchModalFocus);
       markInitialLoadFailed(offlineError);
       throw offlineError;
     }
+    const initialRoute = routeStateFromUrl(initialUrl);
+    if (initialRoute.view === 'assets' && !initialRoute.entryId && !initialRoute.dashboard
+        && !initialRoute.admin && !initialRoute.contributorId && !isPeriodicalWorkspacePath()) applyAssetRoute(initialRoute);
     loadUnreadScope();
     const [, data, entriesLoaded] = await Promise.all([
       loadMe(),
