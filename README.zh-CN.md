@@ -156,6 +156,16 @@ node scripts/verify-versioned-pipeline.js --data-dir=data --read-only
 
 </details>
 
+## API、MCP 与 Agent Skill
+
+面向 agent 和其他程序的只读公开接口。接入说明：[`/developers`](https://rss.namooca.com/developers) · [`/en/developers`](https://rss.namooca.com/en/developers)（English）。设计：[spec](docs/superpowers/specs/2026-12-14-public-api-mcp-skill-design.md)、[ADR 0003](docs/adr/0003-public-read-api.md)。
+
+- **REST** `GET /api/v1/*`：文章列表与搜索、文章详情（含中文翻译和已发布速览）、订阅源、日报/周报/月报。契约见 [`/openapi.json`](public/openapi.json)。
+- **远程 MCP** `POST /mcp`：无状态 Streamable HTTP，直接返回 JSON。`claude mcp add --transport http namoo https://rss.namooca.com/mcp`。
+- **Agent Skill**：[`/skills/namoo-reader/SKILL.md`](public/skills/namoo-reader/SKILL.md)，一行 `curl` 装进 `~/.claude/skills/` 或 `~/.agents/skills/`。
+- **个人 API 令牌**（`nmr_…`）：登录用户在「我的空间 → 账户安全」创建和吊销。带令牌可额外读取原文全文，以及本人的收藏、阅读历史、划线和 AI 资产（含未发布速览）。令牌只在 `/api/v1` 和 `/mcp` 生效，不能调用基于 cookie 的 `/api/*`，也没有管理权限；库里只存 SHA-256 哈希。
+- 两个入口都忽略登录 cookie。限流：匿名每 IP 每分钟 60 次（搜索 20 次），带令牌每账号每分钟 120 次，原文全文每账号每天 1000 次。个人与非商业使用免费、需注明来源；商用需通过 GitHub Issues 申请授权。
+
 ## 常用 API（非完整）
 
 | 方法 | 路径 | 说明 |
@@ -175,6 +185,7 @@ node scripts/verify-versioned-pipeline.js --data-dir=data --read-only
 | `POST` | `/api/onepages/:onepageId/publish` | 显式发布 |
 | `GET` | `/api/admin/*` | 投稿、用户、停用 / 恢复 |
 | `GET` | `/assets` · `/api/assets` · `/assets.xml` | 公开资产目录、文章分页（`asset`、`sort`、`q`、`after=nextCursor`）与 RSS |
+| `GET`/`POST`/`DELETE` | `/api/me/api-tokens` | 列出、创建（明文只显示一次）和吊销个人 API 令牌 |
 
 ## 开发与验证
 

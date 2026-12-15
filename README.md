@@ -163,6 +163,16 @@ The DB filename `qmreader.sqlite` is a compatibility name for in-place upgrades,
 
 </details>
 
+## API, MCP and Agent Skill
+
+A read-only public API for agents and other programs. Guide: [`/developers`](https://rss.namooca.com/developers) (中文) · [`/en/developers`](https://rss.namooca.com/en/developers). Design: [spec](docs/superpowers/specs/2026-12-14-public-api-mcp-skill-design.md), [ADR 0003](docs/adr/0003-public-read-api.md).
+
+- **REST** `GET /api/v1/*`: entries and search, article detail with Chinese translation and published Onepage, sources, daily/weekly/monthly periodicals. Contract: [`/openapi.json`](public/openapi.json).
+- **Remote MCP** `POST /mcp`: stateless Streamable HTTP with JSON responses. `claude mcp add --transport http namoo https://rss.namooca.com/mcp`.
+- **Agent Skill**: [`/skills/namoo-reader/SKILL.md`](public/skills/namoo-reader/SKILL.md), installed with one `curl` into `~/.claude/skills/` or `~/.agents/skills/`.
+- **Personal API tokens** (`nmr_…`): any signed-in user creates and revokes them under My space → Account security. A token adds original full text and the owner's stars, history, highlights and AI assets (including unpublished Onepages). Tokens work only on `/api/v1` and `/mcp`, never on the cookie-based `/api/*`, and carry no admin rights. Only a SHA-256 hash is stored.
+- Both surfaces ignore the session cookie. Limits: 60 requests/min per IP anonymously (20 searches), 120/min per account with a token, 1000 full-text reads per account per day. Free for personal and non-commercial use with attribution; commercial use needs authorization via GitHub Issues.
+
 ## Common API (not exhaustive)
 
 | Method | Path | Notes |
@@ -183,6 +193,7 @@ The DB filename `qmreader.sqlite` is a compatibility name for in-place upgrades,
 | `GET` | `/api/admin/*` | Submissions, users, disable/restore |
 | `GET` | `/api/admin/periodicals-status` | Admin-only selected-periodicals SQLite health |
 | `GET` | `/assets` · `/api/assets` · `/assets.xml` | Public asset catalog, paginated articles (`asset`, `sort`, `q`, `after=nextCursor`) and RSS |
+| `GET`/`POST`/`DELETE` | `/api/me/api-tokens` | List, create (secret shown once) and revoke personal API tokens |
 
 ## Development
 

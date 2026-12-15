@@ -364,6 +364,9 @@ test('entry stats and contributor reads do not scan unrelated history', t => {
   store.getUserChatMessages('reader');
   store.getUserTranslations('reader');
   store.getUserOnepages('reader');
+  store.getUserOnepages('reader', { includePrivate: true });
+  store.getUserEntryActivity('reader', { kind: 'starred' });
+  store.getUserEntryActivity('reader', { kind: 'history' });
   store.getUserEntryReactions('reader');
   store.getEntryStats(['target', 'another'], { id: 'reader' });
   assert.deepEqual([...scans], []);

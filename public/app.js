@@ -4058,6 +4058,7 @@ function renderAuthState() {
   $('#account-info')?.classList.toggle('hidden', !loggedIn);
   if (!loggedIn) {
     resetChangePasswordForm();
+    resetApiTokenPanel();
   }
   if (loggedIn) {
     $('#account-info').innerHTML = `
@@ -4100,6 +4101,101 @@ function closeAuth({ clearPending = true } = {}) {
   if (discoveryState.open) {
     const focusTarget = $('#source-discovery-search') || $('#source-discovery-close');
     if (focusTarget && typeof focusTarget.focus === 'function') focusTarget.focus();
+  }
+}
+
+function hideApiTokenSecret() {
+  $('#api-token-secret')?.classList.add('hidden');
+  const value = $('#api-token-secret-value');
+  if (value) value.textContent = '';
+}
+
+function resetApiTokenPanel() {
+  state.apiTokens = [];
+  $('#api-token-form')?.reset();
+  hideApiTokenSecret();
+  const list = $('#api-token-list');
+  if (list) list.innerHTML = '';
+}
+
+function formatApiTokenDate(ts) {
+  return ts ? new Date(ts).toLocaleDateString('zh-CN') : '';
+}
+
+function renderApiTokens() {
+  const list = $('#api-token-list');
+  if (!list) return;
+  const tokens = Array.isArray(state.apiTokens) ? state.apiTokens : [];
+  if (!tokens.length) {
+    list.innerHTML = '<div class="notification-empty">还没有令牌</div>';
+    return;
+  }
+  list.innerHTML = tokens.map(token => {
+    const expiry = token.expiresAt ? `${formatApiTokenDate(token.expiresAt)} 到期` : '永不过期';
+    const used = token.lastUsedAt ? `最近使用 ${timeAgo(token.lastUsedAt)}` : '从未使用';
+    const meta = `${token.prefix}… · 创建于 ${formatApiTokenDate(token.createdAt)} · ${expiry} · ${used}`;
+    return `
+      <div class="api-token-row">
+        <div>
+          <strong>${escapeHtml(token.name)}</strong>
+          <span>${escapeHtml(meta)}</span>
+        </div>
+        <button class="ghost-btn" type="button" data-api-token-revoke="${escapeHtml(token.id)}">吊销</button>
+      </div>
+    `;
+  }).join('');
+}
+
+async function loadApiTokens() {
+  if (!state.me) return;
+  try {
+    const data = await api('/api/me/api-tokens');
+    state.apiTokens = Array.isArray(data.tokens) ? data.tokens : [];
+    renderApiTokens();
+  } catch (err) {
+    const list = $('#api-token-list');
+    if (list) list.innerHTML = `<div class="notification-empty">令牌列表读取失败：${escapeHtml(err.message)}</div>`;
+  }
+}
+
+async function submitApiToken() {
+  if (!requireAuth('login')) return;
+  const name = $('#api-token-name').value.trim();
+  if (!name) {
+    toast('请填写令牌名称');
+    return;
+  }
+  const btn = $('#api-token-submit');
+  btn.disabled = true;
+  btn.textContent = '创建中…';
+  try {
+    const data = await api('/api/me/api-tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, expiresInDays: Number($('#api-token-expiry').value) }),
+    });
+    $('#api-token-form').reset();
+    $('#api-token-secret-value').textContent = data.secret || '';
+    $('#api-token-secret').classList.remove('hidden');
+    await loadApiTokens();
+    toast('令牌已创建，请立即复制');
+  } catch (err) {
+    toast('创建失败: ' + err.message, 5000);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '创建令牌';
+  }
+}
+
+async function revokeApiToken(id) {
+  const token = (state.apiTokens || []).find(item => item.id === id);
+  if (!window.confirm(`吊销令牌「${token ? token.name : ''}」？使用它的 agent 会立即失去访问。`)) return;
+  try {
+    await api(`/api/me/api-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    await loadApiTokens();
+    toast('令牌已吊销');
+  } catch (err) {
+    toast('吊销失败: ' + err.message, 5000);
   }
 }
 
@@ -8740,6 +8836,8 @@ function renderDashboardTabs() {
     mountAiConfigPanel('dashboard');
     renderAiSettings();
   }
+  if (tab === 'security') loadApiTokens();
+  else hideApiTokenSecret();
   if (tab === 'users' && isAdmin()) loadUserManagement();
   if (tab === 'moderation' && isAdmin()) loadModeration();
   if (adminConsole && isAdmin()) loadAdminOverview({ maxAgeMs: tab === 'overview' ? 10000 : Infinity });
@@ -12572,6 +12670,15 @@ $('#change-password-form').onsubmit = (e) => {
   e.preventDefault();
   submitChangePassword();
 };
+$('#api-token-form').onsubmit = (e) => {
+  e.preventDefault();
+  submitApiToken();
+};
+$('#api-token-copy').onclick = () => copyText($('#api-token-secret-value').textContent, '令牌已复制');
+$('#api-token-list').addEventListener('click', (e) => {
+  const button = e.target.closest('[data-api-token-revoke]');
+  if (button) revokeApiToken(button.dataset.apiTokenRevoke);
+});
 $('#source-discovery-open').onclick = () => openSourceDiscovery();
 $('#source-discovery-close').onclick = () => closeSourceDiscovery();
 $('#source-discovery-modal').onclick = (e) => { if (e.target.id === 'source-discovery-modal') closeSourceDiscovery(); };

@@ -1,0 +1,372 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Namoo Reader API",
+    "version": "1.0.0",
+    "summary": "Read-only API for Namoo Reader / Namoo Reader 只读 API",
+    "description": "Curated AI articles, daily/weekly/monthly digests, Chinese translations and one-page briefs. Public content is anonymous; a personal API token (created at /me?tab=security) unlocks original full text and your own data. Remote MCP: POST /mcp. / 精选 AI 文章、日报周报月报、中文翻译与速览。公开内容匿名可读；个人 API 令牌（在 /me?tab=security 创建）可读取原文全文和本人数据。远程 MCP：POST /mcp。",
+    "termsOfService": "https://rss.namooca.com/developers#terms",
+    "contact": { "name": "GitHub Issues", "url": "https://github.com/nardinmarcus/rssreader/issues" }
+  },
+  "servers": [{ "url": "https://rss.namooca.com/api/v1" }],
+  "externalDocs": { "description": "Developer guide / 开发者指南", "url": "https://rss.namooca.com/developers" },
+  "security": [{}, { "bearerAuth": [] }],
+  "tags": [
+    { "name": "public", "description": "Anonymous access / 匿名可读" },
+    { "name": "personal", "description": "Requires a personal API token / 需要个人令牌" }
+  ],
+  "paths": {
+    "/entries": {
+      "get": {
+        "tags": ["public"],
+        "operationId": "listEntries",
+        "summary": "Latest entries and search / 最新文章与搜索",
+        "description": "Newest first across enabled sources. Search covers recent entries. / 跨启用订阅源按时间倒序；搜索只覆盖近期文章。",
+        "parameters": [
+          { "name": "category", "in": "query", "schema": { "type": "string", "enum": ["article", "news", "podcast"] }, "description": "Content type / 内容类型" },
+          { "name": "source", "in": "query", "schema": { "type": "string" }, "description": "Source id from /sources / 订阅源 id" },
+          { "name": "q", "in": "query", "schema": { "type": "string", "minLength": 2, "maxLength": 100 }, "description": "Keyword / 关键词" },
+          { "$ref": "#/components/parameters/EntryLimit" }
+        ],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object", "required": ["entries"], "properties": { "entries": { "type": "array", "items": { "$ref": "#/components/schemas/Entry" } } } } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/entries/{id}": {
+      "get": {
+        "tags": ["public"],
+        "operationId": "getEntry",
+        "summary": "One article / 单篇文章",
+        "description": "Adds the Chinese translation and the latest published one-page brief. With a token, also the original plain text and translation source paragraphs. / 附中文翻译与最新已发布速览；带令牌时附原文纯文本和翻译对照原文。",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Entry id or 12-character short id / 文章 id 或 12 位短 id" }
+        ],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object", "required": ["entry"], "properties": { "entry": { "$ref": "#/components/schemas/EntryDetail" } } } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/sources": {
+      "get": {
+        "tags": ["public"],
+        "operationId": "listSources",
+        "summary": "Enabled sources / 启用的订阅源",
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object", "required": ["sources"], "properties": { "sources": { "type": "array", "items": { "$ref": "#/components/schemas/Source" } } } } } } },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/periodicals/{cadence}": {
+      "get": {
+        "tags": ["public"],
+        "operationId": "listPeriodicals",
+        "summary": "Digest index / 期刊列表",
+        "parameters": [
+          { "$ref": "#/components/parameters/Cadence" },
+          { "name": "cursor", "in": "query", "schema": { "type": "string" }, "description": "nextCursor from the previous page / 上一页的 nextCursor" },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 30, "default": 10 } }
+        ],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object", "required": ["issues", "nextCursor"], "properties": { "issues": { "type": "array", "items": { "$ref": "#/components/schemas/PeriodicalSummary" } }, "nextCursor": { "type": ["string", "null"] } } } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/periodicals/{cadence}/{periodKey}": {
+      "get": {
+        "tags": ["public"],
+        "operationId": "getPeriodical",
+        "summary": "One digest issue / 单期期刊",
+        "parameters": [
+          { "$ref": "#/components/parameters/Cadence" },
+          { "name": "periodKey", "in": "path", "required": true, "schema": { "type": "string" }, "description": "YYYY-MM-DD, YYYY-Www, YYYY-MM or latest / 期号或 latest" }
+        ],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PeriodicalIssue" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/me": {
+      "get": {
+        "tags": ["personal"],
+        "operationId": "getMe",
+        "summary": "Account behind the token / 当前令牌对应的账号",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object", "properties": { "user": { "type": "object", "properties": { "id": { "type": "string" }, "displayName": { "type": "string" } } }, "token": { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "expiresAt": { "type": ["string", "null"], "format": "date-time" } } } } } } } },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/me/starred": {
+      "get": {
+        "tags": ["personal"],
+        "operationId": "listMyStarred",
+        "summary": "My starred entries / 我的收藏",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/PersonalLimit" }],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object", "properties": { "entries": { "type": "array", "items": { "allOf": [{ "$ref": "#/components/schemas/Entry" }, { "type": "object", "properties": { "starredAt": { "type": ["string", "null"], "format": "date-time" } } }] } } } } } } },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/me/history": {
+      "get": {
+        "tags": ["personal"],
+        "operationId": "listMyHistory",
+        "summary": "My read and viewed entries / 我的已读与阅读历史",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/PersonalLimit" }],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object", "properties": { "entries": { "type": "array", "items": { "allOf": [{ "$ref": "#/components/schemas/Entry" }, { "type": "object", "properties": { "readAt": { "type": ["string", "null"], "format": "date-time" }, "viewedAt": { "type": ["string", "null"], "format": "date-time" } } }] } } } } } } },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/me/annotations": {
+      "get": {
+        "tags": ["personal"],
+        "operationId": "listMyAnnotations",
+        "summary": "My highlights and notes / 我的划线与批注",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/PersonalLimit" }],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object", "properties": { "annotations": { "type": "array", "items": { "$ref": "#/components/schemas/Annotation" } } } } } } },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/me/assets": {
+      "get": {
+        "tags": ["personal"],
+        "operationId": "listMyAssets",
+        "summary": "My translations, briefs or conversations / 我生成的翻译、速览或对话",
+        "description": "One-page briefs include unpublished ones. / 速览包含未发布的。",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "type", "in": "query", "required": true, "schema": { "type": "string", "enum": ["translation", "onepage", "chat"] } },
+          { "$ref": "#/components/parameters/PersonalLimit" }
+        ],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object", "properties": { "type": { "type": "string" }, "items": { "type": "array", "items": { "type": "object" } } } } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": { "type": "http", "scheme": "bearer", "description": "Personal API token nmr_… / 个人 API 令牌" }
+    },
+    "parameters": {
+      "EntryLimit": { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 } },
+      "PersonalLimit": { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } },
+      "Cadence": { "name": "cadence", "in": "path", "required": true, "schema": { "type": "string", "enum": ["daily", "weekly", "monthly"] } }
+    },
+    "responses": {
+      "Error": { "description": "Error / 错误", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "RateLimited": {
+        "description": "Rate limited / 超出限流",
+        "headers": { "Retry-After": { "schema": { "type": "integer" }, "description": "Seconds to wait / 需等待的秒数" } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "code": { "type": "string", "enum": ["invalid_request", "invalid_token", "token_required", "not_found", "rate_limited", "internal_error"] },
+              "message": { "type": "string" }
+            }
+          }
+        }
+      },
+      "SourceRef": {
+        "type": "object",
+        "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "category": { "type": ["string", "null"] } }
+      },
+      "Entry": {
+        "type": "object",
+        "required": ["id", "title", "url", "source", "assets"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "titleZh": { "type": ["string", "null"] },
+          "summary": { "type": "string", "description": "Plain text, at most 400 characters / 纯文本，最多 400 字" },
+          "summaryZh": { "type": ["string", "null"] },
+          "author": { "type": "string" },
+          "url": { "type": "string", "format": "uri", "description": "Namoo Reader page; cite this / 站内页面，引用时使用" },
+          "originalUrl": { "type": ["string", "null"], "format": "uri" },
+          "source": { "$ref": "#/components/schemas/SourceRef" },
+          "publishedAt": { "type": ["string", "null"], "format": "date-time" },
+          "discoveredAt": { "type": ["string", "null"], "format": "date-time" },
+          "assets": { "type": "object", "properties": { "translation": { "type": "boolean" }, "onepage": { "type": "boolean" } } }
+        }
+      },
+      "EntryDetail": {
+        "allOf": [
+          { "$ref": "#/components/schemas/Entry" },
+          {
+            "type": "object",
+            "properties": {
+              "translation": { "oneOf": [{ "$ref": "#/components/schemas/Translation" }, { "type": "null" }] },
+              "onepage": { "oneOf": [{ "$ref": "#/components/schemas/Onepage" }, { "type": "null" }] },
+              "content": { "type": ["string", "null"], "description": "Token only: original plain text, at most 100000 characters / 仅带令牌：原文纯文本，最多 100000 字" },
+              "contentTruncated": { "type": "boolean", "description": "Token only / 仅带令牌" },
+              "contentLimited": { "type": "boolean", "description": "Token only: daily full-text quota used up / 仅带令牌：当日原文额度已用完" }
+            }
+          }
+        ]
+      },
+      "Translation": {
+        "type": "object",
+        "properties": {
+          "id": { "type": ["string", "null"] },
+          "titleZh": { "type": ["string", "null"] },
+          "summaryZh": { "type": ["string", "null"] },
+          "model": { "type": ["string", "null"] },
+          "contributor": { "type": ["string", "null"] },
+          "createdAt": { "type": ["string", "null"], "format": "date-time" },
+          "stale": { "type": "boolean" },
+          "paragraphs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["target"],
+              "properties": {
+                "target": { "type": "string", "description": "Chinese text / 中文译文" },
+                "source": { "type": "string", "description": "Token only: original paragraph / 仅带令牌：对照原文" }
+              }
+            }
+          }
+        }
+      },
+      "Onepage": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "thesis": { "type": "string" },
+          "keyPoints": { "type": "array", "items": { "type": "object", "properties": { "title": { "type": "string" }, "text": { "type": "string" } } } },
+          "evidence": { "type": "array", "items": { "type": "object", "properties": { "label": { "type": "string" }, "text": { "type": "string" } } } },
+          "implications": { "type": "array", "items": { "type": "object", "properties": { "title": { "type": "string" }, "label": { "type": "string" }, "text": { "type": "string" } } } },
+          "framework": { "type": ["object", "null"] },
+          "questions": { "type": "array", "items": { "type": "string" } },
+          "author": { "type": ["string", "null"] },
+          "model": { "type": ["string", "null"] },
+          "createdAt": { "type": ["string", "null"], "format": "date-time" },
+          "publishedAt": { "type": ["string", "null"], "format": "date-time" },
+          "stale": { "type": "boolean" }
+        }
+      },
+      "Source": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "category": { "type": ["string", "null"] },
+          "siteUrl": { "type": ["string", "null"] },
+          "description": { "type": "string" },
+          "labels": { "type": "array", "items": { "type": "string" } },
+          "entryCount": { "type": "integer" },
+          "latestAt": { "type": ["string", "null"], "format": "date-time" }
+        }
+      },
+      "PeriodicalSummary": {
+        "type": "object",
+        "properties": {
+          "cadence": { "type": "string" },
+          "periodKey": { "type": "string" },
+          "volumeNo": { "type": ["integer", "null"] },
+          "status": { "type": "string", "description": "open, finalizing or frozen / 进行中、定稿中或已冻结" },
+          "periodStart": { "type": ["string", "null"], "format": "date-time" },
+          "periodEnd": { "type": ["string", "null"], "format": "date-time" },
+          "eventCount": { "type": "integer" },
+          "url": { "type": "string", "format": "uri" }
+        }
+      },
+      "PeriodicalIssue": {
+        "type": "object",
+        "properties": {
+          "issue": {
+            "type": "object",
+            "properties": {
+              "cadence": { "type": "string" },
+              "periodKey": { "type": "string" },
+              "volumeNo": { "type": ["integer", "null"] },
+              "status": { "type": "string" },
+              "timezone": { "type": ["string", "null"] },
+              "periodStart": { "type": ["string", "null"], "format": "date-time" },
+              "periodEnd": { "type": ["string", "null"], "format": "date-time" },
+              "overview": { "type": "string" },
+              "url": { "type": "string", "format": "uri" }
+            }
+          },
+          "themes": { "type": "array", "items": { "type": "object", "properties": { "key": { "type": "string" }, "title": { "type": "string" }, "trendNote": { "type": "string" } } } },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "title": { "type": "string" },
+                "summary": { "type": "string" },
+                "theme": { "type": ["string", "null"] },
+                "whySelected": { "type": "string" },
+                "importanceScore": { "type": ["number", "null"] },
+                "effectiveAt": { "type": ["string", "null"], "format": "date-time" },
+                "sources": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "entryId": { "type": "string" },
+                      "sourceName": { "type": "string" },
+                      "title": { "type": "string" },
+                      "titleZh": { "type": ["string", "null"] },
+                      "originalUrl": { "type": ["string", "null"] },
+                      "url": { "type": "string", "format": "uri" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "Annotation": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "entryId": { "type": "string" },
+          "entry": { "type": "object", "properties": { "title": { "type": "string" }, "url": { "type": "string", "format": "uri" } } },
+          "surface": { "type": "string", "description": "original or translation / 原文或译文" },
+          "quote": { "type": "string" },
+          "note": { "type": "string" },
+          "createdAt": { "type": ["string", "null"], "format": "date-time" },
+          "updatedAt": { "type": ["string", "null"], "format": "date-time" }
+        }
+      }
+    }
+  }
+}
