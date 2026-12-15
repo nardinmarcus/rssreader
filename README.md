@@ -182,7 +182,7 @@ The DB filename `qmreader.sqlite` is a compatibility name for in-place upgrades,
 | `POST` | `/api/onepages/:onepageId/publish` | Explicit publish |
 | `GET` | `/api/admin/*` | Submissions, users, disable/restore |
 | `GET` | `/api/admin/periodicals-status` | Admin-only selected-periodicals SQLite health |
-| `GET` | `/assets` · `/assets.xml` | Public asset catalog and RSS |
+| `GET` | `/assets` · `/api/assets` · `/assets.xml` | Public asset catalog, paginated articles (`asset`, `sort`, `q`, `after=nextCursor`) and RSS |
 
 ## Development
 

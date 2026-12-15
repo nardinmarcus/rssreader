@@ -206,6 +206,8 @@ test('ordinary members can generate private Onepages, explicitly publish and rea
     const privateFeed = await fetch(`${server.baseUrl}/assets/onepage.xml`);
     assert.equal(privateFeed.status, 200);
     assert.equal((await privateFeed.text()).includes(onepageId), false);
+    const catalog = () => jsonRequest(server.baseUrl, '/api/assets?asset=onepage', { headers: { Cookie: cookie } });
+    assert.deepEqual((await catalog()).body.entries, []);
     const ownerRead = await jsonRequest(server.baseUrl, `/api/entry/${entryId}/onepage?onepageId=${onepageId}`, {
       headers: { Cookie: cookie },
     });
@@ -221,6 +223,7 @@ test('ordinary members can generate private Onepages, explicitly publish and rea
     const publicRead = await jsonRequest(server.baseUrl, `/api/entry/${entryId}/onepage?onepageId=${onepageId}`);
     assert.equal(publicRead.response.status, 200);
     assert.equal(publicRead.body.onepage.id, onepageId);
+    assert.equal((await catalog()).body.entries[0].assets.items.onepage[0].id, onepageId);
 
     const entries = await jsonRequest(server.baseUrl, '/api/entries?source=claude-blog');
     const projected = entries.body.entries.find(entry => entry.id === entryId);

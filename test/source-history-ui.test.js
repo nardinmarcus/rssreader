@@ -94,6 +94,7 @@ function createListFixture() {
     'entryPublishedTimestamp',
     'entryPublishedListLabel',
     'entryListParams',
+    'applyAssetRoute',
     'loadEntries',
     'loadUnreadScope',
     'unreadScopeCount',
@@ -138,6 +139,38 @@ test('only the latest reload owns every sidebar count in all 24 response orders'
       }
     }
   }
+});
+
+test('asset routes page independently of the first article page and its unread overrides', async () => {
+  const { context, navigation, requests } = createListFixture();
+  context.document = {};
+  context.state.unreadScope = { all: ['recent'] };
+  context.state.pendingUnreadScope = {};
+  const route = { listView: 'assets', assetFilter: 'translation', assetSort: 'helpful', q: 'old' };
+  const first = context.loadReaderRoute({ ...route, navigation: navigation.current() });
+  const url = new URL(requests[0].url, 'https://reader.example');
+  assert.equal(url.pathname, '/api/assets');
+  assert.equal(url.searchParams.get('asset'), 'translation');
+  assert.equal(url.searchParams.get('sort'), 'helpful');
+  assert.equal(url.searchParams.get('q'), 'old');
+  requests[0].resolve({ entries: [{ id: 'a' }], directory: { entryCount: 3 }, nextCursor: 'v:1' });
+  await first;
+  const more = context.loadMoreEntries({});
+  assert.equal(new URL(requests[1].url, url).searchParams.get('after'), 'v:1');
+  requests[1].resolve({ entries: [{ id: 'b' }], directory: { entryCount: 3 }, nextCursor: 'v:2' });
+  await more;
+  assert.deepEqual(Array.from(context.state.entries, entry => entry.id), ['a', 'b']);
+  const replacement = context.loadMoreEntries({});
+  requests[2].resolve({ reset: true, entries: [{ id: 'c' }], directory: { entryCount: 1 }, nextCursor: null });
+  await replacement;
+  assert.deepEqual(Array.from(context.state.entries, entry => entry.id), ['c']);
+  assert.deepEqual(context.state.unreadScope.all, ['recent']);
+  assert.deepEqual(context.state.pendingUnreadScope, {});
+  assert.equal(context.categoryEntryCache.size, 0);
+  const pending = context.loadEntries();
+  context.state.view = 'all';
+  requests[3].resolve({ entries: [{ id: 'stale' }] });
+  assert.equal(await pending, false);
 });
 
 test('the accepted first page wins over a differing sidebar snapshot in either order', async () => {

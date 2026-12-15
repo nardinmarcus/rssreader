@@ -174,7 +174,7 @@ node scripts/verify-versioned-pipeline.js --data-dir=data --read-only
 | `GET`/`POST` | `/api/entry/:id/onepage` | Onepage 版本 |
 | `POST` | `/api/onepages/:onepageId/publish` | 显式发布 |
 | `GET` | `/api/admin/*` | 投稿、用户、停用 / 恢复 |
-| `GET` | `/assets` · `/assets.xml` | 公开资产目录与 RSS |
+| `GET` | `/assets` · `/api/assets` · `/assets.xml` | 公开资产目录、文章分页（`asset`、`sort`、`q`、`after=nextCursor`）与 RSS |
 
 ## 开发与验证
 

@@ -3,6 +3,7 @@ const { createWorkerRecovery } = require('./lib/worker-recovery');
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
+const { createHash } = require('node:crypto');
 const { fork } = require('child_process');
 const compression = require('compression');
 const fetcher = require('./lib/fetcher');
@@ -102,6 +103,8 @@ const ENTRY_CONTENT_RESPONSE_MAX_CHARS = 500000;
 const INDEX_TEMPLATE = fs.readFileSync(INDEX_PATH, 'utf8');
 const PUBLIC_PROJECTION_TTL_MS = 5 * MINUTE_MS;
 const publicProjectionCache = new Map();
+const directoryVersions = new WeakMap();
+const DIRECTORY_PAGE_SIZE = 100;
 const publicEntryListCache = new Map();
 const PUBLIC_ENTRY_LIST_CACHE_MAX = 128;
 const publicSourceHistoryCache = new Map();
@@ -516,7 +519,7 @@ function absolutePublicUrl(req, value) {
 }
 
 function normalizeAssetDirectoryType(value) {
-  return ASSET_DIRECTORY_META[value] ? value : '';
+  return Object.hasOwn(ASSET_DIRECTORY_META, value) ? value : '';
 }
 
 function requestAssetDirectoryType(req) {
@@ -860,12 +863,17 @@ function publicSourceHistoryResponse(options) {
   };
 }
 
+function filterAssetDirectory(entries, assetType, q) {
+  const query = normalizeSearchText(q);
+  const names = query ? fetcher.getSourceNames() : null;
+  return entries.filter(entry =>
+    (!assetType || hasPublicAssetType(entry, assetType))
+    && (!query || normalizeSearchText(entryDirectorySearchText(entry, names)).includes(query)));
+}
+
 function assetDirectoryStats(type = '', q = '', providedEntries = null) {
   const assetType = normalizeAssetDirectoryType(type);
-  const query = normalizeSearchText(q);
-  const entries = (providedEntries || publicAssetEntries()).filter(entry =>
-    (!assetType || hasPublicAssetType(entry, assetType))
-    && (!query || normalizeSearchText(entryDirectorySearchText(entry)).includes(query)));
+  const entries = filterAssetDirectory(providedEntries || publicAssetEntries(), assetType, q);
   let assetCount = 0;
   let latestAt = 0;
   for (const entry of entries) {
@@ -900,14 +908,19 @@ function aiAssetCount(assets, type) {
   return assets && assets[type] ? 1 : 0;
 }
 
-function entryDirectorySearchText(entry) {
+function entryDirectorySearchText(entry, names) {
   const assets = entry && entry.assets ? entry.assets : {};
-  const parts = [entry.title, entry.titleZh, entry.summary, entry.summaryZh];
+  const parts = [entry.title, entry.titleZh, entry.summary, entry.summaryZh, names.get(entry.sourceId) || entry.sourceId];
+  const labels = { translation: '中译', onepage: '速览', chat: '对话' };
   for (const preview of Object.values(assets.previews || {})) {
+    parts.push(labels[preview.type], ASSET_DIRECTORY_META[preview.type]?.label);
     parts.push(preview.type, preview.author, preview.title, preview.model, preview.role, preview.text);
   }
   for (const items of Object.values(assets.items || {})) {
-    for (const item of items || []) parts.push(item.type, item.author, item.title, item.model, item.role, item.text);
+    for (const item of items || []) {
+      if (item.type === 'chat') parts.push(item.role === 'user' ? '提问' : item.role === 'assistant' ? '回答' : '');
+      parts.push(item.type, item.author, item.title, item.model, item.role, item.text);
+    }
   }
   return parts.filter(Boolean).join(' ');
 }
@@ -1623,28 +1636,33 @@ function renderSitemap(req) {
   const urls = [
     sitemapUrlXml(publicUrl(req, '/'), { changefreq: 'daily', priority: '1.0' }),
   ];
-  const articles = [];
+  // Short article locators can coincide. Keep the first (newest) canonical page.
+  const articles = new Map();
+  function addArticle(loc, options) {
+    if (!articles.has(loc)) articles.set(loc, sitemapUrlXml(loc, options));
+  }
   const latest = new Map();
   for (const entry of entries) {
     const articleUrl = entryPublicUrl(req, entry);
     const lastmod = entryLastModified(entry);
-    articles.push(sitemapUrlXml(articleUrl, { lastmod, priority: '0.8' }));
+    addArticle(articleUrl, { lastmod, priority: '0.8' });
     const types = publicAssetTypes(entry).map(type => {
       const at = entryAssetTypeTimestamp(entry, type);
       latest.set(type, Math.max(latest.get(type) || 0, at));
       const loc = `${articleUrl}/${type}`;
       const modified = timestampIso(at) || lastmod;
-      articles.push(sitemapUrlXml(loc, { lastmod: modified, priority: '0.75' }));
+      addArticle(loc, { lastmod: modified, priority: '0.75' });
       return { type, loc, modified };
     });
-    // All type pages precede exact item links, including legacy previews without IDs.
+    // Legacy previews without IDs already use the type page above.
     for (const { type, loc, modified } of types) {
       for (const preview of assetFeedPreviews(entry, type, entry.assets.previews)) {
         const item = encodePathSegment(preview.id);
-        articles.push(sitemapUrlXml(item ? `${loc}/${item}` : loc, {
+        if (!item) continue;
+        addArticle(`${loc}/${item}`, {
           lastmod: timestampIso(preview.updatedAt || preview.createdAt) || modified,
           changefreq: 'monthly', priority: '0.72',
-        }));
+        });
       }
     }
   }
@@ -1676,7 +1694,7 @@ function renderSitemap(req) {
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-    urls.concat(articles).join('\n'),
+    [...urls, ...articles.values()].join('\n'),
     '</urlset>',
     '',
   ].join('\n');
@@ -3278,6 +3296,73 @@ app.post('/api/ai/test', requireLogin, async (req, res) => {
   } catch (e) {
     sendError(res, e, 'AI connection test failed');
   }
+});
+
+// Bind pagination to the public snapshot, not its TTL. An unchanged rebuild
+// keeps cursors usable; a withdrawn item invalidates even earlier pages.
+function directoryVersion(entries, type, helpful, query) {
+  if (!directoryVersions.has(entries)) {
+    const hash = createHash('sha256');
+    for (const entry of entries) hash.update(JSON.stringify(entry));
+    directoryVersions.set(entries, hash.digest('base64url'));
+  }
+  return createHash('sha256').update(JSON.stringify([
+    directoryVersions.get(entries), type, helpful, normalizeSearchText(query),
+  ])).digest('base64url');
+}
+
+function helpfulDirectoryItems(assets, type) {
+  let count = !type || type === 'chat' ? assets.helpfulChats : 0;
+  for (const kind of ['translation', 'onepage']) {
+    if (type && type !== kind) continue;
+    const items = assets.items[kind];
+    count += items?.length
+      ? items.filter(item => item.helpfulCount > 0).length
+      : Number(assets[`${kind}HelpfulCount`] > 0);
+  }
+  return count;
+}
+
+app.get('/api/assets', (req, res) => {
+  const type = requestAssetDirectoryType(req);
+  const helpful = requestAssetSort(req) === 'helpful';
+  const all = publicAssetEntries();
+  const counts = Object.fromEntries(Object.keys(ASSET_DIRECTORY_META).map(kind => [
+    kind, all.reduce((sum, entry) => sum + entryAssetCount(entry, kind), 0),
+  ]));
+  const entries = filterAssetDirectory(all, type, req.query.q);
+  const entryCount = entries.length;
+  let assetCount = 0;
+  let latestAt = 0;
+  let latestTypes = [];
+  let helpfulCount = 0;
+  // Rank articles, not individual RSS items. Stable ties retain mixed-list order.
+  const ranked = entries.map(entry => {
+    const { assets } = entry;
+    assetCount += entryAssetCount(entry, type);
+    const at = type ? Math.max(assets.items[type]?.[0]?.at || 0, assets.previews[type]?.at || 0) : assets.latestAt;
+    const score = type ? assets[`${type}HelpfulCount`] : assets.helpfulCount;
+    helpfulCount += score;
+    if (at > latestAt) {
+      latestAt = at;
+      latestTypes = assets.latestTypes;
+    }
+    return { entry, at, score, items: helpful ? helpfulDirectoryItems(assets, type) : 0 };
+  }).sort((a, b) => (helpful && (b.score - a.score || b.items - a.items))
+    || b.at - a.at || b.entry.publishedTs - a.entry.publishedTs);
+  const after = String(req.query.after || '');
+  const version = entryCount > DIRECTORY_PAGE_SIZE ? directoryVersion(all, type, helpful, req.query.q) : '';
+  const offset = Number(after.split(':')[1]);
+  const start = offset > 0 && offset < entryCount && offset % DIRECTORY_PAGE_SIZE === 0
+    && after === `${version}:${offset}` ? offset : 0;
+  const page = ranked.slice(start, start + DIRECTORY_PAGE_SIZE).map(row => row.entry);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json({
+    entries: store.getAssetEntryCards(page, req.user),
+    directory: { counts, assetCount, entryCount, helpfulCount, latestAt, latestTypes },
+    nextCursor: start + page.length < entryCount ? `${version}:${start + page.length}` : null,
+    reset: Boolean(after && !start),
+  });
 });
 
 // List endpoint omits full content to keep the payload small; fetch it per-entry on open.
