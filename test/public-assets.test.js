@@ -120,4 +120,20 @@ test('translation feeds rank assets across article ages and exclude ineligible r
   const sitemap = await (await fetch(`${server.baseUrl}/sitemap.xml`)).text();
   assert.ok(sitemap.includes(`/translation/${saved.id}</loc>`));
   assert.doesNotMatch(sitemap, /\/articles\/(?:disabled|deleted|title-only)--/);
+  const locations = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(match => match[1]);
+  assert.equal(locations.filter(loc => loc.endsWith('/translation')).length, 1003);
+  assert.equal(new Set(locations).size, locations.length);
+});
+
+test('shared article locators do not duplicate pages or suppress distinct item links', async t => {
+  const ids = ['shared-prefix-a', 'shared-prefix-b'];
+  store.upsertEntries(ids.map(id => ({ id, sourceId: 'openai', title: 'Same headline' })));
+  const messages = ids.map(id => store.addChatMessage(id, { author: 'Reader', content: id }));
+  const server = await startTestServer(dataDir, { TRANSLATION_WORKER_DISABLED: '1' });
+  t.after(() => stopServer(server));
+  const xml = await (await fetch(`${server.baseUrl}/sitemap.xml`)).text();
+  const path = `${server.baseUrl}/articles/same-headline--shared-prefi`;
+  const locations = [...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map(match => match[1]);
+  assert.deepEqual(locations.filter(loc => loc.startsWith(path)).sort(),
+    [path, `${path}/chat`, ...messages.map(message => `${path}/chat/${message.id}`)].sort());
 });

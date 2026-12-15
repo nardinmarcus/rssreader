@@ -1623,28 +1623,33 @@ function renderSitemap(req) {
   const urls = [
     sitemapUrlXml(publicUrl(req, '/'), { changefreq: 'daily', priority: '1.0' }),
   ];
-  const articles = [];
+  // Short article locators can coincide. Keep the first (newest) canonical page.
+  const articles = new Map();
+  function addArticle(loc, options) {
+    if (!articles.has(loc)) articles.set(loc, sitemapUrlXml(loc, options));
+  }
   const latest = new Map();
   for (const entry of entries) {
     const articleUrl = entryPublicUrl(req, entry);
     const lastmod = entryLastModified(entry);
-    articles.push(sitemapUrlXml(articleUrl, { lastmod, priority: '0.8' }));
+    addArticle(articleUrl, { lastmod, priority: '0.8' });
     const types = publicAssetTypes(entry).map(type => {
       const at = entryAssetTypeTimestamp(entry, type);
       latest.set(type, Math.max(latest.get(type) || 0, at));
       const loc = `${articleUrl}/${type}`;
       const modified = timestampIso(at) || lastmod;
-      articles.push(sitemapUrlXml(loc, { lastmod: modified, priority: '0.75' }));
+      addArticle(loc, { lastmod: modified, priority: '0.75' });
       return { type, loc, modified };
     });
-    // All type pages precede exact item links, including legacy previews without IDs.
+    // Legacy previews without IDs already use the type page above.
     for (const { type, loc, modified } of types) {
       for (const preview of assetFeedPreviews(entry, type, entry.assets.previews)) {
         const item = encodePathSegment(preview.id);
-        articles.push(sitemapUrlXml(item ? `${loc}/${item}` : loc, {
+        if (!item) continue;
+        addArticle(`${loc}/${item}`, {
           lastmod: timestampIso(preview.updatedAt || preview.createdAt) || modified,
           changefreq: 'monthly', priority: '0.72',
-        }));
+        });
       }
     }
   }
@@ -1676,7 +1681,7 @@ function renderSitemap(req) {
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-    urls.concat(articles).join('\n'),
+    [...urls, ...articles.values()].join('\n'),
     '</urlset>',
     '',
   ].join('\n');
