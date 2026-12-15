@@ -63,3 +63,13 @@ _Avoid_: comment on article, margin note without anchor
 **Annotation Margin Rail**:
 The absolutely positioned overlay beside article content that shows Highlight Annotation cards aligned with their passages. It renders only when the agent panel is open or the view is immersive and the reader pane is wide enough; when the agent panel is collapsed the rail never renders and the content column centers in the widened reader instead.
 _Avoid_: sidebar, comment panel, right panel
+
+## Agent Access
+
+**Public Read API**:
+The versioned, read-only contract under `/api/v1`, shared by the remote MCP endpoint and the Agent Skill. It never reads the browser session; fields stay stable while the browser's private `/api/*` changes freely.
+_Avoid_: internal API, `/api/entries` as public API
+
+**Personal API Token**:
+A read-only `nmr_…` credential a signed-in reader creates for their own agents. It unlocks original full text and the reader's own stars, history, highlights and AI assets on the Public Read API and MCP only; it never signs into the website and carries no admin rights.
+_Avoid_: API key (that name belongs to AI providers), session token

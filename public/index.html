@@ -31,7 +31,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=abacfb6a7e56" />
+  <link rel="stylesheet" href="/styles.css?v=53366f157991" />
   <!-- social-meta:start -->
   <meta name="description" content="围绕 RSS 文章沉淀中文翻译、速览和文章对话的公开阅读站。" />
   <link rel="canonical" href="https://rss.namooca.com/" />
@@ -424,6 +424,32 @@
               <input id="change-password-confirm" type="password" autocomplete="new-password" placeholder="再次输入新密码" required />
               <button id="change-password-submit" class="ghost-btn primary" type="submit">保存新密码</button>
             </form>
+          </section>
+          <section id="api-token-card" class="workspace-security-card">
+            <div class="workspace-section-head">
+              <div>
+                <h2>API 令牌</h2>
+                <p>让你的 agent 通过 API 或 MCP 读取原文全文，以及你的收藏、阅读历史、划线和 AI 资产。令牌只读，只显示一次。<a href="/developers" target="_blank" rel="noopener">接入说明</a></p>
+              </div>
+            </div>
+            <form id="api-token-form" class="auth-form workspace-password-form api-token-form">
+              <input id="api-token-name" type="text" maxlength="40" placeholder="令牌名称，例如 Claude Code" aria-label="令牌名称" required />
+              <select id="api-token-expiry" aria-label="有效期">
+                <option value="30">30 天</option>
+                <option value="90" selected>90 天</option>
+                <option value="365">365 天</option>
+                <option value="0">永不过期</option>
+              </select>
+              <button id="api-token-submit" class="ghost-btn primary" type="submit">创建令牌</button>
+            </form>
+            <div id="api-token-secret" class="api-token-secret hidden" role="status">
+              <p>请现在复制保存，离开后无法再次查看。</p>
+              <div class="api-token-secret-row">
+                <code id="api-token-secret-value"></code>
+                <button id="api-token-copy" class="ghost-btn" type="button">复制</button>
+              </div>
+            </div>
+            <div id="api-token-list" class="api-token-list" aria-live="polite"></div>
           </section>
           <section class="workspace-security-card workspace-danger-zone">
             <div class="workspace-section-head">
@@ -933,7 +959,7 @@
   <script src="/purify.min.js"></script>
   <script src="/lucide-icons.js?v=9641a7213ea5"></script>
   <script src="/workspace-navigation.js?v=155a40f466a1"></script>
-  <script src="/app.js?v=c1ed3af6ce14"></script>
+  <script src="/app.js?v=a62c23707069"></script>
   <script src="/periodicals.js?v=fc9fb02c7629"></script>
 </body>
 </html>

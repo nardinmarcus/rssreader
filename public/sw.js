@@ -2,7 +2,7 @@
  * Precaches the minimal reading shell only. APIs and non-shell assets stay network-only.
  * Run npm run shell:sync after editing versioned shell assets.
  */
-const SHELL_CACHE = 'namoo-shell-v1-c1ed3af6ce14-fc9fb02c7629-155a40f466a1-abacfb6a7e56-9641a7213ea5';
+const SHELL_CACHE = 'namoo-shell-v1-a62c23707069-fc9fb02c7629-155a40f466a1-53366f157991-9641a7213ea5';
 const SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',
@@ -10,10 +10,10 @@ const SHELL_ASSETS = [
   '/apple-touch-icon.png',
   '/icon-192.png',
   '/icon-512.png',
-  '/styles.css?v=abacfb6a7e56',
+  '/styles.css?v=53366f157991',
   '/lucide-icons.js?v=9641a7213ea5',
   '/workspace-navigation.js?v=155a40f466a1',
-  '/app.js?v=c1ed3af6ce14',
+  '/app.js?v=a62c23707069',
   '/periodicals.js?v=fc9fb02c7629',
 ];
 

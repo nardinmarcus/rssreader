@@ -32,6 +32,7 @@ const {
 } = require('./lib/translation-reading');
 const { enqueueDocumentTranslation } = require('./lib/translation-job-request');
 const { getVersionedPipelineStatus } = require('./lib/versioned-pipeline-status');
+const { mountPublicApi } = require('./lib/public-api-routes');
 
 const app = express();
 const onepageService = createOnepageModule({
@@ -130,6 +131,9 @@ app.use(express.json({ limit: '2mb' }));
 // Body-parser errors echo fragments of the raw body (which may hold a BYOK key);
 // answer them here so Express never prints that stack.
 app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.parse.failed' && req.path === '/mcp') {
+    return res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+  }
   if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: '请求体 JSON 格式无效' });
   if (err && err.type === 'entity.too.large') return res.status(413).json({ error: '请求体过大' });
   return next(err);
@@ -140,6 +144,9 @@ app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  // The MCP endpoint ignores cookies and has no write capability, so a
+  // cross-site POST carries no ambient authority (see ADR 0003).
+  if (req.path === '/mcp') return next();
   if (String(req.get('sec-fetch-site') || '').toLowerCase() === 'cross-site') {
     return res.status(403).json({ error: '拒绝跨站操作' });
   }
@@ -1635,6 +1642,8 @@ function renderSitemap(req) {
     .sort((a, b) => entryAssetTypeTimestamp(b) - entryAssetTypeTimestamp(a));
   const urls = [
     sitemapUrlXml(publicUrl(req, '/'), { changefreq: 'daily', priority: '1.0' }),
+    sitemapUrlXml(publicUrl(req, '/developers'), { changefreq: 'monthly', priority: '0.5' }),
+    sitemapUrlXml(publicUrl(req, '/en/developers'), { changefreq: 'monthly', priority: '0.5' }),
   ];
   // Short article locators can coincide. Keep the first (newest) canonical page.
   const articles = new Map();
@@ -1748,6 +1757,15 @@ function renderLlmsTxt(req) {
     `- Chinese translations: ${assetFeedUrl(req, 'translation')}`,
     `- One-page briefs: ${assetFeedUrl(req, 'onepage')}`,
     `- Article conversations: ${assetFeedUrl(req, 'chat')}`,
+    '',
+    'Agent access (read-only; anonymous for public content, personal API token for original full text and personal data):',
+    `- Developer guide (zh): ${publicUrl(req, '/developers')}`,
+    `- Developer guide (en): ${publicUrl(req, '/en/developers')}`,
+    `- REST API: ${publicUrl(req, '/api/v1')}`,
+    `- OpenAPI: ${publicUrl(req, '/openapi.json')}`,
+    `- Remote MCP (Streamable HTTP): ${publicUrl(req, '/mcp')}`,
+    `- Agent Skill: ${publicUrl(req, '/skills/namoo-reader/SKILL.md')}`,
+    `- Terms of use: ${publicUrl(req, '/developers#terms')}`,
     '',
     'Citation guidance:',
     '- Prefer canonical /articles/<readable-slug>--<short-id> URLs over legacy ID-first or query-parameter URLs.',
@@ -1926,6 +1944,9 @@ app.get(['/me', '/dashboard', '/admin'], (req, res) => {
 app.use(express.static(path.join(__dirname, 'public'), {
   setHeaders(res, file) {
     const base = path.basename(file);
+    if (base === 'openapi.json' || file.includes(`${path.sep}skills${path.sep}`)) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+    }
     if (file.endsWith('.html') || base === 'sw.js' || base === 'manifest.webmanifest') {
       res.setHeader('Cache-Control', 'no-cache');
     } else if (res.req && res.req.query && res.req.query.v) {
@@ -2495,6 +2516,32 @@ function schedulePeriodicalBuilds() {
   setInterval(() => checkPeriodicalBuilds('hourly-sweep'), interval);
 }
 
+// Agent-facing translation read: same resolution as the reading route, no
+// viewer, never queues work. Failures degrade to "no translation".
+function readPublicTranslation(entry) {
+  try {
+    if (translationRollout.mode() === 'all') return versionedTranslationState(entry, null).translation;
+    return translationResponse(entry, null);
+  } catch (error) {
+    console.warn(JSON.stringify({
+      event: 'public_api_translation_read_failed',
+      entryId: entry && entry.id,
+      code: error.code || 'ERR_TRANSLATION_READ',
+    }));
+    return null;
+  }
+}
+
+mountPublicApi(app, {
+  store,
+  fetcher,
+  onepages: onepageService,
+  listEntries: options => publicEntryListResponse({ ...options, viewer: null, includeContent: false }).entries,
+  readTranslation: readPublicTranslation,
+  publicUrl,
+  entryPublicUrl,
+});
+
 app.get('/api/periodicals', (req, res) => {
   if (!store.periodicals.isPublic) return res.status(404).json({ error: 'Not found' });
   try {
@@ -2737,6 +2784,31 @@ app.get('/api/me/translations', requireLogin, (req, res) => {
 app.get('/api/me/onepages', requireLogin, (req, res) => {
   const limit = Math.max(1, Math.min(200, Number.parseInt(req.query.limit, 10) || 100));
   res.json({ onepages: store.getUserOnepages(req.user.id, { limit }) });
+});
+
+app.get('/api/me/api-tokens', requireLogin, (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json({ tokens: store.apiTokens.list(req.user.id) });
+});
+
+app.post('/api/me/api-tokens', requireLogin, (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    res.json(store.apiTokens.create(req.user.id, {
+      name: req.body && req.body.name,
+      expiresInDays: req.body && req.body.expiresInDays,
+    }));
+  } catch (error) {
+    sendError(res, error, 'api token create failed');
+  }
+});
+
+app.delete('/api/me/api-tokens/:id', requireLogin, (req, res) => {
+  try {
+    res.json(store.apiTokens.revoke(req.user.id, req.params.id));
+  } catch (error) {
+    sendError(res, error, 'api token revoke failed');
+  }
 });
 
 app.get('/api/me/chat-messages', requireLogin, (req, res) => {
