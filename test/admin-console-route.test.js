@@ -28,7 +28,7 @@ function routing(pathname = '/me') {
     },
   }, [
     'normalizeDashboardTab', 'normalizeAdminTab', 'isAdminDashboardTab', 'personalDashboardTab',
-    'dashboardTitleFor', 'dashboardPathMatches', 'dashboardUrlFor', 'adminUrlFor',
+    'dashboardTitleFor', 'dashboardPathMatches', 'dashboardUrlFor',
   ]);
 }
 
@@ -37,7 +37,6 @@ test('administrator sections live under /admin and personal ones under /me', () 
   assert.equal(c.dashboardUrlFor('overview').pathname + c.dashboardUrlFor('overview').search, '/admin');
   assert.equal(c.dashboardUrlFor('moderation').pathname + c.dashboardUrlFor('moderation').search, '/admin?tab=moderation');
   assert.equal(c.dashboardUrlFor('site-ai').pathname + c.dashboardUrlFor('site-ai').search, '/admin?tab=site-ai');
-  assert.equal(c.adminUrlFor().pathname, '/admin');
   assert.equal(c.dashboardUrlFor('reading').pathname + c.dashboardUrlFor('reading').search, '/me?tab=reading');
   assert.equal(c.dashboardUrlFor('profile').pathname + c.dashboardUrlFor('profile').search, '/me');
   assert.equal(c.normalizeAdminTab('profile'), 'overview');

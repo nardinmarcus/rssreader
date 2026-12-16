@@ -62,6 +62,13 @@ test('historical public rows stay in SQLite but never enter public responses or 
   });
   const db = new DatabaseSync(resolveDataPaths().databaseFile);
   t.after(() => db.close());
+  // Current builds no longer create these retired tables; an upgraded database still has them.
+  db.exec(`CREATE TABLE IF NOT EXISTS commentaries (id TEXT PRIMARY KEY, entry_id TEXT NOT NULL, user_id TEXT,
+    author TEXT NOT NULL, body TEXT NOT NULL, model TEXT, is_public INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS text_annotation_reactions (annotation_id TEXT NOT NULL, user_id TEXT NOT NULL,
+    reaction TEXT NOT NULL DEFAULT 'helpful', created_at INTEGER NOT NULL,
+    PRIMARY KEY(annotation_id, user_id, reaction));`);
   db.prepare(`INSERT INTO entry_ai_asset_contributions
     (id, entry_id, asset_type, user_id, author, body, created_at, updated_at)
     VALUES ('old-draft', ?, 'rewrite', ?, 'author', 'private-marker-draft', 1, 1)`).run(id, author.id);

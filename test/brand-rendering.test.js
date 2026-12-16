@@ -73,7 +73,7 @@ test('sidebar uses subscription types as its primary navigation hierarchy', () =
   const html = fs.readFileSync(path.join(projectDir, 'public', 'index.html'), 'utf8');
   const styles = fs.readFileSync(path.join(projectDir, 'public', 'styles.css'), 'utf8');
   const brand = html.slice(html.indexOf('<div class="brand">'), html.indexOf('<div class="views">'));
-  const views = html.slice(html.indexOf('<nav class="views"'), html.indexOf('<div id="asset-dashboard"'));
+  const views = html.slice(html.indexOf('<nav class="views"'), html.indexOf('<div class="sidebar-scroll" id="feed-groups">'));
   const account = html.slice(html.indexOf('<div class="account-strip">'), html.indexOf('</aside>'));
 
   assert.match(brand, /id="brand-home"[\s\S]*id="source-discovery-open"/);
@@ -189,7 +189,6 @@ test('My Space separates user management from pending-content moderation', () =>
   assert.match(html, /id="user-management-detail"/);
   assert.doesNotMatch(moderationPanel, /投稿账号|moderation-user-list|moderation-user-detail/);
   assert.match(app, /DASHBOARD_TABS = \[[^\]]*'users'/);
-  assert.match(app, /function adminUrlFor\(\)[\s\S]{0,120}dashboardUrlFor\(DEFAULT_ADMIN_TAB\)/);
   assert.doesNotMatch(app, /api\/admin\/users\?limit=500/);
 });
 
@@ -220,7 +219,7 @@ test('restricted dashboard routes normalize both the selected panel and browser 
   );
   const openAdmin = app.slice(
     app.indexOf('async function loadAdminPage'),
-    app.indexOf('function closeAdminPage'),
+    app.indexOf('function getEditingAiProfile'),
   );
 
   assert.match(openDashboard, /requestedTab !== state\.dashboardTab[\s\S]*owner\.replace/);

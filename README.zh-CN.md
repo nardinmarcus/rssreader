@@ -18,7 +18,7 @@ Namoo Reader 把 AI 产品动态、研究文章和创作相关信息源收进同
 
 ## 快速开始
 
-需要 **Node.js 22+**（使用内置 `node:sqlite`）。锁文件是 `package-lock.json`，请用 **npm**。
+需要 **Node.js 22.16+**（使用内置 `node:sqlite` 及其 `backup()` API）。锁文件是 `package-lock.json`，请用 **npm**。
 
 ```bash
 git clone https://github.com/nardinmarcus/rssreader.git
@@ -41,7 +41,7 @@ ADMIN_NAME=大月 Namoo
 > [!IMPORTANT]
 > **数据：** 运行时状态在 `./data`（SQLite `data/qmreader.sqlite`，可选 `raw/` 快照）。不要把 `.env`、SQLite/WAL、缓存和日志提交进 Git。
 > **网络：** 会抓取公开信息源；配置 AI 后会向供应商发起 HTTPS 请求。用户投稿在管理员批准前不会做 DNS、HTTP 或 AI 访问。
-> **密钥：** 站点 AI 密钥只放服务端环境变量。用户自带密钥（BYOK）只保存在浏览器 `localStorage`，仅经本后端转发调用，请只在可信设备上使用。登录用户的配置名、服务商、Base URL、模型和调参会跟账号在设备间同步（`/api/me/ai-profiles`），密钥不同步，新设备只需补填密钥。
+> **密钥：** 站点 AI 密钥只留在服务端：环境变量，或经管理后台保存后加密存入 SQLite。用户自带密钥（BYOK）只保存在浏览器 `localStorage`，仅经本后端转发调用，请只在可信设备上使用。登录用户的配置名、服务商、Base URL 和模型会跟账号在设备间同步（`/api/me/ai-profiles`），密钥不同步，新设备只需补填密钥。
 
 ### Docker Compose
 
@@ -73,7 +73,7 @@ docker compose logs -f namoo-reader
 
 ## 功能
 
-- **多源抓取**: 直连 RSS/Atom、RSSHub、sitemap 与内置适配器。目录：`lib/sources.js` 中 **77** 个源，默认启用 **54** 个。启用状态、编辑优先级、侧栏顺序保存在 SQLite。
+- **多源抓取**: 直连 RSS/Atom、RSSHub、sitemap 与内置适配器。目录：`lib/sources.js` 中 **79** 个源，默认启用 **56** 个。启用状态、编辑优先级、侧栏顺序保存在 SQLite。
 - **阅读视图**: 文章 / 资讯 / 播客；最新、热门、未读、收藏、历史、搜索。
 - **可选 AI**: 中文翻译、文章对话、Onepage（受功能开关控制）。
 - **私有划线**: 登录读者可划线并写批注；划线只有本人可见，不进入公开资产。
@@ -100,7 +100,7 @@ docker compose logs -f namoo-reader
 | `NAMOO_READER_DATA_DIR` | `./data` | 数据根目录（测试必须用隔离目录） |
 | `UMAMI_SRC` / `UMAMI_WEBSITE_ID` | 空 | 可选统计；两者均合法才注入脚本 |
 
-站点 AI 由管理员在管理后台 `/admin` → AI 管理（后台分区为概览、审核、订阅源、用户、AI；个人设置仍在 `/me` 我的空间）：可添加多个供应商，设置默认模型，并为标题翻译、全文翻译、Onepage、文章对话、期刊摘要分别指定模型。API Key 以 AES-256-GCM 加密存入 SQLite，主密钥是 `AI_SECRETS_KEY`；更换或丢失主密钥后需重新填写各供应商的 Key。模型不能手填：保存或刷新供应商时由服务端拉取它的 `/models` 列表，只有拉取到的模型才能启用和分配给任务；列不出模型的供应商暂不支持。后台没有设置默认模型时，回落到上表的环境变量。浏览器侧的路由与调参只在显式 BYOK 请求中生效。
+站点 AI 由管理员在管理后台 `/admin` → AI 管理（后台分区为概览、审核、订阅源、用户、AI；个人设置仍在 `/me` 我的空间）：可添加多个供应商，设置默认模型，并为标题翻译、全文翻译、Onepage、文章对话、期刊摘要分别指定模型。API Key 以 AES-256-GCM 加密存入 SQLite，主密钥是 `AI_SECRETS_KEY`；更换或丢失主密钥后需重新填写各供应商的 Key。模型不能手填：保存或刷新供应商时由服务端拉取它的 `/models` 列表，只有拉取到的模型才能启用和分配给任务；列不出模型的供应商暂不支持。后台没有设置默认模型时，回落到上表的环境变量。浏览器侧的路由只在显式 BYOK 请求中生效；采样参数（temperature、max tokens）始终由服务端决定。
 
 ## 信息源管理
 
@@ -154,6 +154,8 @@ node scripts/verify-versioned-pipeline.js --data-dir=data --read-only
 
 库文件名 `qmreader.sqlite` 只为兼容原地升级，不代表产品品牌。
 
+已退役功能留下的表：`entry_rewrites`、`commentaries`、`comment_reactions`、`text_annotation_replies`、`text_annotation_reactions`，以及 `entry_ai_asset_contributions` 中的 `rewrite` 行。当前版本既不创建也不读取它们，升级上来的库保留旧数据作为历史；是否删除需在备份后人工决定。
+
 </details>
 
 ## API、MCP 与 Agent Skill
@@ -164,7 +166,7 @@ node scripts/verify-versioned-pipeline.js --data-dir=data --read-only
 - **远程 MCP** `POST /mcp`：无状态 Streamable HTTP，直接返回 JSON。`claude mcp add --transport http namoo https://rss.namooca.com/mcp`。
 - **Agent Skill**：[`/skills/namoo-reader/SKILL.md`](public/skills/namoo-reader/SKILL.md)，一行 `curl` 装进 `~/.claude/skills/` 或 `~/.agents/skills/`。
 - **个人 API 令牌**（`nmr_…`）：登录用户在「我的空间 → 账户安全」创建和吊销。带令牌可额外读取原文全文，以及本人的收藏、阅读历史、划线和 AI 资产（含未发布速览）。令牌只在 `/api/v1` 和 `/mcp` 生效，不能调用基于 cookie 的 `/api/*`，也没有管理权限；库里只存 SHA-256 哈希。
-- 两个入口都忽略登录 cookie。限流：匿名每 IP 每分钟 60 次（搜索 20 次），带令牌每账号每分钟 120 次，原文全文每账号每天 1000 次。个人与非商业使用免费、需注明来源；商用需通过 GitHub Issues 申请授权。
+- 两个入口都忽略登录 cookie。限流：匿名每 IP 每分钟 60 次（搜索 20 次），带令牌每账号每分钟 120 次，原文全文每账号每天 1000 次（计数在内存中，容器重启后清零）。个人与非商业使用免费、需注明来源；商用需通过 GitHub Issues 申请授权。
 
 ## 常用 API（非完整）
 
@@ -208,7 +210,9 @@ NAMOO_READER_DATA_DIR="$(mktemp -d)" \
   --sources=openai,anthropic,google-deepmind,google-ai,huggingface-blog,the-batch
 ```
 
-`docker compose config` 需要本地 `.env`。前端资产：`public/index.html`、`public/app.js`、`public/styles.css`（资源 query 版本须与测试中的文件哈希一致）。
+`docker compose config` 需要本地 `.env`。前端资产：`public/index.html`、`public/app.js`、`public/styles.css`（资源 query 版本须与测试中的文件哈希一致；改完运行 `npm run shell:sync`）。`npm run dev` 会在存在时加载 `.env`。
+
+CI（`.github/workflows/ci.yml`）在 Node 22.16 与 26 上运行以上检查和 `npm run shell:check`。`package.json` 用 `overrides` 固定 `css-what` 8.1.0，因为 cheerio 1.2 仍依赖有漏洞的解析器；cheerio 改用 `css-select` 7 及以上后即可删除该覆盖。
 
 ## 安全
 
@@ -234,7 +238,7 @@ Express server.js  ── 单容器
     └── 可选 HTTPS AI      DeepSeek / 兼容协议
 ```
 
-项目边界见 [Agents.md](Agents.md)。上游 QMReader 运维史料见 [ops/README.md](ops/README.md)。
+项目边界见 [CLAUDE.md](CLAUDE.md)。上游 QMReader 运维史料见 [ops/README.md](ops/README.md)。
 
 ## 上游与许可证
 

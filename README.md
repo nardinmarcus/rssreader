@@ -18,7 +18,7 @@ Namoo Reader pulls AI product news, research papers, and writing-relevant feeds 
 
 ## Quick start
 
-Requires **Node.js 22+** (uses built-in `node:sqlite`). Lockfile: `package-lock.json` → use **npm**.
+Requires **Node.js 22.16+** (uses built-in `node:sqlite`, including its `backup()` API). Lockfile: `package-lock.json` → use **npm**.
 
 ```bash
 git clone https://github.com/nardinmarcus/rssreader.git
@@ -41,7 +41,7 @@ ADMIN_NAME=Namoo
 > [!IMPORTANT]
 > **Data:** runtime state lives under `./data` (SQLite `data/qmreader.sqlite`, optional `raw/` snapshots). Do not commit `.env`, SQLite/WAL, caches, or logs.
 > **Network:** the app fetches public feeds and, when configured, calls your AI provider over HTTPS. Submitted links do no DNS/HTTP/AI work until an admin approves them.
-> **AI keys:** server keys stay in env. User BYOK keys live only in browser `localStorage` and are sent only to this backend for provider calls. Use only on trusted devices. For signed-in users, profile names, providers, Base URLs, models, and tuning sync across devices through the account (`/api/me/ai-profiles`); keys never do, so each new device only needs its key re-entered.
+> **AI keys:** server keys stay on the server, in env or encrypted in SQLite when saved through the admin console. User BYOK keys live only in browser `localStorage` and are sent only to this backend for provider calls. Use only on trusted devices. For signed-in users, profile names, providers, Base URLs, and models sync across devices through the account (`/api/me/ai-profiles`); keys never do, so each new device only needs its key re-entered.
 
 ### Docker Compose
 
@@ -73,7 +73,7 @@ RSS and original reading work without AI keys. Translation, Onepage, and article
 
 ## Features
 
-- **Multi-source ingestion**: direct RSS/Atom, RSSHub routes, sitemap, and built-in adapters. Catalog: **77** sources in `lib/sources.js`, **54** enabled by default. Per-source enablement, editorial priority, and sidebar order live in SQLite.
+- **Multi-source ingestion**: direct RSS/Atom, RSSHub routes, sitemap, and built-in adapters. Catalog: **79** sources in `lib/sources.js`, **56** enabled by default. Per-source enablement, editorial priority, and sidebar order live in SQLite.
 - **Reading modes**: articles, news, podcasts; latest, popular, unread, starred, history, search.
 - **AI assist (optional)**: Chinese translation, article chat, Onepage (feature-flagged).
 - **Private highlights**: signed-in readers highlight passages and attach notes; highlights are visible only to their author and never appear in public assets.
@@ -107,7 +107,7 @@ Without AI keys, feeds and reading still work; AI features prompt for configurat
 
 Without `PRODUCTHUNT_API_TOKEN`, Product Hunt remains readable from its public Atom feed but may contain only the upstream tagline. After configuring the token, the next Product Hunt refresh backfills stored summary-only entries in the background.
 
-Server AI always uses server env for provider/model/key. Browser-supplied routing is accepted only for explicit user-owned keys (BYOK).
+Server AI always takes provider/model/key from the server (admin console first, then env). Browser-supplied routing is accepted only for explicit user-owned keys (BYOK); sampling tuning (temperature, max tokens) is always server-owned.
 
 ## Source management
 
@@ -161,6 +161,8 @@ Older builds stored source enablement overrides in `data/state.json`. Current bu
 
 The DB filename `qmreader.sqlite` is a compatibility name for in-place upgrades, not the product brand.
 
+Retired features left tables behind: `entry_rewrites`, `commentaries`, `comment_reactions`, `text_annotation_replies`, `text_annotation_reactions`, and `rewrite` rows in `entry_ai_asset_contributions`. Current builds neither create nor read them, and upgraded databases keep the old rows as history; dropping them is a manual, backed-up decision.
+
 </details>
 
 ## API, MCP and Agent Skill
@@ -171,7 +173,7 @@ A read-only public API for agents and other programs. Guide: [`/developers`](htt
 - **Remote MCP** `POST /mcp`: stateless Streamable HTTP with JSON responses. `claude mcp add --transport http namoo https://rss.namooca.com/mcp`.
 - **Agent Skill**: [`/skills/namoo-reader/SKILL.md`](public/skills/namoo-reader/SKILL.md), installed with one `curl` into `~/.claude/skills/` or `~/.agents/skills/`.
 - **Personal API tokens** (`nmr_…`): any signed-in user creates and revokes them under My space → Account security. A token adds original full text and the owner's stars, history, highlights and AI assets (including unpublished Onepages). Tokens work only on `/api/v1` and `/mcp`, never on the cookie-based `/api/*`, and carry no admin rights. Only a SHA-256 hash is stored.
-- Both surfaces ignore the session cookie. Limits: 60 requests/min per IP anonymously (20 searches), 120/min per account with a token, 1000 full-text reads per account per day. Free for personal and non-commercial use with attribution; commercial use needs authorization via GitHub Issues.
+- Both surfaces ignore the session cookie. Limits: 60 requests/min per IP anonymously (20 searches), 120/min per account with a token, 1000 full-text reads per account per day (counters live in memory and reset when the container restarts). Free for personal and non-commercial use with attribution; commercial use needs authorization via GitHub Issues.
 
 ## Common API (not exhaustive)
 
@@ -216,7 +218,9 @@ NAMOO_READER_DATA_DIR="$(mktemp -d)" \
   --sources=openai,anthropic,google-deepmind,google-ai,huggingface-blog,the-batch
 ```
 
-`docker compose config` requires a local `.env`. Frontend assets: `public/index.html`, `public/app.js`, `public/styles.css` (asset query versions must match file hashes in tests).
+`docker compose config` requires a local `.env`. Frontend assets: `public/index.html`, `public/app.js`, `public/styles.css` (asset query versions must match file hashes in tests; run `npm run shell:sync` after editing them). `npm run dev` loads `.env` when present.
+
+CI (`.github/workflows/ci.yml`) runs these checks plus `npm run shell:check` on Node 22.16 and 26. `package.json` pins `css-what` 8.1.0 through `overrides` because cheerio 1.2 still depends on a vulnerable parser; remove the override once cheerio ships with `css-select` 7 or later.
 
 ## Security
 
@@ -242,7 +246,7 @@ Express server.js  ── single container
     └── optional HTTPS AI  DeepSeek / compatible
 ```
 
-Project rules and boundaries: [Agents.md](Agents.md). Upstream QMReader ops history: [ops/README.md](ops/README.md).
+Project rules and boundaries: [CLAUDE.md](CLAUDE.md). Upstream QMReader ops history: [ops/README.md](ops/README.md).
 
 ## Upstream and license
 

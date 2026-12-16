@@ -180,6 +180,7 @@ test.before(async () => {
   server = await startTestServer(dataDir, {
     PERIODICALS_MODE: 'on',
     TRANSLATION_WORKER_DISABLED: '1',
+    SITE_URL: 'https://reader.example',
     ADMIN_EMAIL: 'api-admin@example.com',
     ADMIN_PASSWORD: 'admin-password-123',
     COOKIE_SECURE: '0',
@@ -416,10 +417,16 @@ test('developer pages, skill, OpenAPI and llms.txt are published', async () => {
   const skill = await request('/skills/namoo-reader/SKILL.md');
   assert.equal(skill.response.status, 200);
   assert.match(skill.text, /^---\nname: namoo-reader\n/);
+  assert.equal(skill.response.headers.get('access-control-allow-origin'), '*');
+  assert.ok(skill.text.includes('Base URL: `https://reader.example/api/v1`'));
+  assert.ok(skill.text.includes('Namoo Reader (reader.example)'));
+  assert.equal(skill.text.includes('rss.namooca.com'), false);
   const openapi = await request('/openapi.json');
   assert.equal(openapi.response.status, 200);
   assert.equal(openapi.response.headers.get('access-control-allow-origin'), '*');
   assert.equal(openapi.body.openapi, '3.1.0');
+  assert.deepEqual(openapi.body.servers, [{ url: 'https://reader.example/api/v1' }]);
+  assert.equal(JSON.stringify(openapi.body).includes('rss.namooca.com'), false);
   for (const path of ['/entries', '/entries/{id}', '/sources', '/periodicals/{cadence}', '/periodicals/{cadence}/{periodKey}', '/me', '/me/starred', '/me/history', '/me/annotations', '/me/assets']) {
     assert.ok(openapi.body.paths[path], path);
   }

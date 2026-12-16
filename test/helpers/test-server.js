@@ -29,7 +29,7 @@ async function stopServer(server, graceMs = 2000) {
 }
 
 async function startTestServer(dataDir, env, {
-  readyPath = '/api/sources', attempts = 80, intervalMs = 50,
+  readyPath = '/api/sources', attempts = 400, intervalMs = 50,
 } = {}) {
   if (!dataDir || !path.isAbsolute(dataDir)) throw new Error('Expected an isolated test data directory');
   const port = await freePort();

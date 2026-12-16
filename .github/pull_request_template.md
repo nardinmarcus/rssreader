@@ -4,13 +4,10 @@ Describe the user-visible change and any migration or deployment notes.
 
 ## Verification
 
+- [ ] `npm test`
+- [ ] `npm run shell:check` (after editing versioned shell JS or CSS)
 - [ ] `node --check server.js`
-- [ ] `node --check lib/background-jobs.js`
-- [ ] `node --check lib/fetcher.js`
-- [ ] `node --check lib/deepseek.js`
-- [ ] `node --check lib/store.js`
-- [ ] `node --check lib/sources.js`
-- [ ] `node --check scripts/refresh-worker.js`
+- [ ] `find lib scripts -type f -name '*.js' -print0 | xargs -0 -n1 node --check`
 - [ ] `node --check public/app.js`
 
 ## Safety
