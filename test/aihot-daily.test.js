@@ -56,8 +56,8 @@ test('aihot-daily source is catalogued as high-priority enabled daily digest', (
   assert.equal(source.category, 'article');
   assert.equal(source.enabled, true);
   assert.equal(source.editorialPriority, 'high');
-  assert.equal(source.siteUrl, 'https://aihot.virxact.com/daily');
-  assert.deepEqual(source.feeds, ['https://aihot.virxact.com/feed/daily.xml']);
+  assert.equal(source.siteUrl, 'https://aihot.news/daily');
+  assert.deepEqual(source.feeds, ['https://aihot.news/feed/daily.xml']);
   assert.equal(source.refreshIntervalMs, 60 * 60 * 1000);
   assert.match(source.description || '', /日报/);
 });
@@ -107,7 +107,7 @@ test('fetchAihotDailyJson calls v1 dailies endpoint and unwraps report envelope'
     },
   });
 
-  assert.deepEqual(requested, ['https://aihot.virxact.com/api/v1/dailies/2026-07-20']);
+  assert.deepEqual(requested, ['https://aihot.news/api/v1/dailies/2026-07-20']);
   assert.deepEqual(report, sampleDaily);
 
   await assert.rejects(
