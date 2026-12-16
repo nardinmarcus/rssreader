@@ -116,6 +116,33 @@ test('fetchAihotDailyJson calls v1 dailies endpoint and unwraps report envelope'
   );
 });
 
+test('hydrateAihotDailyEntries reuses stored full dailies instead of calling the API again', async () => {
+  const { hydrateAihotDailyEntries, buildAihotDailyHtml } = fetcher.__test;
+  const store = require('../lib/store');
+  const storedContent = buildAihotDailyHtml(sampleDaily);
+  store.upsertEntries([{
+    id: 'entry-stored-full',
+    sourceId: 'aihot-daily',
+    title: 'AI HOT 日报 · 2026-07-17',
+    link: 'https://aihot.news/daily/2026-07-17',
+    summary: 'stored full summary',
+    content: storedContent,
+  }]);
+  const requested = [];
+  const [hydrated] = await hydrateAihotDailyEntries([{
+    id: 'entry-stored-full',
+    sourceId: 'aihot-daily',
+    title: 'AI HOT 日报 · 2026-07-17',
+    link: 'https://aihot.news/daily/2026-07-17',
+    summary: 'teaser',
+    content: '<p>teaser</p>',
+  }], { fetchAihotDailyJson: async date => { requested.push(date); return sampleDaily; } });
+
+  assert.deepEqual(requested, []);
+  assert.equal(hydrated.content, storedContent);
+  assert.equal(hydrated.summary, 'stored full summary');
+});
+
 test('hydrateAihotDailyEntries enriches short RSS items via API and keeps teaser on failure', async () => {
   const { hydrateAihotDailyEntries, isAihotDailyFullContent } = fetcher.__test;
   const short = {
