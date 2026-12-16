@@ -4193,8 +4193,8 @@ function scheduleSourceCatalogRefresh() {
   if (typeof timer.unref === 'function') timer.unref();
 }
 
-app.listen(PORT, HOST, () => {
-  console.log(`Namoo Reader listening on http://${HOST}:${PORT}`);
+const httpServer = app.listen(PORT, HOST, () => {
+  console.log(`Namoo Reader listening on http://${HOST}:${httpServer.address().port}`);
   seedAdminFromEnv();
   fetcher.loadDisk();
   scheduleStartupRefresh();

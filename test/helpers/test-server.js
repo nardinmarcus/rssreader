@@ -28,12 +28,12 @@ async function stopServer(server, graceMs = 2000) {
   }
 }
 
+// PORT=0 lets the server bind a free port atomically; picking a port first and
+// binding it later races with other test files starting servers in parallel.
 async function startTestServer(dataDir, env, {
   readyPath = '/api/sources', attempts = 400, intervalMs = 50,
 } = {}) {
   if (!dataDir || !path.isAbsolute(dataDir)) throw new Error('Expected an isolated test data directory');
-  const port = await freePort();
-  const baseUrl = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ['server.js'], {
     cwd: path.join(__dirname, '..', '..'),
     env: {
@@ -45,7 +45,7 @@ async function startTestServer(dataDir, env, {
       ...env,
       NODE_ENV: 'test',
       HOST: '127.0.0.1',
-      PORT: String(port),
+      PORT: '0',
       NAMOO_READER_DATA_DIR: dataDir,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -53,17 +53,23 @@ async function startTestServer(dataDir, env, {
   const logs = [];
   child.stdout.on('data', chunk => logs.push(String(chunk)));
   child.stderr.on('data', chunk => logs.push(String(chunk)));
-  const server = { child, baseUrl, logs };
+  const server = { child, baseUrl: '', logs };
   await once(child, 'spawn');
   for (let i = 0; i < attempts; i++) {
     if (child.exitCode !== null || child.signalCode !== null) {
       throw new Error(`server exited early: ${logs.join('')}`);
     }
-    try {
-      const response = await fetch(baseUrl + readyPath, { signal: AbortSignal.timeout(2000) });
-      await response.body?.cancel();
-      if (response.ok) return server;
-    } catch { /* wait for the listener */ }
+    if (!server.baseUrl) {
+      const port = /listening on http:\/\/127\.0\.0\.1:(\d+)/.exec(logs.join(''))?.[1];
+      if (port) server.baseUrl = `http://127.0.0.1:${port}`;
+    }
+    if (server.baseUrl) {
+      try {
+        const response = await fetch(server.baseUrl + readyPath, { signal: AbortSignal.timeout(2000) });
+        await response.body?.cancel();
+        if (response.ok) return server;
+      } catch { /* wait for the listener */ }
+    }
     await delay(intervalMs);
   }
   await stopServer(server);
