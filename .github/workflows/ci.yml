@@ -18,6 +18,9 @@ jobs:
         node: ['22.16.0', '26']
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The rollback drill test boots an older commit with git archive.
+          fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
