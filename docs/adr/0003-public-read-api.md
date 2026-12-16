@@ -28,5 +28,5 @@ accepted
 - The browser keeps its private `/api/*` contract and may change it freely; `/api/v1` field changes need a new version.
 - The token gate on original text is a contract boundary, not secrecy: registration is open and the website's own `/api/entry/:id` still serves article bodies to anonymous browsers. Its value is attribution, revocation and a per-account quota.
 - MCP protocol revisions must be tracked by hand. The supported list is `2025-11-25`, `2025-06-18`, `2025-03-26`; acceptance is checked with the official SDK client. If a mainstream client cannot use the subset, switching to the SDK changes only `lib/mcp-endpoint.js`.
-- Rate-limit counters reset on restart and are per process, which matches the single-container topology.
+- Rate-limit counters, including the daily full-text quota, reset on restart and are per process, which matches the single-container topology.
 - One additive table and one index; rolling back to an image without this feature leaves them unused.

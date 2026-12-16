@@ -736,6 +736,10 @@ test('restarting backfills only missing legacy contributions and leaves version 
       INSERT INTO entry_translations(entry_id, user_id, content_json, created_at, updated_at)
       VALUES ('missing-legacy', ?, '[{"target":"legacy"}]', 10, 20), ('empty-legacy', ?, '[]', 1, 1)
     `).run(user.id, user.id);
+    // Current builds no longer create this retired table; an upgraded database still has it.
+    db.exec(`CREATE TABLE IF NOT EXISTS entry_rewrites (entry_id TEXT PRIMARY KEY, user_id TEXT, title TEXT,
+      body TEXT NOT NULL, model TEXT, provider TEXT DEFAULT 'deepseek', created_by TEXT, content_hash TEXT,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`);
     db.prepare(`
       INSERT INTO entry_rewrites(entry_id, user_id, title, body, created_by, created_at, updated_at)
       VALUES (?, ?, 'Title', 'legacy draft', '  Old   author ', 30, 40), ('empty-legacy', ?, '', '', '', 1, 1)

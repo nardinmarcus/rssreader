@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible QMReader bug.
+description: Report a reproducible Namoo Reader bug.
 title: "[Bug]: "
 labels: ["bug"]
 body:
@@ -16,7 +16,7 @@ body:
       label: Reproduction Steps
       description: Include source id, route, command, or UI path when relevant.
       placeholder: |
-        1. Start QMReader with ...
+        1. Start Namoo Reader with ...
         2. Open ...
         3. Click ...
     validations:

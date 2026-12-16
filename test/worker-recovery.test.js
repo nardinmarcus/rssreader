@@ -114,10 +114,11 @@ test('real server parent bindings preserve periodical log privacy and translatio
   const start = source.indexOf('const translationRecovery =');
   assert.notEqual(start, -1, 'server must use shared parent recovery');
   const children = [], logs = [], warnings = [], forkOptions = [];
+  let periodicalWork = true;
   const context = {
     createWorkerRecovery, __dirname: '/isolated', process: { env: {} },
     TRANSLATION_WORKER_PATH: 'translation', PERIODICAL_WORKER_PATH: 'periodical',
-    store: { hasActiveTranslationJobs: () => false, periodicals: { mode: 'on', hasActiveBuildJobs: () => false } },
+    store: { hasActiveTranslationJobs: () => false, periodicals: { mode: 'on', hasActiveBuildJobs: () => periodicalWork } },
     console: { log: value => logs.push(value), warn: value => warnings.push(value) },
     fork(_path, _args, options) {
       forkOptions.push(options);
@@ -129,11 +130,12 @@ test('real server parent bindings preserve periodical log privacy and translatio
   vm.createContext(context);
   const safeLog = source.match(/^const PERIODICAL_WORKER_SAFE_LOG = .*;$/m)[0];
   vm.runInContext(safeLog + '\n' + source.slice(start, source.indexOf('const registerRateLimit', start)), context);
-  context.wakePeriodicalWorker();
+  assert.equal(context.wakePeriodicalWorkerIfNeeded(), true);
   children[0].stdout.emit('data', 'private fake payload');
   children[0].stderr.emit('data', 'private fake error');
   const allowed = '[periodical-build] issue=- job=- source=- input=- revision=0 candidates=0 events=0 state=running durationMs=0';
   children[0].stdout.emit('data', allowed);
+  periodicalWork = false;
   children[0].emit('error', new Error('private fake failure'));
   children[0].emit('exit', 1);
   assert.deepEqual(logs, [allowed]);

@@ -25,9 +25,9 @@ Include:
 
 - Keep `.env`, `.env.local`, runtime SQLite files, cache files, logs, and screenshots containing secrets or private/runtime data out of Git.
 - The repository intentionally ships only `.env.example` with empty key values.
-- Server-side provider keys are loaded from environment variables or env files.
+- Server-side provider keys come from environment variables, or from the admin console, which stores them in SQLite encrypted with AES-256-GCM under `AI_SECRETS_KEY`. They are never returned by an API or logged.
 - User-supplied AI keys are stored in browser localStorage and are sent only to the Namoo Reader backend for provider calls.
-- Public comments, chat messages, translations, and creation drafts are public assets; do not paste private keys or confidential content into them.
+- Translations, published Onepages, and article chat messages are public assets; do not paste private keys or confidential content into them. Highlights and notes stay private to their author.
 
 ## Network Boundary
 

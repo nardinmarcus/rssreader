@@ -19,19 +19,15 @@ Namoo Reader is primarily maintained for 大月 Namoo's AI reading and creation 
 4. Run the relevant checks:
 
 ```bash
-node --check server.js
-node --check lib/background-jobs.js
-node --check lib/fetcher.js
-node --check lib/deepseek.js
-node --check lib/store.js
-node --check lib/sources.js
-node --check scripts/refresh-worker.js
-node --check public/app.js
 npm test
+npm run shell:check
+node --check server.js
+find lib scripts -type f -name '*.js' -print0 | xargs -0 -n1 node --check
+node --check public/app.js
 ```
 
 5. If the change affects live behavior, describe how you verified it locally or on a test deployment.
-6. If the change affects public docs, keep `README.md` Chinese-first and English-accessible.
+6. If the change affects public docs, update both `README.md` (English) and `README.zh-CN.md` (Chinese).
 
 ## Commit And PR Style
 

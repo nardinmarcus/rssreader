@@ -647,15 +647,6 @@ function setCurrentUser(user) {
   }
 }
 
-function activeSourceForEntry(entry = state.activeEntry) {
-  return entry ? sourceById(entry.sourceId) : null;
-}
-
-function isPaperEntry(entry = state.activeEntry) {
-  const source = activeSourceForEntry(entry);
-  return Boolean(entry && (entry.sourceId === 'huggingface' || source?.contentKind === 'paper'));
-}
-
 function maskApiKey(value) {
   const key = String(value || '').trim();
   if (!key) return '';
@@ -1134,19 +1125,6 @@ function readerShareFocus() {
   return null;
 }
 
-function copyReaderLink() {
-  const entry = state.activeEntry;
-  if (!entry) return;
-  const focus = readerShareFocus();
-  const tab = focus === 'translation' ? 'translation' : focus === 'onepage' ? 'onepage' : state.readerTab;
-  const url = readerUrlFor(entry, tab, focus, state.readerAssetId);
-  document.title = readerRouteTitle(entry, focus);
-  if (url.href !== window.location.href) {
-    history.replaceState({ entryId: entry.id, tab, focus }, '', url);
-  }
-  copyText(url.href, focus && ASSET_FOCUS_LABELS[focus] ? `${ASSET_FOCUS_LABELS[focus]}链接已复制` : '文章链接已复制');
-}
-
 function readerVisibleContentRoot() {
   if (state.readerTab === 'onepage') return $('#onepage-content');
   if (state.readerTab === 'translation') return $('#translation-list');
@@ -1246,10 +1224,6 @@ function dashboardUrlFor(tab = state.dashboardTab) {
     if (directory.userId) url.searchParams.set('user', directory.userId);
   }
   return url;
-}
-
-function adminUrlFor() {
-  return dashboardUrlFor(DEFAULT_ADMIN_TAB);
 }
 
 function getWorkspaceNavigation() {
@@ -1647,13 +1621,6 @@ function faviconHtml(siteUrl, name, size = 17) {
   const src = `/favicons?domain_url=${encodeURIComponent(faviconTargetUrl(siteUrl, d))}&sz=${Math.max(32, safeSize * 4)}`;
   return `<img class="favicon" style="--icon-size:${safeSize}px" src="${escapeHtml(src)}" loading="lazy" fetchpriority="low" referrerpolicy="no-referrer"
     onerror="fallbackFavicon(this, '${escapeJsString(letter)}')" />`;
-}
-
-function isLikelyEnglishTitle(title) {
-  const text = String(title || '');
-  const letters = text.match(/[A-Za-z]/g) || [];
-  const cjk = text.match(/[\u3400-\u9fff]/g) || [];
-  return letters.length >= 6 && cjk.length <= 2;
 }
 
 function timeAgo(ts) {
@@ -2762,10 +2729,6 @@ function qScoreParts(entry) {
   return { ...q, parts };
 }
 
-function hotEntryCount(entries = state.entries) {
-  return entries.filter(entry => entryQualityScore(entry) > 0.4).length;
-}
-
 function mergeEntryStats(entryId, stats = {}, { rerenderList = true } = {}) {
   const id = String(entryId || stats.entryId || '').trim();
   if (!id) return;
@@ -2872,9 +2835,6 @@ async function loadMe() {
 }
 
 /* ---------- Sidebar ---------- */
-function unreadCountFor(pred) {
-  return state.entries.filter(e => pred(e) && !state.read.has(e.id)).length;
-}
 
 function entryCountForSource(source) {
   const count = Number(source && source.entryCount);
@@ -3045,7 +3005,6 @@ function renderSidebar() {
     starredView.dataset.tipCount = String(state.starred.size);
     starredView.setAttribute('aria-label', `收藏，${state.starred.size} 篇`);
   }
-  renderAssetDashboard();
   renderSidebarMore();
 
   $$('.view-btn[data-view]').forEach(b => {
@@ -3379,12 +3338,6 @@ function assetHelpfulScoreForType(entry, type = '') {
   if (type === 'onepage') return Number(assets.onepageHelpfulCount) || 0;
   if (type === 'chat') return Number(assets.chatHelpfulCount) || 0;
   return Number(assets.helpfulCount) || 0;
-}
-
-function renderAssetDashboard() {
-  const dashboard = $('#asset-dashboard');
-  if (!dashboard) return;
-  dashboard.classList.add('hidden');
 }
 
 function assetActivityLabel(entry) {
@@ -7111,37 +7064,6 @@ function annotationVersionBadge(annotation) {
   return `<span class="annotation-version-badge ${version === 'legacy' ? 'legacy' : ''}">${label}</span>`;
 }
 
-function normalizedRangeInText(text, quote) {
-  const target = normalizeAnnotationText(quote);
-  if (!target) return null;
-  const raw = String(text || '');
-  const directIndex = raw.indexOf(target);
-  if (directIndex >= 0) return { start: directIndex, end: directIndex + target.length };
-  let normalized = '';
-  const map = [];
-  let inSpace = false;
-  for (let i = 0; i < raw.length; i += 1) {
-    const ch = raw[i];
-    if (/\s/.test(ch)) {
-      if (!inSpace && normalized) {
-        normalized += ' ';
-        map.push(i);
-      }
-      inSpace = true;
-      continue;
-    }
-    inSpace = false;
-    normalized += ch;
-    map.push(i);
-  }
-  normalized = normalized.trim();
-  const index = normalized.indexOf(target);
-  if (index < 0) return null;
-  const start = map[index] ?? 0;
-  const last = map[index + target.length - 1] ?? start;
-  return { start, end: last + 1 };
-}
-
 function clearAnnotationMarks(root) {
   if (!root) return;
   $$('.text-annotation-mark', root).forEach(mark => {
@@ -9378,24 +9300,6 @@ function copyMyAssetContent(itemId) {
   copyAssetContent(state.myAssetTab, item);
 }
 
-function copyMyPublicProfileLink() {
-  const url = myPublicProfileUrl();
-  if (!url) {
-    toast('还没有可复制的公开资产页');
-    return;
-  }
-  copyText(url, '我的公开资产页已复制');
-}
-
-function copyMyPublicRssLink() {
-  const url = myPublicRssUrl();
-  if (!url) {
-    toast('还没有可复制的公开资产 RSS');
-    return;
-  }
-  copyText(url, '我的公开资产 RSS 已复制');
-}
-
 function contributorAssetItemsForCurrentTab() {
   const type = normalizeContributorTab(state.contributor.tab);
   const items = type === 'translation'
@@ -10627,14 +10531,6 @@ function manageStatusLine() {
   return { total, enabled, ok, errors };
 }
 
-function opsStatusText(value) {
-  const text = String(value || '').trim();
-  if (text === 'AI not configured') return '站点 API Key 未配置';
-  if (text === 'already running') return '已有任务运行中';
-  if (text === 'no sources configured') return '未配置重点源';
-  return text;
-}
-
 function renderManageStatus(target = '#workspace-source-status') {
   renderAdminTabBadges();
   const el = $(target);
@@ -11096,10 +10992,6 @@ async function loadAdminPage({ push = true, navigation, tab = DEFAULT_ADMIN_TAB 
     return false;
   }
   return loadMyComments({ navigation, push, tab: normalizeAdminTab(tab) });
-}
-
-function closeAdminPage() {
-  closeMyCommentsModal();
 }
 
 function getEditingAiProfile() {
@@ -11931,19 +11823,6 @@ window.matchMedia?.(SIDEBAR_RAIL_QUERY).addEventListener?.('change', event => {
   if (!event.matches) setSidebarExpanded(false);
 });
 
-$('#asset-dashboard-open').onclick = () => {
-  state.assetSort = 'latest';
-  selectAssetFilter(null);
-};
-$('#asset-dashboard-helpful').onclick = () => {
-  state.assetFilter = null;
-  selectAssetSort('helpful');
-};
-$('#asset-dashboard').onclick = (e) => {
-  const btn = e.target.closest('[data-asset-filter]');
-  if (!btn || btn.disabled) return;
-  selectAssetFilter(btn.dataset.assetFilter);
-};
 $('#asset-activity-strip').onclick = async (e) => {
   const copy = e.target.closest('[data-asset-copy-list]');
   if (copy) {

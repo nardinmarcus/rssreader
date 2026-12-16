@@ -680,7 +680,7 @@ test('Hacker News feed boilerplate is stripped from summaries', () => {
   assert.equal(stripHackerNewsFeedBoilerplate('Comments'), '');
 });
 
-test('Hacker News original fetch and boot cleanup store a chrome-free summary', async () => {
+test('Hacker News original fetch stores a chrome-free summary', async () => {
   const originalFetch = globalThis.fetch;
   const restoreDns = stubPublicDns(['hn-summary.example']);
   const articleUrl = 'https://hn-summary.example/post';
@@ -703,28 +703,14 @@ test('Hacker News original fetch and boot cleanup store a chrome-free summary', 
   try {
     const updated = await fetcher.fetchEntryOriginal(store.getEntry(entry.id));
     assert.ok(updated.summary.startsWith(lead), updated.summary);
-
-    store.updateEntryContent(entry.id, { content: updated.content, summary: 'Log in Sign up noise' });
-    assert.equal(fetcher.cleanupHackerNewsOriginalSummaries() >= 1, true);
     assert.ok(store.getEntry(entry.id).summary.startsWith(lead));
-    assert.equal(fetcher.cleanupHackerNewsOriginalSummaries(), 0);
-
-    store.upsertEntries([{
-      ...entry,
-      id: 'hn-feed-boilerplate-entry',
-      link: 'https://hn-summary.example/paper.pdf',
-      summary: 'Hacker News：420 points / 330 comments。Article URL: https://hn-summary.example/paper.pdf Comments URL: https://news.ycombinator.com/item?id=2 Points: 420 # Comments: 330',
-      content: '<article class="hackernews-brief"><h2>Hacker News 线索</h2></article>',
-    }]);
-    fetcher.cleanupHackerNewsOriginalSummaries();
-    assert.equal(store.getEntry('hn-feed-boilerplate-entry').summary, 'Hacker News：420 points / 330 comments');
   } finally {
     restoreDns();
     globalThis.fetch = originalFetch;
   }
 });
 
-test('Hacker News boot repair preserves fetched descriptions when the page has no usable lead', async t => {
+test('Hacker News original fetch keeps the fetched description when the page has no usable lead', async t => {
   const restoreDns = stubPublicDns(['hn-summary.example']);
   t.after(restoreDns);
   const meta = 'This book explains how to think about a change without losing sight of the problem.';
@@ -744,27 +730,7 @@ test('Hacker News boot repair preserves fetched descriptions when the page has n
       { headers: { 'content-type': 'text/html; charset=utf-8' } }));
       const fetched = await fetcher.fetchEntryOriginal(store.getEntry(id));
       assert.equal(fetched.summary, hasLead ? lead : meta);
-      fetcher.cleanupHackerNewsOriginalSummaries();
       assert.equal(store.getEntry(id).summary, fetched.summary);
-      assert.equal(fetcher.cleanupHackerNewsOriginalSummaries(), 0);
-    }
-  }
-});
-
-test('Hacker News summary repair reaches a Unicode-safe fixed point at the storage limit', () => {
-  const id = 'hn-unicode';
-  store.upsertEntries([{ id, sourceId: 'hackernews', title: 'Unicode' }]);
-  for (const glyph of ['\u{1f33f}', '\u{20bb7}', 'x', ' ']) {
-    for (let size = 316; size <= 322; size++) {
-      const text = 'a'.repeat(size) + glyph + 'abcde';
-      store.updateEntryContent(id, {
-        content: `<article class="hn-original-article"><p>${text}</p></article>`,
-        summary: 'legacy', originalFetched: true,
-      });
-      fetcher.cleanupHackerNewsOriginalSummaries();
-      const { summary } = store.getEntry(id);
-      assert.ok(text.startsWith(summary) && summary.length >= 319 && summary.length <= 320);
-      assert.equal(fetcher.cleanupHackerNewsOriginalSummaries(), 0, `${size} before ${glyph}`);
     }
   }
 });

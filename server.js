@@ -1,5 +1,6 @@
-const { createAiInputPreparation, plainText } = require('./lib/ai-input-preparation');
+const { createAiInputPreparation } = require('./lib/ai-input-preparation');
 const { createWorkerRecovery } = require('./lib/worker-recovery');
+const { createWindowCounter } = require('./lib/rate-limit');
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
@@ -203,27 +204,18 @@ const aiQueuedSourceIds = new Set();
 const sourceInteractionRefreshAt = new Map();
 const faviconCache = new Map();
 const FAVICON_MAX_BYTES = 256 * 1024;
+const FAVICON_CACHE_MAX = 512;
 const RATE_LIMIT_MAX_BUCKETS = 2048;
 
 function createRateLimiter({ windowMs, max, message, key: keyForRequest = null }) {
-  const buckets = new Map();
+  const consume = createWindowCounter({ windowMs, max, maxBuckets: RATE_LIMIT_MAX_BUCKETS });
   return (req, res, next) => {
-    const now = Date.now();
     const key = String(typeof keyForRequest === 'function'
       ? keyForRequest(req)
       : (req.ip || req.socket.remoteAddress || 'unknown'));
-    let bucket = buckets.get(key);
-    if (!bucket || now - bucket.startedAt >= windowMs) {
-      if (!bucket && buckets.size >= RATE_LIMIT_MAX_BUCKETS) {
-        buckets.delete(buckets.keys().next().value);
-      }
-      bucket = { startedAt: now, count: 0 };
-      buckets.set(key, bucket);
-    }
-    bucket.count += 1;
-    if (bucket.count <= max) return next();
-    const retryAfter = Math.max(1, Math.ceil((bucket.startedAt + windowMs - now) / 1000));
-    res.setHeader('Retry-After', String(retryAfter));
+    const result = consume(key);
+    if (result.ok) return next();
+    res.setHeader('Retry-After', String(result.retryAfter));
     return res.status(429).json({ error: message || '请求过于频繁，请稍后再试' });
   };
 }
@@ -274,10 +266,6 @@ const periodicalRecovery = createWorkerRecovery({
   },
 });
 
-function wakePeriodicalWorker() {
-  return periodicalRecovery.wake();
-}
-
 function wakePeriodicalWorkerIfNeeded() {
   return periodicalRecovery.wakeIfNeeded();
 }
@@ -320,10 +308,6 @@ const backfillRecovery = createWorkerRecovery({
   },
   checkFailed: error => console.warn('Backfill worker active-run check failed:', error.message || error),
 });
-
-function wakeBackfillWorker() {
-  return backfillRecovery.wake();
-}
 
 function wakeBackfillWorkerIfNeeded() {
   return backfillRecovery.wakeIfNeeded();
@@ -1862,6 +1846,13 @@ app.get('/favicon.ico', (req, res) => {
   res.redirect(302, '/favicon.svg');
 });
 
+// Any public origin can be requested, so the cache must stay bounded.
+function cacheFavicon(key, { buffer, type }) {
+  faviconCache.delete(key);
+  if (faviconCache.size >= FAVICON_CACHE_MAX) faviconCache.delete(faviconCache.keys().next().value);
+  faviconCache.set(key, { buffer, type, at: Date.now() });
+}
+
 app.get('/favicons', faviconRateLimit, async (req, res) => {
   const target = normalizeFaviconTarget(req.query.domain_url);
   const size = Math.max(16, Math.min(parseInt(req.query.sz || '64', 10) || 64, 128));
@@ -1879,13 +1870,13 @@ app.get('/favicons', faviconRateLimit, async (req, res) => {
   for (const url of faviconCandidates(target, size)) {
     const result = await fetchFaviconCandidate(url);
     if (!result) continue;
-    faviconCache.set(cacheKey, { ...result, at: Date.now() });
+    cacheFavicon(cacheKey, result);
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.type(result.type).send(result.buffer);
     return;
   }
   const svg = Buffer.from(fallbackFaviconSvg(target));
-  faviconCache.set(cacheKey, { buffer: svg, type: 'image/svg+xml', at: Date.now() });
+  cacheFavicon(cacheKey, { buffer: svg, type: 'image/svg+xml' });
   res.setHeader('Cache-Control', 'public, max-age=86400');
   res.type('image/svg+xml').send(svg);
 });
@@ -1941,12 +1932,28 @@ app.get(['/me', '/dashboard', '/admin'], (req, res) => {
   res.type('html').send(renderIndex(req));
 });
 
+// The shipped agent contract names the hosted site; serve it with this deployment's SITE_URL.
+const HOSTED_SITE_URL = 'https://rss.namooca.com';
+const AGENT_CONTRACT_TYPES = {
+  '/openapi.json': 'application/json; charset=utf-8',
+  '/skills/namoo-reader/SKILL.md': 'text/markdown; charset=utf-8',
+};
+const agentContractBodies = new Map(Object.keys(AGENT_CONTRACT_TYPES).map(route => [
+  route,
+  fs.readFileSync(path.join(__dirname, 'public', route), 'utf8')
+    .replaceAll(HOSTED_SITE_URL, SITE_URL)
+    .replaceAll(`(${new URL(HOSTED_SITE_URL).hostname})`, `(${SITE_HOSTNAME})`),
+]));
+
+app.get(Object.keys(AGENT_CONTRACT_TYPES), (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.type(AGENT_CONTRACT_TYPES[req.path]).send(agentContractBodies.get(req.path));
+});
+
 app.use(express.static(path.join(__dirname, 'public'), {
   setHeaders(res, file) {
     const base = path.basename(file);
-    if (base === 'openapi.json' || file.includes(`${path.sep}skills${path.sep}`)) {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-    }
     if (file.endsWith('.html') || base === 'sw.js' || base === 'manifest.webmanifest') {
       res.setHeader('Cache-Control', 'no-cache');
     } else if (res.req && res.req.query && res.req.query.v) {
@@ -4190,12 +4197,6 @@ app.listen(PORT, HOST, () => {
   console.log(`Namoo Reader listening on http://${HOST}:${PORT}`);
   seedAdminFromEnv();
   fetcher.loadDisk();
-  try {
-    const cleaned = fetcher.cleanupHackerNewsOriginalSummaries();
-    if (cleaned) console.info(`[hackernews] cleaned ${cleaned} original summaries`);
-  } catch (error) {
-    console.warn('[hackernews] summary cleanup skipped:', error.message || error);
-  }
   scheduleStartupRefresh();
   scheduleDailyRefresh();
   scheduleFreshnessRefresh();
@@ -4212,7 +4213,7 @@ app.listen(PORT, HOST, () => {
 });
 
 function shutdownChildWorkers() {
-  for (const child of [refreshWorker, aiWorker, activeBackfillChild]) {
+  for (const child of [refreshWorker, aiWorker, activeBackfillChild, translationRecovery.activeChild(), periodicalRecovery.activeChild()]) {
     if (child && child.exitCode === null) {
       try { child.kill('SIGTERM'); } catch { /* already exited */ }
     }

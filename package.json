@@ -17,9 +17,12 @@
     "ai-workflow"
   ],
   "main": "server.js",
+  "engines": {
+    "node": ">=22.16"
+  },
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js",
+    "dev": "node --env-file-if-exists=.env server.js",
     "test": "node --require ./test/helpers/provider-dns-preload.js --test test/*.test.js",
     "icons:generate": "node scripts/generate-lucide-icons.js",
     "posticons:generate": "npm run shell:sync",
@@ -37,5 +40,8 @@
     "iconv-lite": "^0.6.3",
     "rss-parser": "^3.13.0",
     "undici": "^7.30.5"
+  },
+  "overrides": {
+    "css-what": "8.1.0"
   }
 }
