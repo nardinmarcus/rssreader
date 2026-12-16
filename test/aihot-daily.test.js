@@ -62,6 +62,19 @@ test('aihot-daily source is catalogued as high-priority enabled daily digest', (
   assert.match(source.description || '', /日报/);
 });
 
+test('buildAihotDailyHtml renders the object-shaped lead the upstream API now returns', () => {
+  const { buildAihotDailyHtml, isAihotDailyFullContent } = fetcher.__test;
+  const html = buildAihotDailyHtml({
+    ...sampleDaily,
+    lead: { title: 'Qwen3.8 开源发布', leadParagraph: '今日重点是开源模型与边缘推理。' },
+  });
+
+  assert.doesNotMatch(html, /\[object Object\]/);
+  assert.match(html, /<p class="aihot-daily-lead">今日重点是开源模型与边缘推理。<\/p>/);
+  assert.equal(isAihotDailyFullContent(html), true);
+  assert.doesNotMatch(buildAihotDailyHtml({ ...sampleDaily, lead: { title: 'only a title' } }), /aihot-daily-lead/);
+});
+
 test('buildAihotDailyHtml assembles sectioned long-form content', () => {
   const { buildAihotDailyHtml, isAihotDailyFullContent, aihotDailyDateFromEntry } = fetcher.__test;
   const html = buildAihotDailyHtml(sampleDaily);
