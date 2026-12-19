@@ -9,12 +9,16 @@
   <link rel="shortcut icon" href="/favicon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="text/plain" title="llms.txt" href="/llms.txt" />
+  <link rel="service-desc" type="application/vnd.oai.openapi+json" title="OpenAPI" href="/openapi.json" />
+  <link rel="ai-catalog" type="application/ai-catalog+json" title="AI Catalog" href="/.well-known/ai-catalog.json" />
   <meta name="theme-color" content="#f7f7f6" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Namoo" />
   <script>
     (() => {
+      document.documentElement.classList.add('js');
       try {
         const saved = localStorage.getItem('fr_theme_mode');
         const legacy = localStorage.getItem('fr_theme');
@@ -32,6 +36,11 @@
     })();
   </script>
   <link rel="stylesheet" href="/styles.css?v=b75c0db20234" />
+  <style>
+    html.js .agent-snapshot { display: none; }
+    html:not(.js) #app { display: none; }
+    .agent-snapshot { max-width: 760px; margin: 0 auto; padding: 24px 20px 64px; line-height: 1.7; }
+  </style>
   <!-- social-meta:start -->
   <meta name="description" content="围绕 RSS 文章沉淀中文翻译、速览和文章对话的公开阅读站。" />
   <link rel="canonical" href="https://rss.namooca.com/" />
@@ -47,6 +56,7 @@
   <!-- social-meta:end -->
 </head>
 <body data-periodicals-mode="off">
+  <!-- agent-snapshot -->
   <div id="app">
     <!-- ===== Sidebar ===== -->
     <aside id="sidebar" aria-label="主导航">

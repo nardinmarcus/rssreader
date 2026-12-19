@@ -60,6 +60,7 @@ Keep only the newest database backup: after the new deploy is verified, delete t
 - Site AI management: `/api/admin/ai`, `/api/admin/ai/providers*`, `/api/admin/ai/routing`.
 - AI assets: `/api/entry/:id/translation`, `/onepage`, `/chat`; private highlights use `/api/entry/:id/annotations`; versioned translation jobs use `/api/translation-jobs/:jobId`.
 - Public read API for agents: `/api/v1/*` (REST), `POST /mcp` (remote MCP), `/developers`, `/openapi.json`, `/skills/namoo-reader/SKILL.md`. Both API surfaces ignore the session cookie and accept only personal tokens, managed through `/api/me/api-tokens`. See `docs/adr/0003-public-read-api.md`.
+- Agent discovery and snapshots: `/llms.txt`, `/robots.txt`, `/.well-known/ai-catalog.json`, `/mcp/server-card`, Markdown mirrors `/index.md`, `/articles/<locator>.md`, `/periodicals/<cadence>/<key>.md`. Shell pages embed `lib/agent-snapshot.js` output at `<!-- agent-snapshot -->` in `public/index.html`; snapshots read only the anonymous `/api/v1` projection or public directory data. See `docs/adr/0004-agent-ready-site.md`.
 
 ## Documentation map
 
