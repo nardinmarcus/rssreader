@@ -437,6 +437,117 @@ test('developer pages, skill, OpenAPI and llms.txt are published', async () => {
   assert.ok(sitemap.text.includes('/en/developers'));
 });
 
+test('AgentReady: shell pages carry the answer in their initial HTML and advertise discovery files', async () => {
+  const home = await request('/');
+  assert.equal(home.response.status, 200);
+  const snapshot = home.text.slice(home.text.indexOf('<main id="agent-snapshot"'), home.text.indexOf('</main>') + 7);
+  assert.ok(snapshot.length > 100, 'homepage embeds a server-rendered snapshot');
+  assert.ok(home.text.indexOf('<main id="agent-snapshot"') < home.text.indexOf('<div id="app">'));
+  assert.match(snapshot, /<h1>Namoo Reader<\/h1>/);
+  assert.match(snapshot, /可靠的系统/, 'latest articles are visible text');
+  assert.match(snapshot, /href="http:\/\/127\.0\.0\.1:\d+\/articles\/[^"]+--api-entry-tr"/);
+  for (const href of ['/developers', '/llms.txt', '/openapi.json', '/.well-known/ai-catalog.json', '/developers#terms']) {
+    assert.ok(snapshot.includes(`href="${href}"`), href);
+  }
+  assert.match(snapshot, /免费/, 'pricing is published as text');
+  assert.match(snapshot, /Daily overview/, 'the latest digest is summarized');
+  const link = home.response.headers.get('link');
+  for (const target of ['</index.md>; rel="alternate"; type="text/markdown"', '</llms.txt>', '</openapi.json>; rel="service-desc"', '</.well-known/ai-catalog.json>; rel="ai-catalog"']) {
+    assert.ok(link.includes(target), target);
+  }
+  assert.match(home.text, /<link rel="alternate" type="text\/markdown" title="Markdown" href="\/index\.md" \/>/);
+  assert.match(home.text, /<link rel="ai-catalog" type="application\/ai-catalog\+json"/);
+  assert.match(home.response.headers.get('vary') || '', /Accept/);
+
+  const markdown = await request('/', { headers: { Accept: 'text/markdown, text/html;q=0.9' } });
+  assert.match(markdown.response.headers.get('content-type'), /^text\/markdown/);
+  assert.match(markdown.text, /^# Namoo Reader\n/);
+  assert.match(markdown.text, /\[可靠的系统\]\(<http:\/\/127\.0\.0\.1:\d+\/articles\//);
+  assert.match(markdown.text, /\[开发者文档\]\(<http:\/\/127\.0\.0\.1:\d+\/developers>\)/);
+  const browser = await request('/', { headers: { Accept: 'text/html,application/xhtml+xml,*/*;q=0.8' } });
+  assert.match(browser.response.headers.get('content-type'), /^text\/html/);
+  const mirror = await request('/index.md');
+  assert.match(mirror.response.headers.get('content-type'), /^text\/markdown/);
+  assert.equal(mirror.text, markdown.text);
+
+  const detail = await request('/api/v1/entries/api-entry-translated');
+  const articlePath = new URL(detail.body.entry.url).pathname;
+  const article = await request(articlePath);
+  assert.equal(article.response.status, 200);
+  const articleSnapshot = article.text.slice(article.text.indexOf('<main id="agent-snapshot"'), article.text.indexOf('</main>') + 7);
+  assert.match(articleSnapshot, /<article>\n<h1>可靠的系统<\/h1>/);
+  assert.match(articleSnapshot, /原文第一段的译文。/, 'the public translation is in the initial HTML');
+  assert.match(articleSnapshot, /可靠性来自恢复能力。/, 'the published Onepage is in the initial HTML');
+  assert.match(articleSnapshot, /href="https:\/\/example\.com\/reliable"/);
+  assert.equal(article.text.includes('Original paragraph one.'), false, 'the snapshot keeps the token boundary on original text');
+  assert.ok(article.response.headers.get('link').includes(`<${articlePath}.md>; rel="alternate"; type="text/markdown"`));
+  const articleMarkdown = await request(`${articlePath}.md`);
+  assert.equal(articleMarkdown.response.status, 200);
+  assert.match(articleMarkdown.text, /^# 可靠的系统\n/);
+  assert.match(articleMarkdown.text, /## 中文翻译\n/);
+  assert.equal(articleMarkdown.text.includes('Original paragraph one.'), false);
+  const renamed = await request(articlePath.replace(/\/articles\/[^/]+--/, '/articles/old-title--') + '.md', { redirect: 'manual' });
+  assert.equal(renamed.response.status, 301);
+  assert.equal(new URL(renamed.response.headers.get('location')).pathname, `${articlePath}.md`);
+  assert.equal((await request('/articles/missing--000000000000.md')).response.status, 404);
+
+  const issue = await request('/periodicals/daily/2026-12-14');
+  assert.equal(issue.response.status, 200);
+  assert.match(issue.text, /<h1>Namoo 日报 2026-12-14 · 第 7 期<\/h1>/);
+  assert.match(issue.text, /<p>Daily overview<\/p>/);
+  const issueMarkdown = await request('/periodicals/daily/2026-12-14.md');
+  assert.match(issueMarkdown.text, /^# Namoo 日报 2026-12-14 · 第 7 期\n\nDaily overview\n/);
+  const missingIssue = await request('/periodicals/daily/2020-01-01');
+  assert.equal(missingIssue.response.status, 404);
+  assert.match(missingIssue.text, /id="app"/);
+
+  const directory = await request('/assets');
+  assert.match(directory.text, /<main id="agent-snapshot"[^>]*>\n<div>\n<h1>公开资产/);
+});
+
+test('AgentReady: AI Catalog, MCP server card, robots.txt, llms.txt and developer docs', async () => {
+  const catalog = await request('/.well-known/ai-catalog.json');
+  assert.equal(catalog.response.status, 200);
+  assert.match(catalog.response.headers.get('content-type'), /^application\/ai-catalog\+json/);
+  assert.equal(catalog.response.headers.get('access-control-allow-origin'), '*');
+  assert.equal(catalog.body.specVersion, '1.0');
+  const cardEntry = catalog.body.entries.find(entry => entry.type === 'application/mcp-server-card+json');
+  assert.match(cardEntry.identifier, /^urn:air:127\.0\.0\.1:namoo-reader:mcp$/);
+  for (const entry of catalog.body.entries) {
+    assert.ok(entry.identifier && entry.type && entry.url, JSON.stringify(entry));
+    const target = await request(new URL(entry.url).pathname);
+    assert.equal(target.response.status, 200, entry.url);
+  }
+
+  const card = await request(new URL(cardEntry.url).pathname);
+  assert.match(card.response.headers.get('content-type'), /^application\/mcp-server-card\+json/);
+  assert.equal(card.body.$schema, 'https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json');
+  assert.match(card.body.name, /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/);
+  assert.ok(card.body.description.length <= 100);
+  assert.equal(new URL(card.body.remotes[0].url).pathname, '/mcp');
+  assert.deepEqual(card.body.remotes[0].supportedProtocolVersions, ['2025-11-25', '2025-06-18', '2025-03-26']);
+  assert.equal(JSON.stringify(card.body).includes('nmr_'), true, 'only the token prefix is described');
+  assert.ok(card.response.headers.get('etag'));
+  assert.equal(card.response.headers.get('cache-control'), 'public, max-age=3600');
+
+  const robots = await request('/robots.txt');
+  assert.match(robots.text, /^User-agent: \*\nAllow: \/\n/);
+  assert.equal((robots.text.match(/User-agent:/g) || []).length, 1, 'one wildcard rule for every agent');
+  assert.match(robots.text, /Sitemap: http:\/\/127\.0\.0\.1:\d+\/sitemap\.xml/);
+
+  const llms = await request('/llms.txt');
+  assert.match(llms.text, /^# Namoo Reader\n\n> /);
+  assert.match(llms.text, /^- \[OpenAPI\]\(http:\/\/127\.0\.0\.1:\d+\/openapi\.json\): /m);
+  assert.match(llms.text, /^- \[AI Catalog\]\(/m);
+
+  const docs = await request('/developers');
+  assert.match(docs.text, /<code class="language-bash">claude mcp add/);
+  assert.match(docs.text, /<code class="language-text">/);
+  assert.match(docs.text, /费用与限流/);
+  assert.match(docs.text, /<link rel="ai-catalog"/);
+  assert.ok(docs.response.headers.get('link').includes('</llms.txt>'));
+});
+
 // Runs last: it exhausts the anonymous budgets for 127.0.0.1.
 test('anonymous search and overall budgets are rate limited; tokens use their own budget', async () => {
   async function untilLimited(makeRequest, attempts) {

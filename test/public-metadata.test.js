@@ -62,6 +62,13 @@ test('every renderIndex page emits one canonical and og:url for its public seman
   let server = null;
   try {
     server = await startServer(dataDir);
+    const registration = await fetch(`${server.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'probe-author@example.com', password: 'probe-password-123', displayName: 'Probe Author' }),
+    });
+    assert.equal(registration.status, 200);
+    const contributorId = (await registration.json()).user.id;
     const routes = [
       ['/', '/'],
       [`/articles/${articleLocator}`, `/articles/${articleLocator}`],
@@ -80,7 +87,7 @@ test('every renderIndex page emits one canonical and og:url for its public seman
       ['/contributors', '/contributors'],
       ['/contributors?sort=helpful', '/contributors?sort=helpful'],
       ['/contributors?sort=assets', '/contributors?sort=assets'],
-      ['/contributors/probe-author?type=onepage&sort=helpful', '/contributors/probe-author'],
+      [`/contributors/${contributorId}?type=onepage&sort=helpful`, `/contributors/${contributorId}`],
       ['/me', '/'],
       ['/dashboard', '/'],
       ['/admin', '/'],
@@ -97,6 +104,10 @@ test('every renderIndex page emits one canonical and og:url for its public seman
         ogUrl: [expected],
       }, route);
     }
+
+    const unknownContributor = await fetch(`${server.baseUrl}/contributors/probe-author`);
+    assert.equal(unknownContributor.status, 404, 'an unknown contributor is a real 404');
+    assert.match(await unknownContributor.text(), /id="app"/);
 
     for (const focus of removedArticleFocuses) {
       for (const route of [`/articles/${articleLocator}/${focus}`, `/articles/${articleLocator}/${focus}/item-${focus}`]) {

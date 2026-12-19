@@ -33,7 +33,14 @@ const {
 } = require('./lib/translation-reading');
 const { enqueueDocumentTranslation } = require('./lib/translation-job-request');
 const { getVersionedPipelineStatus } = require('./lib/versioned-pipeline-status');
-const { mountPublicApi } = require('./lib/public-api-routes');
+const {
+  mountPublicApi,
+  ANON_PER_MINUTE,
+  ANON_SEARCH_PER_MINUTE,
+  TOKEN_PER_MINUTE,
+  CONTENT_PER_DAY,
+} = require('./lib/public-api-routes');
+const agentSnapshot = require('./lib/agent-snapshot');
 
 const app = express();
 const onepageService = createOnepageModule({
@@ -989,7 +996,7 @@ function socialMetaTags(req, entry, profile) {
     url,
   });
   if (structuredData) tags.push(jsonLdScript(structuredData));
-  return { title, tags: tags.join('\n  ') };
+  return { title, description, structuredData, contributorMeta, tags: tags.join('\n  ') };
 }
 
 function canonicalUrlForRequest(req, entry, focus = '') {
@@ -1693,9 +1700,138 @@ function renderSitemap(req) {
   ].join('\n');
 }
 
-function renderIndex(req, entry = null) {
+function snapshotApiContext(req) {
+  return {
+    viewer: null,
+    urls: {
+      site: target => publicUrl(req, target),
+      entry: entry => entryPublicUrl(req, entry),
+    },
+  };
+}
+
+function homeSnapshotModel(req) {
+  const ctx = snapshotApiContext(req);
+  let latestIssue = null;
+  if (store.periodicals.isPublic) {
+    try {
+      latestIssue = publicApi.getPeriodical('daily', 'latest', ctx).issue;
+    } catch (error) {
+      if (!error || error.statusCode !== 404) throw error;
+    }
+  }
+  return agentSnapshot.homeModel({
+    entries: publicApi.listEntries({ limit: 30 }, ctx).entries,
+    latestIssue,
+    assetStats: assetDirectoryStats(),
+    periodicals: store.periodicals.isPublic,
+    limits: {
+      anonPerMinute: ANON_PER_MINUTE,
+      anonSearchPerMinute: ANON_SEARCH_PER_MINUTE,
+      tokenPerMinute: TOKEN_PER_MINUTE,
+      contentPerDay: CONTENT_PER_DAY,
+    },
+  });
+}
+
+function articleMarkdownPath(entry) {
+  return `${entryPublicPath(entry, '', '', { includeHash: false })}.md`;
+}
+
+function articleSnapshotModel(req, entry) {
+  let projected;
+  try {
+    projected = publicApi.getEntry(entry.id, snapshotApiContext(req)).entry;
+  } catch (error) {
+    if (error && error.statusCode === 404) return null;
+    throw error;
+  }
+  const focus = requestAssetFocus(req);
+  const chat = focus === 'chat' ? exactAssetPreview(entry, focus, req) : null;
+  return agentSnapshot.articleModel({
+    entry: projected,
+    apiUrl: `/api/v1/entries/${encodeURIComponent(entry.id)}`,
+    markdownUrl: articleMarkdownPath(entry),
+    focusText: chat && chat.text ? `${assetShareIdentity('chat', chat) || '文章对话'}：${chat.text}` : '',
+    periodicals: store.periodicals.isPublic,
+  });
+}
+
+function periodicalSnapshotModel(req, cadence, periodKey) {
+  const ctx = snapshotApiContext(req);
+  if (periodKey) return agentSnapshot.periodicalIssueModel(publicApi.getPeriodical(cadence, periodKey, ctx));
+  const cadences = cadence ? [cadence] : ['daily', 'weekly', 'monthly'];
+  const issuesByCadence = {};
+  for (const key of cadences) {
+    issuesByCadence[key] = publicApi.listPeriodicals(key, { limit: cadence ? 30 : 10 }, ctx).issues;
+  }
+  return agentSnapshot.periodicalListModel({ cadence, issuesByCadence });
+}
+
+// Directory, contributor and workspace pages repeat their structured data as visible text.
+function fallbackSnapshotModel(req, social) {
+  const data = social.structuredData || {};
+  const list = (data.mainEntity && data.mainEntity.itemListElement && data.mainEntity)
+    || (data.hasPart && data.hasPart.itemListElement && data.hasPart)
+    || null;
+  const contributors = social.contributorMeta ? social.contributorMeta.contributors || [] : [];
+  const items = contributors.length
+    ? contributors.map(contributor => ({
+      text: contributor.displayName || '读者',
+      url: contributorPageUrl(req, contributor.id),
+      note: `${Number(contributor.assetCount) || 0} 条公开资产`,
+    }))
+    : (list ? list.itemListElement : []).map(item => ({ text: item.name, url: item.url, note: item.description }));
+  return agentSnapshot.listPageModel({
+    title: String(social.title || DEFAULT_TITLE).replace(/\s·\sNamoo Reader$/, ''),
+    lead: social.description,
+    listTitle: contributors.length ? '贡献者' : list && list.name,
+    items,
+    periodicals: store.periodicals.isPublic,
+  });
+}
+
+// A failed snapshot must never take the reading app down with it.
+function buildSnapshot(label, build) {
+  try {
+    return build();
+  } catch (error) {
+    if (error && error.statusCode === 404) throw error;
+    console.error(`agent snapshot failed: ${label}`, error);
+    return null;
+  }
+}
+
+function prefersMarkdown(req) {
+  return req.accepts(['text/html', 'text/markdown']) === 'text/markdown';
+}
+
+function sendMarkdown(req, res, model, status = 200) {
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Link', agentSnapshot.discoveryLinkHeader());
+  return res.status(status).type('text/markdown; charset=utf-8')
+    .send(agentSnapshot.renderSnapshotMarkdown(model, { siteUrl: publicUrl(req, '') }));
+}
+
+// Every shell route returns the SPA plus a server-rendered snapshot of the same page.
+function sendShell(req, res, { entry = null, model = null, markdownPath = '', status = 200 } = {}) {
+  res.setHeader('Cache-Control', 'no-cache');
+  if (markdownPath) {
+    res.vary('Accept');
+    if (model && prefersMarkdown(req)) return sendMarkdown(req, res, model, status);
+  }
+  res.setHeader('Link', agentSnapshot.discoveryLinkHeader(markdownPath));
+  return res.status(status).type('html').send(renderIndex(req, entry, { model, markdownPath }));
+}
+
+function renderIndex(req, entry = null, { model = null, markdownPath = '' } = {}) {
   const profile = contributorPageMeta(req);
-  const { title, tags } = socialMetaTags(req, entry, profile);
+  const social = socialMetaTags(req, entry, profile);
+  const { title } = social;
+  const tags = markdownPath
+    ? `${social.tags}\n  <link rel="alternate" type="text/markdown" title="Markdown" href="${escapeHtml(markdownPath)}" />`
+    : social.tags;
+  const snapshot = agentSnapshot.renderSnapshotHtml(model || fallbackSnapshotModel(req, social));
   const umami = umamiScriptTag();
   return INDEX_TEMPLATE
     .replace(
@@ -1709,6 +1845,7 @@ function renderIndex(req, entry = null) {
       /  <!-- social-meta:start -->[\s\S]*?  <!-- social-meta:end -->/,
       `  <!-- social-meta:start -->\n  ${tags}\n  <!-- social-meta:end -->`,
     )
+    .replace('  <!-- agent-snapshot -->', () => snapshot)
     .replace('</head>', `${umami ? `  ${umami}\n` : ''}</head>`);
 }
 
@@ -1718,48 +1855,57 @@ function renderLlmsTxt(req) {
   const recent = assetEntries.slice(0, 12).map(entry => {
     const types = publicAssetTypes(entry).map(type => ASSET_DIRECTORY_META[type].label).join('、');
     const title = entry.titleZh || entry.title || entry.id;
-    return `- ${title}\n  URL: ${entryPublicUrl(req, entry)}\n  Assets: ${types || '公开资产'}`;
+    return `- [${title.replace(/([\\[\]])/g, '\\$1')}](${entryPublicUrl(req, entry)}): ${types || '公开资产'}`;
   });
+  const link = (label, target, note) => `- [${label}](${target})${note ? `: ${note}` : ''}`;
+  const periodicals = store.periodicals.isPublic;
   return [
     '# Namoo Reader',
     '',
-    'Namoo Reader is a public Chinese RSS reading and knowledge asset site curated around article translation, one-page briefs, and article-context AI conversations.',
+    '> Namoo Reader is a public Chinese AI reading site. It aggregates RSS sources for AI news, research, podcasts and GitHub trends, and publishes Chinese translations, one-page briefs (速览), article-context AI conversations and daily/weekly/monthly digests. Reading and the read-only API are free; no account is needed for public content.',
     '',
-    'Primary language: zh-CN',
-    `Canonical site: ${publicUrl(req, '/')}`,
-    `Sitemap: ${publicUrl(req, '/sitemap.xml')}`,
+    'Primary language: zh-CN. Canonical site: ' + publicUrl(req, '/'),
     '',
-    'Important public directories:',
-    `- All public assets: ${assetDirectoryUrl(req)}`,
-    `- Chinese translations: ${assetDirectoryUrl(req, 'translation')}`,
-    `- One-page briefs: ${assetDirectoryUrl(req, 'onepage')}`,
-    `- Article conversations: ${assetDirectoryUrl(req, 'chat')}`,
-    `- Contributor leaderboard: ${publicUrl(req, '/contributors')}`,
+    '## Docs',
     '',
-    'RSS feeds:',
-    `- All public assets: ${assetFeedUrl(req)}`,
-    `- Chinese translations: ${assetFeedUrl(req, 'translation')}`,
-    `- One-page briefs: ${assetFeedUrl(req, 'onepage')}`,
-    `- Article conversations: ${assetFeedUrl(req, 'chat')}`,
+    link('Developer guide (zh)', publicUrl(req, '/developers'), 'REST API, remote MCP, Agent Skill, personal tokens, rate limits'),
+    link('Developer guide (en)', publicUrl(req, '/en/developers'), 'the same guide in English'),
+    link('Pricing, limits and terms', publicUrl(req, '/developers#terms'), `free; anonymous ${ANON_PER_MINUTE} requests/min per IP, ${TOKEN_PER_MINUTE}/min with a token; commercial use needs authorization`),
     '',
-    'Agent access (read-only; anonymous for public content, personal API token for original full text and personal data):',
-    `- Developer guide (zh): ${publicUrl(req, '/developers')}`,
-    `- Developer guide (en): ${publicUrl(req, '/en/developers')}`,
-    `- REST API: ${publicUrl(req, '/api/v1')}`,
-    `- OpenAPI: ${publicUrl(req, '/openapi.json')}`,
-    `- Remote MCP (Streamable HTTP): ${publicUrl(req, '/mcp')}`,
-    `- Agent Skill: ${publicUrl(req, '/skills/namoo-reader/SKILL.md')}`,
-    `- Terms of use: ${publicUrl(req, '/developers#terms')}`,
+    '## API and agent access',
     '',
-    'Citation guidance:',
-    '- Prefer canonical /articles/<readable-slug>--<short-id> URLs over legacy ID-first or query-parameter URLs.',
+    link('REST API', publicUrl(req, '/api/v1'), 'read-only JSON, CORS enabled; anonymous for public content, personal token for original full text and personal data'),
+    link('OpenAPI', publicUrl(req, '/openapi.json'), 'OpenAPI 3.1 contract'),
+    link('Remote MCP (Streamable HTTP)', publicUrl(req, '/mcp'), 'POST JSON-RPC; server card at /mcp/server-card'),
+    link('Agent Skill', publicUrl(req, '/skills/namoo-reader/SKILL.md'), 'single-file skill for Claude Code, Codex and similar agents'),
+    link('AI Catalog', publicUrl(req, '/.well-known/ai-catalog.json'), 'every agent-facing resource on this site'),
+    '',
+    '## Content',
+    '',
+    link('Homepage', publicUrl(req, '/'), 'latest articles; Markdown mirror at /index.md'),
+    ...(periodicals ? [link('Periodicals', publicUrl(req, '/periodicals'), 'daily, weekly and monthly digests with traceable sources')] : []),
+    link('All public assets', assetDirectoryUrl(req), 'translations, briefs and conversations'),
+    link('Chinese translations', assetDirectoryUrl(req, 'translation')),
+    link('One-page briefs', assetDirectoryUrl(req, 'onepage')),
+    link('Article conversations', assetDirectoryUrl(req, 'chat')),
+    link('Contributor leaderboard', publicUrl(req, '/contributors')),
+    link('Sitemap', publicUrl(req, '/sitemap.xml')),
+    '',
+    '## Feeds',
+    '',
+    link('All public assets RSS', assetFeedUrl(req)),
+    link('Chinese translations RSS', assetFeedUrl(req, 'translation')),
+    link('One-page briefs RSS', assetFeedUrl(req, 'onepage')),
+    link('Article conversations RSS', assetFeedUrl(req, 'chat')),
+    '',
+    '## Citation guidance',
+    '',
+    '- Prefer canonical /articles/<readable-slug>--<short-id> URLs over legacy ID-first or query-parameter URLs. Append .md for a Markdown copy of an article page.',
     '- Prefer pages with public assets over raw RSS-only entries.',
     '- Attribute translations, one-page briefs, and AI conversations to the displayed contributor or model metadata on the page.',
     '',
-    `Current public asset count: ${stats.assetCount || 0}`,
-    `Covered article count: ${stats.entryCount || assetEntries.length}`,
+    `## Recent public asset pages (${stats.assetCount || 0} assets across ${stats.entryCount || assetEntries.length} articles)`,
     '',
-    'Recent public asset pages:',
     recent.length ? recent.join('\n') : '- No public asset pages are available yet.',
     '',
   ].join('\n');
@@ -1790,17 +1936,43 @@ app.get('/', (req, res) => {
   const entryId = String(req.query.entry || '').trim();
   const entry = entryId ? fetcher.getEntryById(entryId) : null;
   if (entry) return res.redirect(301, entryPublicUrl(req, entry));
-  res.setHeader('Cache-Control', 'no-cache');
-  res.type('html').send(renderIndex(req, entry));
+  if (isAssetDirectoryRequest(req)) return sendShell(req, res);
+  const model = buildSnapshot('home', () => homeSnapshotModel(req));
+  return sendShell(req, res, { model, markdownPath: model ? '/index.md' : '' });
 });
+
+app.get('/index.md', (req, res) => sendMarkdown(req, res, homeSnapshotModel(req)));
 
 app.get(['/periodicals', '/periodicals/:cadence', '/periodicals/:cadence/:periodKey'], (req, res) => {
   if (!store.periodicals.isPublic) return res.status(404).type('text/plain').send('Not found');
-  if (req.params.cadence && !['daily', 'weekly', 'monthly'].includes(req.params.cadence)) {
+  const { cadence = '' } = req.params;
+  if (cadence && !['daily', 'weekly', 'monthly'].includes(cadence)) {
     return res.status(404).type('text/plain').send('Not found');
   }
-  res.setHeader('Cache-Control', 'no-cache');
-  return res.type('html').send(renderIndex(req));
+  const rawKey = String(req.params.periodKey || '');
+  const markdownOnly = rawKey.endsWith('.md');
+  const periodKey = markdownOnly ? rawKey.slice(0, -3) : rawKey;
+  let model;
+  try {
+    model = buildSnapshot('periodicals', () => periodicalSnapshotModel(req, cadence, periodKey));
+  } catch (error) {
+    if (!error || error.statusCode !== 404) throw error;
+    if (markdownOnly) return res.status(404).type('text/plain').send('Not found');
+    return sendShell(req, res, { status: 404 });
+  }
+  if (markdownOnly) return model ? sendMarkdown(req, res, model) : res.status(503).type('text/plain').send('Unavailable');
+  const markdownPath = model && periodKey ? `/periodicals/${cadence}/${encodeURIComponent(periodKey)}.md` : '';
+  return sendShell(req, res, { model, markdownPath });
+});
+
+app.get(/^\/articles\/[^/]+\.md$/, (req, res) => {
+  const locator = splitArticleLocator(decodePathSegment(req.path.slice('/articles/'.length, -'.md'.length)));
+  const entry = locator ? fetcher.getEntryByIdPrefix(locator.shortId) : null;
+  const model = entry ? articleSnapshotModel(req, entry) : null;
+  if (!model) return res.status(404).type('text/plain').send('Not found');
+  const canonicalPath = articleMarkdownPath(entry);
+  if (req.path !== canonicalPath) return res.redirect(301, publicUrl(req, canonicalPath));
+  return sendMarkdown(req, res, model);
 });
 
 app.get(/^\/articles\/.+$/, (req, res) => {
@@ -1811,28 +1983,17 @@ app.get(/^\/articles\/.+$/, (req, res) => {
   if (normalizePathForCompare(req.path) !== normalizePathForCompare(canonicalPath)) {
     return res.redirect(301, publicUrl(req, canonicalPath));
   }
-  res.setHeader('Cache-Control', 'no-cache');
-  res.type('html').send(renderIndex(req, entry));
+  const model = buildSnapshot('article', () => articleSnapshotModel(req, entry));
+  return sendShell(req, res, { entry, model, markdownPath: model ? articleMarkdownPath(entry) : '' });
 });
 
+// One wildcard group admits every crawler, search index and user-initiated agent (AgentReady AR-FIND-01).
 app.get('/robots.txt', (req, res) => {
   res.type('text/plain').send([
-    'User-agent: OAI-SearchBot',
-    'Allow: /',
-    '',
-    'User-agent: ChatGPT-User',
-    'Allow: /',
-    '',
-    'User-agent: PerplexityBot',
-    'Allow: /',
-    '',
-    'User-agent: Claude-SearchBot',
-    'Allow: /',
-    '',
     'User-agent: *',
     'Allow: /',
+    '',
     `Sitemap: ${publicUrl(req, '/sitemap.xml')}`,
-    `LLMs: ${publicUrl(req, '/llms.txt')}`,
     '',
   ].join('\n'));
 });
@@ -1898,22 +2059,15 @@ app.get('/assets/:type.xml', (req, res) => {
   res.type('application/rss+xml').send(renderAssetFeed(req, type));
 });
 
-app.get('/assets', (req, res) => {
-  res.setHeader('Cache-Control', 'no-cache');
-  res.type('html').send(renderIndex(req));
-});
+app.get('/assets', (req, res) => sendShell(req, res));
 
 app.get('/assets/:type', (req, res) => {
   const type = normalizeAssetDirectoryType(String(req.params.type || ''));
   if (!type) return res.status(404).type('text/plain').send('Not found');
-  res.setHeader('Cache-Control', 'no-cache');
-  res.type('html').send(renderIndex(req));
+  return sendShell(req, res);
 });
 
-app.get('/contributors', (req, res) => {
-  res.setHeader('Cache-Control', 'no-cache');
-  res.type('html').send(renderIndex(req));
-});
+app.get('/contributors', (req, res) => sendShell(req, res));
 
 app.get('/contributors/:id.xml', (req, res) => {
   const contributorPage = contributorPageMetaForId(req.params.id);
@@ -1922,15 +2076,11 @@ app.get('/contributors/:id.xml', (req, res) => {
   res.type('application/rss+xml').send(renderContributorFeed(req, contributorPage));
 });
 
-app.get('/contributors/:id', (req, res) => {
-  res.setHeader('Cache-Control', 'no-cache');
-  res.type('html').send(renderIndex(req));
-});
+app.get('/contributors/:id', (req, res) => (
+  sendShell(req, res, { status: store.getContributor(contributorIdFromRequest(req)) ? 200 : 404 })
+));
 
-app.get(['/me', '/dashboard', '/admin'], (req, res) => {
-  res.setHeader('Cache-Control', 'no-cache');
-  res.type('html').send(renderIndex(req));
-});
+app.get(['/me', '/dashboard', '/admin'], (req, res) => sendShell(req, res));
 
 // The shipped agent contract names the hosted site; serve it with this deployment's SITE_URL.
 const HOSTED_SITE_URL = 'https://rss.namooca.com';
@@ -2539,7 +2689,7 @@ function readPublicTranslation(entry) {
   }
 }
 
-mountPublicApi(app, {
+const { api: publicApi } = mountPublicApi(app, {
   store,
   fetcher,
   onepages: onepageService,

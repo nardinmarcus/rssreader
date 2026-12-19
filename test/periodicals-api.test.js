@@ -603,7 +603,9 @@ test('periodical shell routes are public only when PERIODICALS_MODE is on', { ti
         for (const pathname of paths) {
           const response = await fetch(`${server.baseUrl}${pathname}`);
           const body = await response.text();
-          assert.equal(response.status, expectedStatus, `${mode} ${pathname}`);
+          // An issue that does not exist is a real 404, even though the shell still renders.
+          const missingIssue = pathname.split('/').length === 4;
+          assert.equal(response.status, mode === 'on' && missingIssue ? 404 : expectedStatus, `${mode} ${pathname}`);
           if (mode === 'on') {
             assert.match(response.headers.get('content-type') || '', /^text\/html/);
             assert.match(body, /<body data-periodicals-mode="on">/);

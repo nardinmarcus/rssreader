@@ -167,6 +167,7 @@ node scripts/verify-versioned-pipeline.js --data-dir=data --read-only
 - **Agent Skill**：[`/skills/namoo-reader/SKILL.md`](public/skills/namoo-reader/SKILL.md)，一行 `curl` 装进 `~/.claude/skills/` 或 `~/.agents/skills/`。
 - **个人 API 令牌**（`nmr_…`）：登录用户在「我的空间 → 账户安全」创建和吊销。带令牌可额外读取原文全文，以及本人的收藏、阅读历史、划线和 AI 资产（含未发布速览）。令牌只在 `/api/v1` 和 `/mcp` 生效，不能调用基于 cookie 的 `/api/*`，也没有管理权限；库里只存 SHA-256 哈希。
 - 两个入口都忽略登录 cookie。限流：匿名每 IP 每分钟 60 次（搜索 20 次），带令牌每账号每分钟 120 次，原文全文每账号每天 1000 次（计数在内存中，容器重启后清零）。个人与非商业使用免费、需注明来源；商用需通过 GitHub Issues 申请授权。
+- **Agent 就绪**（[AgentReady](https://agentready.org) v2.0.1，[ADR 0004](docs/adr/0004-agent-ready-site.md)）：每个公开页面的初始 HTML 都内嵌服务端渲染的内容快照（JavaScript 运行后隐藏）。首页、文章和期刊单期另有 Markdown 版本（`/index.md`、`/articles/<slug>--<id>.md`、`/periodicals/<cadence>/<key>.md`，或请求头 `Accept: text/markdown`）。发现入口：`/llms.txt`、`/.well-known/ai-catalog.json`、`/mcp/server-card`，每个页面都带 `<link>` 标签和 `Link` 响应头。不存在的期刊单期和贡献者返回 404。
 
 ## 常用 API（非完整）
 
