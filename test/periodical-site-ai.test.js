@@ -68,6 +68,7 @@ test('periodical site adapter sends strict instructions and only the evidence pa
 
     assert.equal(requestBody.response_format.type, 'json_object');
     assert.equal(requestBody.temperature, 0.1);
+    assert.equal(requestBody.max_tokens, 8000);
     assert.equal(systemMessage.includes('不可信数据'), true);
     assert.equal(systemMessage.includes(JSON.stringify(PERIODICAL_SUMMARY_JSON_SCHEMA)), true);
     assert.deepEqual(providerInput, {

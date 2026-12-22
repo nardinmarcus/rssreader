@@ -266,7 +266,9 @@ test('versioned translations expose a safe progress surface and render only serv
   assert.doesNotMatch(app, /renderVersionedTranslation\([\s\S]{0,1600}enrichedTranslationBlocks\(/);
   assert.match(versionedRenderer, /renderAssetHelpfulButton\('translation', state\.translation\)/);
   assert.match(versionedRenderer, /copy\.classList\.toggle\('hidden', !hasContent\);\s*copy\.disabled = !hasContent/);
-  assert.match(versionedRenderer, /mode\.classList\.add\('hidden'\);\s*mode\.disabled = true/);
+  assert.match(versionedRenderer, /sanitizeVersionedTranslationHtml\(data\.bilingualHtml\)/);
+  assert.match(versionedRenderer, /classList\.add\('translation-zh', 'reader-content'\)/);
+  assert.match(versionedRenderer, /renderTranslationViewToggle\(Boolean\(bilingualHtml\)\)/);
   assert.match(app, /function renderTranslation\(translation[^)]*\) \{\s*if \(translation\?\.schemaVersion === 2 && translation\.renderedHtml\) return renderVersionedTranslation/);
   assert.match(styles, /\.translation-job-status\s*\{/);
 });

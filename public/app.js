@@ -838,7 +838,8 @@ const state = {
   translation: null,
   translationLoading: false,
   translationGenerating: false,
-  translationCompare: false,
+  readerPeriodical: null,
+  translationCompare: storage.getItem('fr_translation_compare') === '1',
   translationJob: null,
   translationPollTimer: null,
   translationRequestSequence: 0,
@@ -1241,6 +1242,7 @@ function getWorkspaceNavigation() {
       prepareRestore: prepareWorkspaceRestore,
       openReading: (target, owner) => {
         const options = { ...target, navigation: owner };
+        if (target.entry || target.entryId) hydrateEntryList(owner);
         if (target.restoring) return loadReaderRoute(options);
         if (target.entry) return loadEntry(target.entry, options);
         if (target.entryId) return loadEntryById(target.entryId, options);
@@ -1258,6 +1260,19 @@ function getWorkspaceNavigation() {
     });
   }
   return window.namooWorkspaceNavigation;
+}
+
+// A visit that started on the periodicals page never accepted the first article page,
+// so the list beside an article opened from there still has to load.
+async function hydrateEntryList(owner) {
+  if (state.entriesLoadState === 'ready') return;
+  try {
+    await reloadContent({ keepReader: true, clearUrl: false, navigation: owner });
+  } catch {
+    if (!owner.isCurrent()) return;
+    state.entriesLoadState = 'error';
+    renderList();
+  }
 }
 
 function prepareWorkspaceRestore(target) {
@@ -1316,7 +1331,10 @@ function syncReaderUrl({ replace = false, annotationId = '', chatMessageId = '' 
   document.title = readerRouteTitle(entry, focus);
   if (url.href === window.location.href) return;
   const method = replace ? 'replaceState' : 'pushState';
-  history[method]({ entryId: entry.id, tab: state.readerTab, annotationId, chatMessageId }, '', url);
+  history[method]({
+    entryId: entry.id, tab: state.readerTab, annotationId, chatMessageId,
+    ...(state.readerPeriodical ? { periodical: state.readerPeriodical } : {}),
+  }, '', url);
 }
 
 function syncListUrl({ replace = false } = {}) {
@@ -6408,6 +6426,16 @@ function renderTranslationEnvelopeState(data, { rendered = true } = {}) {
   return null;
 }
 
+function renderTranslationViewToggle(available) {
+  const mode = $('#translation-view-toggle');
+  mode.classList.toggle('hidden', !available);
+  mode.disabled = !available;
+  mode.classList.toggle('active', Boolean(state.translationCompare));
+  mode.setAttribute('aria-pressed', state.translationCompare ? 'true' : 'false');
+  mode.textContent = state.translationCompare ? '纯中文' : '对照';
+  mode.title = state.translationCompare ? '切回纯中文译文' : '显示双语对照';
+}
+
 function renderVersionedTranslation(data) {
   if (!isVersionedTranslationEnvelope(data)) {
     setTranslationJobStatus('');
@@ -6428,23 +6456,21 @@ function renderVersionedTranslation(data) {
     setTranslationJobStatus('新版译文无法安全显示，请刷新页面后重试。', { error: true });
     return false;
   }
+  const bilingualHtml = sanitizeVersionedTranslationHtml(data.bilingualHtml);
+  const compare = Boolean(bilingualHtml && state.translationCompare);
   const translation = compatibleTranslation || {};
   const hasContent = Boolean(Array.isArray(translation.content) && translation.content.length);
-  state.translation = { ...translation, renderedHtml, schemaVersion: 2 };
-  state.translationCompare = false;
+  state.translation = { ...translation, renderedHtml, bilingualHtml, schemaVersion: 2 };
   renderReaderStatsUi();
   const list = $('#translation-list');
   const empty = $('#translation-empty');
-  const mode = $('#translation-view-toggle');
   const copy = $('#translation-copy');
   list.classList.remove('translation-compare');
-  list.classList.add('translation-zh');
-  list.innerHTML = renderedHtml;
+  // The document renders as one article body, so it takes the same typography as the original.
+  list.classList.add('translation-zh', 'reader-content');
+  list.innerHTML = compare ? bilingualHtml : renderedHtml;
   empty.classList.add('hidden');
-  mode.classList.add('hidden');
-  mode.disabled = true;
-  mode.classList.remove('active');
-  mode.setAttribute('aria-pressed', 'false');
+  renderTranslationViewToggle(Boolean(bilingualHtml));
   copy.classList.toggle('hidden', !hasContent);
   copy.disabled = !hasContent;
   renderAssetHelpfulButton('translation', state.translation);
@@ -6508,6 +6534,7 @@ function renderTranslation(translation, { loading = false } = {}) {
     schemaVersion: 2,
     translation,
     renderedHtml: translation.renderedHtml,
+    bilingualHtml: translation.bilingualHtml,
   });
   const hasContent = Boolean(translation && Array.isArray(translation.content) && translation.content.length);
   state.translation = hasContent ? translation : null;
@@ -6516,17 +6543,12 @@ function renderTranslation(translation, { loading = false } = {}) {
   const empty = $('#translation-empty');
   const emptyText = empty.querySelector('p');
   const action = $('#reader-bilingual');
-  const mode = $('#translation-view-toggle');
   const copy = $('#translation-copy');
   list.innerHTML = '';
+  list.classList.remove('reader-content');
   list.classList.toggle('translation-compare', state.translationCompare);
   list.classList.toggle('translation-zh', !state.translationCompare);
-  mode.classList.toggle('hidden', !hasContent);
-  mode.disabled = !hasContent;
-  mode.classList.toggle('active', Boolean(state.translationCompare));
-  mode.setAttribute('aria-pressed', state.translationCompare ? 'true' : 'false');
-  mode.textContent = state.translationCompare ? '纯中文' : '对照';
-  mode.title = state.translationCompare ? '切回纯中文译文' : '显示双语对照';
+  renderTranslationViewToggle(hasContent);
   copy.classList.toggle('hidden', !hasContent);
   copy.disabled = !hasContent;
   renderAssetHelpfulButton('translation', state.translation);
@@ -9999,7 +10021,7 @@ function openEntry(entry, options = {}) {
   return getWorkspaceNavigation().go({ ...options, view: 'reading', entry });
 }
 
-async function loadEntry(e, { tab = null, focus = null, aiAssetId = '', annotationId = '', chatMessageId = '', updateUrl = true, replaceUrl = false, navigation = null } = {}) {
+async function loadEntry(e, { tab = null, focus = null, aiAssetId = '', annotationId = '', chatMessageId = '', updateUrl = true, replaceUrl = false, navigation = null, periodical = null } = {}) {
   const owner = navigation;
   if (!owner || !owner.isCurrent()) return false;
   resetTranslationRequestState();
@@ -10009,6 +10031,7 @@ async function loadEntry(e, { tab = null, focus = null, aiAssetId = '', annotati
     state.activeAnnotationId = '';
   }
   state.activeEntry = e;
+  state.readerPeriodical = readerPeriodicalFor(periodical, e.id);
   const originalOperation = state.originalFetchOperations.get(e.id);
   let content = e.content || contentCache.get(e.id);
   const detailPromise = content ? null : api(`/api/entry/${encodeURIComponent(e.id)}`);
@@ -10032,6 +10055,7 @@ async function loadEntry(e, { tab = null, focus = null, aiAssetId = '', annotati
   $('#reader-empty').classList.add('hidden');
   $('#reader').classList.remove('hidden');
   renderAdminEntryControls();
+  renderReaderPeriodical();
   const isAudioPodcastEntry = Boolean(
     String(e.platformIdentity || '').startsWith('podcast:')
     || (src && src.category === 'podcast' && !/youtube\.com|youtu\.be/i.test(String(e.link || ''))),
@@ -10058,7 +10082,6 @@ async function loadEntry(e, { tab = null, focus = null, aiAssetId = '', annotati
   state.translation = null;
   state.translationLoading = false;
   state.translationGenerating = false;
-  state.translationCompare = false;
   state.pendingTranslationGenerate = false;
   state.onepage = null;
   state.onepageLoading = false;
@@ -10159,13 +10182,13 @@ function closeReaderFromRoute({ navigation = null } = {}) {
   else if (!navigation.isCurrent()) return false;
   resetTranslationRequestState();
   state.activeEntry = null;
+  state.readerPeriodical = null;
   state.agentMessages = [];
   state.annotations = [];
   hideAnnotationPopover();
   state.translation = null;
   state.translationLoading = false;
   state.translationGenerating = false;
-  state.translationCompare = false;
   state.pendingTranslationGenerate = false;
   state.readerFocus = null;
   state.readerAssetId = '';
@@ -10193,9 +10216,67 @@ function closeReaderFromRoute({ navigation = null } = {}) {
   renderAgent();
 }
 
+// An article opened from a curated Issue keeps that Issue's order until another article is
+// opened from elsewhere. The context lives in history state, so reload and Back restore it.
+function readerPeriodicalFor(periodical, entryId) {
+  if (!periodical || !Array.isArray(periodical.entries)) return null;
+  return periodical.entries.some(item => item && item.id === entryId) ? periodical : null;
+}
+
+function readerPeriodicalNeighbor(delta) {
+  const entries = state.readerPeriodical?.entries || [];
+  const index = entries.findIndex(item => item.id === state.activeEntry?.id);
+  return index < 0 ? null : entries[index + delta] || null;
+}
+
+function renderReaderPeriodical() {
+  const periodical = state.readerPeriodical;
+  $('#reader-periodical').classList.toggle('hidden', !periodical);
+  $('#reader-periodical-steps').classList.toggle('hidden', !periodical);
+  if (!periodical) return;
+  const cadence = { daily: '日报', weekly: '周报', monthly: '月报' }[periodical.cadence] || '期刊';
+  const index = periodical.entries.findIndex(item => item.id === state.activeEntry?.id);
+  $('#reader-periodical-label').textContent = `返回 ${periodical.periodKey} ${cadence}`;
+  $('#reader-periodical-position').textContent = `第 ${index + 1} / ${periodical.entries.length} 篇`;
+  for (const [id, delta] of [['previous', -1], ['next', 1]]) {
+    const button = $(`#reader-periodical-${id}`);
+    const neighbor = readerPeriodicalNeighbor(delta);
+    button.classList.toggle('hidden', !neighbor);
+    button.querySelector('span').textContent = neighbor?.title || '';
+  }
+}
+
+async function movePeriodicalEntry(delta) {
+  const neighbor = readerPeriodicalNeighbor(delta);
+  if (!neighbor) {
+    toast(delta > 0 ? '已是本期最后一篇' : '已是本期第一篇');
+    return;
+  }
+  try {
+    await openEntryById(neighbor.id, { updateUrl: true, replaceUrl: false, periodical: state.readerPeriodical });
+  } catch (error) {
+    toast('打开文章失败: ' + error.message, 4000);
+  }
+}
+
+function backToPeriodical() {
+  const periodical = state.readerPeriodical;
+  if (!periodical) return;
+  getWorkspaceNavigation().go({
+    view: 'periodicals',
+    pathname: `/periodicals/${periodical.cadence}/${periodical.periodKey}`,
+    push: true,
+    restore: periodical.restore || null,
+  });
+}
+
 function backToEntryList() {
   const entryId = state.activeEntry?.id;
   if (!entryId) return;
+  if (state.readerPeriodical) {
+    backToPeriodical();
+    return;
+  }
   closeReaderFromRoute();
   syncListUrl();
   const card = $$('#entry-list .entry-card').find(item => item.dataset.id === entryId);
@@ -10209,7 +10290,7 @@ function openEntryById(entryId, options = {}) {
   return getWorkspaceNavigation().go({ ...options, view: 'reading', entryId });
 }
 
-async function loadEntryById(entryId, { tab = null, focus = null, aiAssetId = '', annotationId = '', chatMessageId = '', updateUrl = false, replaceUrl = true, navigation = null } = {}) {
+async function loadEntryById(entryId, { tab = null, focus = null, aiAssetId = '', annotationId = '', chatMessageId = '', updateUrl = false, replaceUrl = true, navigation = null, periodical = null } = {}) {
   const id = String(entryId || '').trim();
   if (!id) return false;
   const owner = navigation;
@@ -10227,7 +10308,7 @@ async function loadEntryById(entryId, { tab = null, focus = null, aiAssetId = ''
     entry = data.entry;
   }
   if (!entry) return false;
-  await loadEntry(entry, { tab, focus, aiAssetId, annotationId, chatMessageId, updateUrl, replaceUrl, navigation: owner });
+  await loadEntry(entry, { tab, focus, aiAssetId, annotationId, chatMessageId, updateUrl, replaceUrl, navigation: owner, periodical });
   return owner.isCurrent();
 }
 
@@ -10288,7 +10369,7 @@ async function loadReaderRoute({ entriesLoaded = false, navigation: owner, ...ro
     return false;
   }
   try {
-    return await loadEntryById(route.entryId, { navigation: owner, tab: route.tab, focus: route.focus, aiAssetId: route.assetId, annotationId: route.annotationId, chatMessageId: route.chatMessageId, updateUrl: false });
+    return await loadEntryById(route.entryId, { navigation: owner, tab: route.tab, focus: route.focus, aiAssetId: route.assetId, annotationId: route.annotationId, chatMessageId: route.chatMessageId, updateUrl: false, periodical: route.historyState?.periodical });
   } catch (err) {
     if (!owner.isCurrent()) return false;
     toast('找不到这篇文章: ' + err.message, 4000);
@@ -10316,13 +10397,13 @@ async function reloadContent({ keepReader = false, clearUrl = true, syncUrl = fa
   if (!keepReader) {
     resetTranslationRequestState();
     state.activeEntry = null;
+    state.readerPeriodical = null;
     state.agentMessages = [];
     state.annotations = [];
     hideAnnotationPopover();
     state.translation = null;
     state.translationLoading = false;
     state.translationGenerating = false;
-    state.translationCompare = false;
     state.pendingTranslationGenerate = false;
     state.readerFocus = null;
     state.readerAssetId = '';
@@ -12024,6 +12105,7 @@ $('#translation-helpful').onclick = () => toggleEntryAssetHelpful('translation')
 $('#onepage-helpful').onclick = () => toggleEntryAssetHelpful('onepage');
 $('#translation-view-toggle').onclick = () => {
   state.translationCompare = !state.translationCompare;
+  storage.setItem('fr_translation_compare', state.translationCompare ? '1' : '0');
   renderTranslation(state.translation);
 };
 $('#translation-copy').onclick = copyTranslationText;
@@ -12532,6 +12614,9 @@ if (readerShare) readerShare.onclick = async () => {
   document.addEventListener('scroll', hide, true);
 })();
 $('#reader-back').onclick = backToEntryList;
+$('#reader-periodical-return').onclick = backToPeriodical;
+$('#reader-periodical-previous').onclick = () => movePeriodicalEntry(-1);
+$('#reader-periodical-next').onclick = () => movePeriodicalEntry(1);
 $('#reader-font-size-down').onclick = () => setReaderPref('fontSize', state.readerPrefs.fontSize - 1);
 $('#reader-font-size-up').onclick = () => setReaderPref('fontSize', state.readerPrefs.fontSize + 1);
 $('#reader-line-height').oninput = (e) => setReaderPref('lineHeight', e.target.value);
@@ -12690,6 +12775,10 @@ function isShortcutEditableTarget(target) {
 }
 
 function moveVisibleEntry(delta, { notifyEdge = false } = {}) {
+  if (state.readerPeriodical && state.activeEntry) {
+    movePeriodicalEntry(delta);
+    return;
+  }
   const list = visibleEntries();
   if (!list.length) {
     if (notifyEdge) toast('当前列表没有文章');

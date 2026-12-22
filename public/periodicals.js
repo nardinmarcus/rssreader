@@ -85,6 +85,37 @@
     return start && end && start !== end ? `${start} 至 ${end}` : start;
   }
 
+  // Stored fallback prose describes the selection rules and is part of the frozen hash,
+  // so readers get this plain wording at display time instead.
+  function issueOverview(issue = {}, themes = [], events = [], evidence = []) {
+    if (issue.summaryStatus !== 'fallback') return issue.overview || '本期暂无概览。';
+    if (events.length === 0) return '本期还没有值得推荐的内容。';
+    const sources = new Set(evidence.map(item => item.sourceId || item.sourceName).filter(Boolean));
+    const counts = themes
+      .map(theme => [theme.title, events.filter(event => event.themeId === theme.id).length])
+      .filter(([, count]) => count > 0)
+      .map(([title, count]) => `${title} ${count} 条`);
+    return `本期精选 ${events.length} 条内容，来自 ${sources.size} 个来源：${counts.join('、')}。`;
+  }
+
+  function primaryEvidence(items = []) {
+    return items.find(item => item.isPrimary) || items[0] || null;
+  }
+
+  // Reading order is what the page shows: themes in order, then the Events inside each.
+  function readingSequence({ themes = [], events = [], evidence = [] } = {}) {
+    return themes.flatMap(theme => events.filter(event => event.themeId === theme.id))
+      .map(event => {
+        const items = evidence.filter(item => item.eventId === event.id);
+        const primary = primaryEvidence(items);
+        const item = primary && primary.entryAvailable && primary.entryId
+          ? primary
+          : items.find(candidate => candidate.entryAvailable && candidate.entryId);
+        return item ? { eventId: event.id, id: String(item.entryId), title: String(event.title || '') } : null;
+      })
+      .filter(Boolean);
+  }
+
   function evidenceMeta(item) {
     const priority = EDITORIAL_PRIORITY_LABELS[item.editorialPriority] || '普通';
     const publishedAt = shanghaiDateTime(item.effectivePublishedAt);
@@ -375,11 +406,11 @@
     function renderScoreDetails(event) {
       const details = element('details', 'periodical-score-details');
       const version = String(event.score && event.score.version || '').trim();
-      details.append(element(
-        'summary',
-        'periodical-details-summary',
-        version ? `评分分量 · ${version}` : '评分分量',
-      ));
+      details.append(
+        element('summary', 'periodical-details-summary', `入选理由 · ${displayScore(event.importanceScore)}`),
+        element('p', 'periodical-event-why', event.whySelected),
+        element('p', 'periodical-score-version', version ? `评分分量 · ${version}` : '评分分量'),
+      );
       const list = element('ul', 'periodical-score-components');
       for (const [label, points, input] of scoreComponents(event.score)) {
         const row = element('li', 'periodical-score-component');
@@ -394,7 +425,59 @@
       return details;
     }
 
-    function renderEvidence(item) {
+    // The Issue travels with the visit, so the reader can step through it and come back.
+    function openArticle(event, { eventId, entryId }, payload) {
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return undefined;
+      event.preventDefault();
+      replaceHistoryState();
+      const issue = payload.issue || {};
+      return navigation.go({
+        view: 'reading',
+        entryId,
+        updateUrl: true,
+        replaceUrl: false,
+        periodical: {
+          cadence: issue.cadence,
+          periodKey: issue.periodKey,
+          entries: readingSequence(payload)
+            .map(item => ({ id: item.eventId === eventId ? entryId : item.id, title: item.title })),
+          restore: root.history && root.history.state && root.history.state.periodicals || null,
+        },
+      });
+    }
+
+    function articleLink(className, title, item, payload) {
+      const link = element('a', className, title);
+      const entryId = String(item.entryId || '').trim();
+      link.href = `/articles/${encodeURIComponent(entryId)}`;
+      link.addEventListener('click', event => openArticle(event, { eventId: item.eventId, entryId }, payload));
+      return link;
+    }
+
+    function externalLink(className, title, href) {
+      const link = element('a', className, title);
+      link.href = href;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      return link;
+    }
+
+    function renderEventTitle(event, items, payload) {
+      const heading = element('h3', '');
+      const target = readingSequence(payload).find(item => item.eventId === event.id);
+      const primary = primaryEvidence(items);
+      const href = String(primary && primary.entryLink || '');
+      if (target) {
+        heading.append(articleLink('periodical-event-link', event.title, { eventId: event.id, entryId: target.id }, payload));
+      } else if (/^https:\/\//i.test(href)) {
+        heading.append(externalLink('periodical-event-link', event.title, href));
+      } else {
+        heading.textContent = String(event.title || '');
+      }
+      return heading;
+    }
+
+    function renderEvidence(item, payload) {
       const evidence = element('li', 'periodical-evidence');
       const sourceLabels = (Array.isArray(item.sourceLabels) ? item.sourceLabels : [])
         .map(value => String(value || '').trim())
@@ -409,12 +492,8 @@
       const entryId = String(item.entryId || '').trim();
       const entryAvailable = Boolean(item.entryAvailable && entryId);
       const entry = entryAvailable
-        ? element('a', 'periodical-evidence-link', title)
+        ? articleLink('periodical-evidence-link', title, item, payload)
         : element('span', 'periodical-evidence-link', title);
-      if (entryAvailable) {
-        entry.href = `/articles/${encodeURIComponent(entryId)}`;
-        entry.addEventListener('click', () => replaceHistoryState());
-      }
       evidence.append(
         source,
         entry,
@@ -436,11 +515,7 @@
       }
       const href = String(item.entryLink || '');
       if (/^https:\/\//i.test(href)) {
-        const external = element('a', 'periodical-evidence-external', '原始链接');
-        external.href = href;
-        external.target = '_blank';
-        external.rel = 'noopener noreferrer';
-        evidence.append(external);
+        evidence.append(externalLink('periodical-evidence-external', '原始链接', href));
       }
       if (item.timestampFallback) {
         evidence.append(element('span', 'periodical-evidence-fallback', '发布时间异常，已回退至收录时间'));
@@ -585,14 +660,14 @@
             coverage ? `覆盖 ${coverage}` : '',
           ].filter(Boolean).join(' · ')),
           element('h1', '', `精选${CADENCE_LABELS[issue.cadence] || '期刊'}`),
-          element('p', 'periodical-overview', issue.overview || '本期暂无概览。'),
+          element('p', 'periodical-overview', issueOverview(issue, themes, events, evidence)),
         );
         const stateMessage = issueStateMessage(issue, events.length);
         if (stateMessage) {
           header.append(element('p', 'periodical-issue-state', stateMessage));
         }
-        if (issue.summaryStatus === 'fallback') {
-          header.append(element('p', 'periodical-summary-fallback', '本期使用规则摘要'));
+        if (issue.summaryStatus === 'fallback' && events.length > 0) {
+          header.append(element('p', 'periodical-summary-fallback', '本期暂无 AI 摘要，标题和摘要直接取自来源'));
         }
         if (issue.updateDelayed) {
           const lastSuccessfulAt = shanghaiDateTime(issue.lastSuccessfulAt);
@@ -625,11 +700,6 @@
           );
           for (const event of events.filter(item => item.themeId === theme.id)) {
             const card = element('article', 'periodical-event');
-            const heading = element('div', 'periodical-event-heading');
-            heading.append(
-              element('h3', '', event.title),
-              element('strong', 'periodical-score', displayScore(event.importanceScore)),
-            );
             const eventEvidence = evidence.filter(value => value.eventId === event.id);
             const rollupScore = /^(?:weekly|monthly)-rollup-v1$/.test(String(
               event.score && event.score.version || '',
@@ -646,18 +716,19 @@
             ));
             const evidenceList = element('ul', 'periodical-evidence-list');
             for (const item of eventEvidence) {
-              evidenceList.append(renderEvidence(item));
+              evidenceList.append(renderEvidence(item, { issue, themes, events, evidence }));
             }
             evidenceDetails.append(evidenceList);
+            const primary = primaryEvidence(eventEvidence);
             card.append(
-              heading,
-              element(
-                'p',
-                'periodical-event-source-count',
-                `${sourceCount} 个${rollupScore ? '' : '独立'}来源 · ${eventEvidence.length} 条证据`,
-              ),
+              renderEventTitle(event, eventEvidence, { issue, themes, events, evidence }),
+              element('p', 'periodical-event-source-count', [
+                primary && primary.sourceName,
+                eventEvidence.length > 1
+                  ? `${sourceCount} 个${rollupScore ? '' : '独立'}来源 · ${eventEvidence.length} 条证据`
+                  : primary && shanghaiDateTime(primary.effectivePublishedAt),
+              ].filter(Boolean).join(' · ')),
               element('p', 'periodical-event-summary', event.summary),
-              element('p', 'periodical-event-why', event.whySelected),
               renderScoreDetails(event),
               evidenceDetails,
             );
@@ -831,7 +902,9 @@
 
   return {
     createPeriodicalsController,
+    issueOverview,
     mountPeriodicals,
     parsePeriodicalPath,
+    readingSequence,
   };
 }));

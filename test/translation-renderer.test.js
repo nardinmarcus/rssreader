@@ -100,7 +100,43 @@ test('reuses the contract title and summary fallback segments when no body exist
     summaryZh: '译文:Fallback summary.',
     content: segmentMap,
     renderedHtml: '',
+    bilingualHtml: '',
   });
+});
+
+test('bilingual rendering pairs each source block with its translation in document order', () => {
+  const document = {
+    id: 'document-bilingual',
+    ...compileFeedDocument({
+      entry: {
+        title: 'Bilingual',
+        link: 'https://example.com/post',
+        content: [
+          '<h2>Heading</h2>',
+          '<p>Hello <strong>world</strong> <a href="https://docs.example.com/guide">docs</a> &lt;b&gt;</p>',
+          '<ul><li>Parent<ul><li>Child</li></ul></li></ul>',
+          '<pre><code>const a = 1;</code></pre>',
+          '<p>Namoo</p>',
+          '<table><tbody><tr><td>Cell</td></tr></tbody></table>',
+          '<p><img src="https://cdn.example.com/a.png" alt="Diagram"></p>',
+        ].join(''),
+      },
+    }),
+  };
+  const segmentMap = completeMap(document);
+  const unchanged = segmentsFromAst(document.ast).find(segment => segment.text === 'Namoo');
+  segmentMap[unchanged.id] = 'Namoo';
+
+  const { bilingualHtml, renderedHtml } = renderTranslation(document, segmentMap);
+
+  assert.match(bilingualHtml, /<p class="translation-source">Heading<\/p><h2>译文:Heading<\/h2>/);
+  assert.match(bilingualHtml, /<p class="translation-source">Hello <strong>world<\/strong> <a href="https:\/\/docs\.example\.com\/guide" target="_blank" rel="noopener noreferrer nofollow">docs<\/a> &lt;b&gt;<\/p><p>译文:Hello/);
+  assert.match(bilingualHtml, /<li><span class="translation-source">Parent<\/span>译文:Parent<ul><li><span class="translation-source">Child<\/span>译文:Child<\/li><\/ul><\/li>/);
+  assert.match(bilingualHtml, /<td><span class="translation-source">Cell<\/span>译文:Cell<\/td>/);
+  assert.equal(bilingualHtml.match(/const a = 1;/g).length, 1);
+  assert.equal(bilingualHtml.match(/Namoo/g).length, 1);
+  assert.equal(bilingualHtml.match(/<img /g).length, 1);
+  assert.doesNotMatch(renderedHtml, /translation-source/);
 });
 
 test('fails closed when any required segment translation is missing', () => {

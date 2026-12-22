@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
+const { summaryFallbackLogLine } = require('../lib/periodical-summary');
 const { createWorkerRecovery } = require('../lib/worker-recovery');
 
 function fixture() {
@@ -128,17 +129,25 @@ test('real server parent bindings preserve periodical log privacy and translatio
     },
   };
   vm.createContext(context);
-  const safeLog = source.match(/^const PERIODICAL_WORKER_SAFE_LOG = .*;$/m)[0];
+  const safeLog = source.match(/^const PERIODICAL_(?:WORKER|SUMMARY)_SAFE_LOG = .*;$/gm).join('\n');
   vm.runInContext(safeLog + '\n' + source.slice(start, source.indexOf('const registerRateLimit', start)), context);
   assert.equal(context.wakePeriodicalWorkerIfNeeded(), true);
   children[0].stdout.emit('data', 'private fake payload');
   children[0].stderr.emit('data', 'private fake error');
   const allowed = '[periodical-build] issue=- job=- source=- input=- revision=0 candidates=0 events=0 state=running durationMs=0';
   children[0].stdout.emit('data', allowed);
+  const summaryFallback = summaryFallbackLogLine({
+    issueId: 'periodical:daily:2026-12-22', code: 'provider_auth_failed', attempt: 1,
+  });
+  const invalidSummary = summaryFallbackLogLine({
+    issueId: 'periodical:weekly:2026-W51', code: 'invalid_model_output', attempt: 2,
+    reasons: ['unsupported_number', 'expected_2_3_sentences'],
+  });
+  children[0].stdout.emit('data', `${summaryFallback}\n${invalidSummary}\n${summaryFallback} private`);
   periodicalWork = false;
   children[0].emit('error', new Error('private fake failure'));
   children[0].emit('exit', 1);
-  assert.deepEqual(logs, [allowed]);
+  assert.deepEqual(logs, [allowed, summaryFallback, invalidSummary]);
   assert.equal(warnings.length, 1);
   assert.ok(warnings[0].includes('state=worker_failed'));
   assert.equal(warnings[0].includes('private'), false);
