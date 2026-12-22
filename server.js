@@ -8,6 +8,7 @@ const { createHash } = require('node:crypto');
 const { fork } = require('child_process');
 const compression = require('compression');
 const fetcher = require('./lib/fetcher');
+const { rankStaleSources } = require('./lib/freshness');
 const deepseek = require('./lib/deepseek');
 const { translateMissingTitles, translateSubmittedTitle } = require('./lib/background-jobs');
 const documentPipeline = require('./lib/document-pipeline');
@@ -2528,43 +2529,9 @@ function sourceRefreshInterval(source) {
   return Math.max(15 * MINUTE_MS, ARTICLE_REFRESH_INTERVAL_MS || 0);
 }
 
-function sourceRefreshPriority(source) {
-  if (source && Number.isFinite(source.refreshPriority) && source.refreshPriority > 0) return source.refreshPriority;
-  if (source && source.category === 'news') return 2;
-  if (source && source.category === 'podcast') return 0.8;
-  return 1.2;
-}
-
-function sourceRefreshCost(source) {
-  if (source && Number.isFinite(source.refreshCost) && source.refreshCost > 0) return source.refreshCost;
-  if (source && source.id === 'hackernews') return 3;
-  return 1;
-}
-
-function freshnessCandidates() {
-  const now = Date.now();
-  return fetcher.getRefreshCandidates()
-    .map(({ source, fetchedAt }) => {
-      const interval = sourceRefreshInterval(source);
-      const age = Number(fetchedAt) ? now - Number(fetchedAt) : Infinity;
-      const overdueRatio = interval ? age / interval : 0;
-      const priority = sourceRefreshPriority(source);
-      const cost = sourceRefreshCost(source);
-      const starvationBoost = overdueRatio >= 2 ? Math.min(4, overdueRatio - 1) : 0;
-      const score = (overdueRatio * priority) + starvationBoost - (cost * 0.15);
-      return { source, interval, age, overdueRatio, cost, score };
-    })
-    .filter(item => item.interval && item.age >= item.interval)
-    .sort((a, b) => (
-      b.score - a.score
-      || b.overdueRatio - a.overdueRatio
-      || b.age - a.age
-    ));
-}
-
 function triggerFreshnessRefresh() {
   if (refreshWorker) return { started: false, running: true, skipped: 'refresh already running', job: refreshJob };
-  const candidates = freshnessCandidates();
+  const candidates = rankStaleSources(fetcher.getRefreshCandidates(), { intervalFor: sourceRefreshInterval });
   const batchSize = Number.isFinite(FRESHNESS_SWEEP_BATCH_SIZE) && FRESHNESS_SWEEP_BATCH_SIZE > 0 ? FRESHNESS_SWEEP_BATCH_SIZE : 1;
   const maxCost = Number.isFinite(FRESHNESS_SWEEP_MAX_COST) && FRESHNESS_SWEEP_MAX_COST > 0 ? FRESHNESS_SWEEP_MAX_COST : Infinity;
   const selected = [];
