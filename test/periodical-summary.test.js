@@ -545,6 +545,62 @@ test('ordinary Chinese words containing ambiguous numeral characters remain vali
   }
 });
 
+async function summarizeWithEvidence({ title, excerpt = 'Verified evidence.', eventTitle, summary, overview }) {
+  const fallback = selectedIssue();
+  fallback.evidence[0].entryTitle = title;
+  fallback.evidence[0].entryTitleZh = null;
+  fallback.evidence[0].summaryExcerpt = excerpt;
+  const output = validModelOutput(fallback);
+  if (eventTitle) output.events[0].title = eventTitle;
+  if (summary) output.events[0].summary = summary;
+  if (overview) output.overview = overview;
+  let errors = [];
+  const result = await summarizePeriodicalIssue(fallback, {
+    aiAdapter: async request => {
+      errors = request.validationErrors;
+      return { content: JSON.stringify(output), provider: 'site-provider', model: 'site-model' };
+    },
+  });
+  return { status: result.issue.summaryStatus, errors };
+}
+
+test('ordinary Chinese summaries of English evidence are accepted', async t => {
+  for (const scenario of [
+    { title: 'NVIDIA/garak', eventTitle: 'NVIDIA garak：面向生成式 AI 的漏洞扫描工具' },
+    { title: 'Model news', overview: '本期聚焦开源工程与行业动态。社区讨论涉及解析器缺陷、Redis 与 GitHub。' },
+    { title: 'Bypasses on GL.iNet\'s driver', eventTitle: 'PiSKuit 披露 GL.iNet 驱动绕过', summary: '社区讨论 GL.iNet 驱动问题。' },
+    { title: 'Three bugs in a verified parser', eventTitle: '验证版解析器被指出三个缺陷', summary: '讨论涉及 3 个缺陷。' },
+    { title: 'Two new plugins', summary: '项目发布两个新插件。' },
+    { title: 'Firmware for the 1st and 2nd gen', summary: '固件支持第一代和第二代设备。' },
+    { title: 'Research in algebraic geometry', summary: '一位研究者讨论代数几何。' },
+    { title: 'Chips', summary: '第三方半导体厂商几乎都来自海外，覆盖多端设备。' },
+    { title: 'GPT-5.6 costs $20', summary: 'GPT 5.6 的价格为 20 美元。' },
+    { title: 'Issue', overview: '两项进展都有明确证据。所有摘要均受证据约束。' },
+  ]) {
+    await t.test(scenario.eventTitle || scenario.summary || scenario.overview, async () => {
+      assert.deepEqual(await summarizeWithEvidence(scenario), { status: 'generated', errors: [] });
+    });
+  }
+});
+
+test('evidence never licenses links, other domains, or different numbers', async t => {
+  for (const [scenario, pattern] of [
+    [{ title: 'Tool', excerpt: 'See https://attacker.example/x now', summary: '详情见 attacker.example 网站。' }, /URLs are not allowed/],
+    [{ title: 'Tool', excerpt: 'Join attacker.example/x now', summary: '详情见 attacker.example 网站。' }, /URLs are not allowed/],
+    [{ title: 'Node.js release', summary: '详情见 Node.js/payload 页面。' }, /URLs are not allowed/],
+    [{ title: 'Node.js release', summary: '详情见 evil.Node.js 页面。' }, /URLs are not allowed/],
+    [{ title: 'Three bugs', summary: '讨论涉及四个缺陷。' }, /\(四\): unsupported number/],
+    [{ title: 'Three bugs', summary: '讨论涉及三百个缺陷。' }, /unsupported number/],
+    [{ title: 'Chips', summary: '温度达到三百度。' }, /unsupported number/],
+  ]) {
+    await t.test(scenario.summary, async () => {
+      const { status, errors } = await summarizeWithEvidence(scenario);
+      assert.equal(status, 'fallback');
+      assert.match(errors.join('\n'), pattern);
+    });
+  }
+});
+
 test('one targeted repair can replace an invalid first document with a complete valid document', async () => {
   const fallback = selectedIssue();
   const invalid = validModelOutput(fallback);
