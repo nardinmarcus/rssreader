@@ -12,6 +12,7 @@ const PROVIDER_TEST_HOSTS = new Set([
   'api.moonshot.cn',
   'api.kimi.com',
   'open.bigmodel.cn',
+  'maas-api.antdigital.com',
   'gateway.example',
 ]);
 
