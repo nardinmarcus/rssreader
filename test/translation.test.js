@@ -417,6 +417,27 @@ test('zhipu forced-thinking glm-5.3 keeps the thinking parameter absent', async 
   }
 });
 
+test('DeepSeek models on Ant Digital disable thinking whatever the provider is called', async () => {
+  const originalFetch = global.fetch;
+  const payloads = [];
+  global.fetch = async (url, options) => {
+    payloads.push(JSON.parse(options.body));
+    return openAiResponse('pong');
+  };
+  try {
+    for (const [baseUrl, model] of [
+      ['https://maas-api.antdigital.com/v1', 'deepseek-v4.1-flash-1214'],
+      ['https://maas-api.antdigital.com/v1', 'qwen4-max'],
+      ['https://gateway.example/v1', 'deepseek-v4.1-flash-1214'],
+    ]) {
+      await deepseek.testConnection(providerOptions({ provider: 'custom', providerName: 'Custom', baseUrl, model }));
+    }
+    assert.deepEqual(payloads.map(payload => payload.thinking), [{ type: 'disabled' }, undefined, undefined]);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
 test('zhipu legacy glm-4 models and non-zhipu providers never send the thinking parameter', async () => {
   const originalFetch = global.fetch;
   const payloads = [];
