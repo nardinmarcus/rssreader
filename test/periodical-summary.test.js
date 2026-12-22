@@ -595,6 +595,12 @@ test('unconfigured AI and provider failures keep a complete fallback with safe d
     ['5xx', Object.assign(new Error('user-id-should-not-leak'), {
       statusCode: 502,
     }), 'provider_unavailable'],
+    ['expired key', Object.assign(new Error('sk-must-not-leak'), {
+      statusCode: 401,
+    }), 'provider_auth_failed'],
+    ['token cap', Object.assign(new Error('partial output must not leak'), {
+      statusCode: 422, finishReason: 'length',
+    }), 'output_truncated'],
     ['cookie', Object.assign(new Error('Cookie: namoo_session=cookie-must-not-leak'), {
       statusCode: 500,
     }), 'provider_unavailable'],
@@ -699,6 +705,7 @@ test('prompt injection remains untrusted evidence and cannot add IDs or links', 
     issueId: fallback.issue.id,
     code: 'invalid_model_output',
     attempt: 2,
+    reasons: ['unknown_event_id', 'urls_are_not_allowed', 'unknown_evidence_id', 'missing_event_id'],
   }]);
 });
 

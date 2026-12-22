@@ -2,9 +2,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   createPeriodicalsController,
+  issueOverview,
   mountPeriodicals,
   parsePeriodicalPath,
+  readingSequence,
 } = require('../public/periodicals');
+const { createWorkspaceNavigation } = require('../public/workspace-navigation');
 
 const NOW = Date.parse('2026-07-30T04:00:00.000Z');
 
@@ -809,9 +812,9 @@ test('periodical workspace renders the complete cadence, build, empty, and fault
       expected: /本期无入选事件 · 已冻结/,
     },
     {
-      name: 'fallback summary',
-      value: issue({ summaryStatus: 'fallback' }),
-      expected: /本期使用规则摘要/,
+      name: 'fallback summary without events',
+      value: issue({ summaryStatus: 'fallback', overview: '没有事件达到 40 分入选门槛。' }),
+      expected: /本期还没有值得推荐的内容。/,
     },
     {
       name: 'index error',
@@ -998,6 +1001,76 @@ test('periodical mount renders an explainable issue with score reasons and SQLit
   internalEvidenceLink.dispatch('click', { type: 'click' });
   assert.equal(browser.root.location.pathname, '/periodicals/daily/2026-07-30');
   assert.equal(browser.root.history.state.periodicals.documentScroll, 360);
+});
+
+function readingIssue(overrides = {}) {
+  const event = (id, themeId, title) => ({ id, themeId, title, summary: '摘要。', whySelected: '来源质量（高）计 30 分。', importanceScore: 46.9, score: {} });
+  const evidence = (eventId, entryId, extra = {}) => ({
+    eventId, entryId, sourceId: 'hackernews', sourceName: 'Hacker News', entryTitle: entryId,
+    entryLink: `https://example.com/${entryId}`, entryAvailable: true, isPrimary: true, ...extra,
+  });
+  return {
+    issue: {
+      cadence: 'daily', periodKey: '2026-12-22', volumeNo: 144, status: 'frozen', summaryStatus: 'fallback',
+      overview: '本期从 SQLite 候选中选出 4 个达到 40 分门槛的事件。', ...overrides,
+    },
+    themes: [{ id: 'community', title: '社区与实践', trendNote: '' }, { id: 'tools', title: '产品与工具', trendNote: '' }],
+    events: [event('e1', 'community', '第一条'), event('e2', 'tools', '第二条'), event('e3', 'community', '第三条'), event('e4', 'tools', '第四条')],
+    evidence: [
+      evidence('e1', 'a1'),
+      evidence('e2', 'a2', { sourceId: 'google', sourceName: 'Google' }),
+      evidence('e2', 'a2-other', { isPrimary: false }),
+      evidence('e3', 'a3'),
+      evidence('e4', 'a4', { entryAvailable: false }),
+    ],
+  };
+}
+
+test('fallback Issues describe themselves to readers while generated prose stays verbatim', () => {
+  const { issue, themes, events, evidence } = readingIssue();
+  assert.equal(
+    issueOverview(issue, themes, events, evidence),
+    '本期精选 4 条内容，来自 2 个来源：社区与实践 2 条、产品与工具 2 条。',
+  );
+  assert.equal(issueOverview({ summaryStatus: 'generated', overview: 'AI 概览。' }, themes, events, evidence), 'AI 概览。');
+});
+
+test('Event titles open the article with the Issue reading order and modified clicks stay native', async () => {
+  const payload = readingIssue();
+  assert.deepEqual(readingSequence(payload).map(item => item.id), ['a1', 'a3', 'a2']);
+  const browser = fakeBrowser({
+    mode: 'on',
+    pathname: '/periodicals/daily/2026-12-22',
+    responses: [{ issues: [{ ...payload.issue, eventCount: 4 }], nextCursor: null }, payload],
+  });
+  const opened = [];
+  const navigation = createWorkspaceNavigation(browser.root, { openReading: target => { opened.push(target); return true; } });
+  browser.root.getWorkspaceNavigation = () => navigation;
+  const mounted = mountPeriodicals(browser.root);
+  await mounted.ready;
+
+  const documentNode = browser.elements['#periodicals-document'];
+  const text = flattenedText(documentNode);
+  assert.doesNotMatch(text, /SQLite|门槛/);
+  assert.match(text, /本期暂无 AI 摘要/);
+  assert.match(text, /入选理由 · 46\.9 分/);
+  const links = descendants(documentNode).filter(node => node.tagName === 'A');
+  const title = value => links.find(link => link.className === 'periodical-event-link' && link.textContent === value);
+  assert.equal(title('第一条').href, '/articles/a1');
+  assert.equal(title('第四条').href, 'https://example.com/a4');
+  assert.equal(title('第四条').rel, 'noopener noreferrer');
+
+  title('第一条').dispatch('click', { metaKey: true });
+  assert.equal(opened.length, 0);
+
+  browser.elements['#reader-pane'].scrollTop = 240;
+  links.find(link => link.href === '/articles/a2-other').dispatch('click');
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0].entryId, 'a2-other');
+  assert.equal(opened[0].updateUrl, true);
+  assert.deepEqual(opened[0].periodical.entries.map(item => item.id), ['a1', 'a3', 'a2-other']);
+  assert.equal(opened[0].periodical.periodKey, '2026-12-22');
+  assert.equal(opened[0].periodical.restore.documentScroll, 240);
 });
 
 test('Weekly deep link renders its index, detail, rollup score, and Frozen evidence', async () => {

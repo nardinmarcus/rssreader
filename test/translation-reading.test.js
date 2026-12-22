@@ -160,6 +160,7 @@ test('a fresh schema-2 version renders from its pinned document', () => {
     target: `译文：${text}`,
   })));
   assert.match(state.renderedHtml, /译文：Source body\./);
+  assert.match(state.bilingualHtml, /<span class="translation-source">Source body\.<\/span>译文：Source body\./);
   assert.equal(state.translation.stale, false);
 });
 

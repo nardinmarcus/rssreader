@@ -84,6 +84,7 @@ function productionFixture() {
     window: f.root, document: f.root.document, history: f.root.history, state,
     $: selector => f.root.document.querySelector(selector),
     api: (url, options = {}) => { const pending = deferred(); requests.push({ url, options, ...pending }); return pending.promise; },
+    hydrateEntryList() {},
     normalizeContributorAssetSort: x => x, normalizeUserAssetTab: x => x, normalizeContributorTab: x => x,
     renderContributorAssets() {}, contributorPageTitle: () => state.contributor.profile?.name || 'loading',
     contributorUrlFor: id => `/contributors/${id}`, escapeHtml: x => x,
@@ -291,7 +292,7 @@ test('real article opener never paints first A content after A-contributor-A', a
   c.document.getElementById = id => c.$(`#${id}`);
   c.document.querySelector('#app').classList.add = () => {};
   for (const name of ['resetTranslationRequestState', 'recordEntryView', 'syncEntryState', 'persist',
-    'renderAdminEntryControls', 'renderTitle', 'renderReaderStatsUi', 'hideAnnotationPopover',
+    'renderAdminEntryControls', 'renderReaderPeriodical', 'renderTitle', 'renderReaderStatsUi', 'hideAnnotationPopover',
     'renderReaderAssets', 'renderReaderAssetSummary', 'updateFetchOriginalButton', 'setReaderTab',
     'loadTranslation', 'loadOnepage', 'loadAnnotations', 'loadAgentMessages',
     'syncReaderUrl', 'normalizeReaderWorkbenchLayout', 'applyReaderPrefs', 'renderAgent', 'renderEntryStateUi']) c[name] = () => {};
@@ -303,7 +304,7 @@ test('real article opener never paints first A content after A-contributor-A', a
     node.classList.remove ||= () => {};
     return node;
   };
-  appFunctions(c, ['getWorkspaceNavigation', 'prepareWorkspaceRestore', 'openEntry', 'loadEntry', 'loadOriginalContent', 'loadReaderRelatedData', 'observeOriginalFetch', 'openContributor', 'loadContributor']);
+  appFunctions(c, ['getWorkspaceNavigation', 'prepareWorkspaceRestore', 'openEntry', 'loadEntry', 'readerPeriodicalFor', 'loadOriginalContent', 'loadReaderRelatedData', 'observeOriginalFetch', 'openContributor', 'loadContributor']);
   const first = c.openEntry({ id: 'A' });
   const other = c.openContributor('B');
   await c.openEntry({ id: 'A', content: 'current body' });
@@ -399,7 +400,7 @@ function retainedReaderFixture() {
     'resumeRetainedReader', 'loadOriginalContent', 'loadReaderRelatedData', 'observeOriginalFetch', 'openMyCommentsModal', 'loadMyComments', 'closeMyCommentsModal', 'openContributor', 'loadContributor', 'closeContributorModal',
     'generateOnepage', 'generateTranslation', 'loadOnepage', 'loadTranslation',
     'loadAnnotations', 'loadAgentMessages',
-    'renderOnepage', 'renderTranslation', 'onepageCanGenerate', 'entryAssetHasContent',
+    'renderOnepage', 'renderTranslation', 'renderTranslationViewToggle', 'onepageCanGenerate', 'entryAssetHasContent',
     'resetTranslationRequestState', 'currentTranslationAssetId', 'isTranslationRequestCurrent']);
   return { ...f, c };
 }
@@ -482,10 +483,10 @@ for (const view of ['personal', 'contributor']) {
         c.state.read = new Set();
         c.state.originalFetchOperations = new Map();
         c.document.getElementById = id => c.$(`#${id}`);
-        for (const name of ['syncEntryState', 'persist', 'renderAdminEntryControls', 'renderTitle',
+        for (const name of ['syncEntryState', 'persist', 'renderAdminEntryControls', 'renderReaderPeriodical', 'renderTitle',
           'hideAnnotationPopover', 'renderReaderAssets', 'updateFetchOriginalButton', 'syncReaderUrl', 'normalizeReaderWorkbenchLayout',
           'applyReaderPrefs', 'renderAgent', 'renderEntryStateUi']) c[name] = () => {};
-        appFunctions(c, ['openEntry', 'loadEntry', 'loadOriginalContent', 'loadReaderRelatedData', 'observeOriginalFetch']);
+        appFunctions(c, ['openEntry', 'loadEntry', 'readerPeriodicalFor', 'loadOriginalContent', 'loadReaderRelatedData', 'observeOriginalFetch']);
         const opening = c.openEntry({ id: 'A', summary: 'fallback' }, { tab: 'onepage' });
         const oldDetail = requests.find(request => request.url === '/api/entry/A');
         const readerReads = ['/api/entry/A', '/api/entry/A/annotations', '/api/entry/A/chat',

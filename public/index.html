@@ -35,7 +35,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=b75c0db20234" />
+  <link rel="stylesheet" href="/styles.css?v=0c3e462cc849" />
   <style>
     html.js .agent-snapshot { display: none; }
     html:not(.js) #app { display: none; }
@@ -224,6 +224,10 @@
         <p>选择一篇文章开始阅读</p>
       </div>
       <article id="reader" class="reader hidden">
+        <nav id="reader-periodical" class="reader-periodical hidden" aria-label="本期期刊">
+          <button id="reader-periodical-return" class="reader-periodical-link" type="button"><span data-qm-icon="tool-back"></span><span id="reader-periodical-label"></span></button>
+          <span id="reader-periodical-position" class="reader-periodical-position"></span>
+        </nav>
         <header class="reader-head">
           <div class="reader-kicker-row">
             <div class="reader-source" id="reader-source"></div>
@@ -307,6 +311,10 @@
           </div>
           <div id="annotations-list" class="annotations-list"></div>
         </section>
+        <nav id="reader-periodical-steps" class="reader-periodical-steps hidden" aria-label="本期上一篇和下一篇">
+          <button id="reader-periodical-previous" class="reader-periodical-step" type="button"><small>上一篇</small><span></span></button>
+          <button id="reader-periodical-next" class="reader-periodical-step" type="button"><small>下一篇</small><span></span></button>
+        </nav>
         <div id="annotation-popover" class="annotation-popover hidden" role="dialog" aria-label="划线">
           <div class="annotation-popover-quote" id="annotation-popover-quote"></div>
           <textarea id="annotation-popover-input" rows="3" placeholder="写一句批注，可留空只划线…"></textarea>
@@ -949,7 +957,7 @@
   <script src="/purify.min.js"></script>
   <script src="/lucide-icons.js?v=9641a7213ea5"></script>
   <script src="/workspace-navigation.js?v=155a40f466a1"></script>
-  <script src="/app.js?v=b5032483e2c4"></script>
-  <script src="/periodicals.js?v=fc9fb02c7629"></script>
+  <script src="/app.js?v=5611d4f2b469"></script>
+  <script src="/periodicals.js?v=f4db78b5460f"></script>
 </body>
 </html>
