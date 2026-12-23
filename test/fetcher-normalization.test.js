@@ -10,7 +10,7 @@ process.env.NAMOO_READER_DATA_DIR = dataDir;
 const store = require('../lib/store');
 const fetcher = require('../lib/fetcher');
 const snapshots = require('../lib/source-snapshots');
-const { normalizeFeedAuthor, structuredDatePublished, htmlIndexPosts } = fetcher;
+const { normalizeFeedAuthor, structuredDatePublished, htmlIndexPosts, parseRssIndexFeed } = fetcher;
 
 function stubPublicDns(hostnames) {
   const originalLookup = dns.lookup;
@@ -1250,4 +1250,25 @@ test('an HTML index yields only same-site links that carry their own date', () =
     { loc: 'https://lab.example/news/second/', lastmod: '2026-12-17T00:00:00.000Z' },
     { loc: 'https://lab.example/news/first/', lastmod: '2026-12-18T00:00:00.000Z' },
   ]);
+});
+
+test('a title-only RSS feed keeps its own titles and times while pages supply the content', async () => {
+  const link = 'https://lab.example/articles/one';
+  const feed = await parseRssIndexFeed('https://lab.example/rss.xml', { name: 'Lab' }, {
+    parseRss: async () => ({
+      title: 'Lab articles',
+      items: [
+        { title: 'One', link, guid: link, isoDate: '2026-12-21T19:34:45.000Z' },
+        { title: 'Undated', link: 'https://lab.example/articles/two' },
+      ],
+    }),
+    readPosts: async posts => {
+      assert.deepEqual(posts, [{ loc: link, lastmod: '2026-12-21T19:34:45.000Z' }]);
+      return [{ title: 'One | Lab', link, guid: link, pubDate: 'Dec 21, 2026', content: '<p>Body</p>' }];
+    },
+  });
+
+  assert.deepEqual(feed.items, [{
+    title: 'One', link, guid: link, pubDate: '2026-12-21T19:34:45.000Z', content: '<p>Body</p>',
+  }]);
 });
