@@ -733,7 +733,7 @@ test('persisted semantic hash mismatch rolls back final content and the frozen t
   }
 });
 
-test('no candidates and no event reaching 40 both freeze as structurally valid empty Dailies', async t => {
+test('no candidates and no event reaching the threshold both freeze as structurally valid empty Dailies', async t => {
   for (const scenario of [
     {
       name: 'no candidates',
@@ -742,7 +742,7 @@ test('no candidates and no event reaching 40 both freeze as structurally valid e
       },
     },
     {
-      name: 'no event reaches 40',
+      name: 'no event reaches the threshold',
       arrange(db) {
         db.exec(`
           UPDATE source_preferences
@@ -766,7 +766,7 @@ test('no candidates and no event reaching 40 both freeze as structurally valid e
         assert.equal(completed.status, 'succeeded');
         assert.equal(frozen.issue.status, 'frozen');
         assert.equal(frozen.issue.summaryStatus, 'fallback');
-        assert.match(frozen.issue.overview, /没有事件达到 40 分入选门槛/);
+        assert.match(frozen.issue.overview, /没有事件达到 32 分入选门槛/);
         assert.deepEqual(frozen.themes, []);
         assert.deepEqual(frozen.events, []);
         assert.deepEqual(frozen.evidence, []);

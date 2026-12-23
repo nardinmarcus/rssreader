@@ -16,8 +16,12 @@ const NOW = Date.parse('2026-07-30T04:00:00.000Z');
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RETRYING_ADAPTER_WORST_CASE_MS = (30 + 5 + 30) * 1000;
 const SCORE_CONFIG = Object.freeze({
-  threshold: 40,
+  threshold: 32,
   maxEvents: 12,
+  sourceLimits: Object.freeze({
+    maxEvents: Object.freeze({ high: 4, normal: 2, low: 1 }),
+    refillThreshold: 40,
+  }),
   sourceQuality: Object.freeze({ high: 30, normal: 20, low: 8 }),
   confirmation: Object.freeze({ pointsPerAdditionalSource: 8, maxPoints: 25 }),
   persistence: Object.freeze({
@@ -127,7 +131,7 @@ function expectedInputHash(sourceInputHash, { legacy = false } = {}) {
       scoringHistoryVersion: 'periodical-scoring-history-v1',
       inputIdentityVersion: 'periodical-input-v1',
     }),
-    selectionVersion: 'importance-v1',
+    selectionVersion: legacy ? 'importance-v1' : 'importance-v2',
     scoreConfig: legacy ? LEGACY_SCORE_CONFIG : SCORE_CONFIG,
     summaryVersion: legacy ? 'fallback-v1' : SUMMARY_VERSION,
   });

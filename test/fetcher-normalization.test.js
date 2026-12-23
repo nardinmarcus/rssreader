@@ -10,7 +10,7 @@ process.env.NAMOO_READER_DATA_DIR = dataDir;
 const store = require('../lib/store');
 const fetcher = require('../lib/fetcher');
 const snapshots = require('../lib/source-snapshots');
-const { normalizeFeedAuthor, structuredDatePublished } = fetcher;
+const { normalizeFeedAuthor, structuredDatePublished, htmlIndexPosts } = fetcher;
 
 function stubPublicDns(hostnames) {
   const originalLookup = dns.lookup;
@@ -1233,4 +1233,21 @@ test('shadow refresh cannot replace recovered full content with a short feed doc
     process.env.VERSIONED_TRANSLATION_MODE = previousMode;
     globalThis.fetch = originalFetch;
   }
+});
+
+test('an HTML index yields only same-site links that carry their own date', () => {
+  const html = `
+    <nav><a href="/about/">About</a></nav>
+    <ol>
+      <li><a href="/news/second/"><h2>Second</h2><time datetime="2026-12-17">Dec 17</time></a></li>
+      <li><a href="/news/first/"><h2>First</h2><time datetime="2026-12-18">Dec 18</time></a></li>
+      <li><a href="/news/first/"><h2>First again</h2><time datetime="2026-12-18">Dec 18</time></a></li>
+      <li><a href="/news/undated/"><h2>No date</h2><time datetime="soon">Soon</time></a></li>
+      <li><a href="https://other.example/post"><h2>Elsewhere</h2><time datetime="2026-12-19">Dec 19</time></a></li>
+    </ol>`;
+
+  assert.deepEqual(htmlIndexPosts(html, 'https://lab.example/news/'), [
+    { loc: 'https://lab.example/news/second/', lastmod: '2026-12-17T00:00:00.000Z' },
+    { loc: 'https://lab.example/news/first/', lastmod: '2026-12-18T00:00:00.000Z' },
+  ]);
 });
