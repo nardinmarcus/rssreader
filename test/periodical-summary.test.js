@@ -209,6 +209,32 @@ test('AI expresses only the selected Event document through a minimal evidence p
   );
 });
 
+test('the model never receives a sentence that the stored excerpt cut in half', async t => {
+  const long = 'OpenDevin gained a lot of traction and later renamed itself to AllHands, sharing its secrets in the open .';
+  for (const [name, stored, sent] of [
+    ['cut sentence', `${long} However the GTM never qu…`, long],
+    ['Chinese text', `${'模型结果可以复核。'.repeat(10)}下一句被截…`, '模型结果可以复核。'.repeat(10)],
+    ['abbreviation and version number', `${long} Written by J. Smith about Opus 5.6 today…`, long],
+    ['complete text', `${long} It ships today`, `${long} It ships today`],
+    ['too little would remain', 'Hacker News：237 points。I suspect that within a dec…', 'Hacker News：237 points。I suspect that within a dec…'],
+  ]) {
+    await t.test(name, async () => {
+      const fallback = selectedIssue();
+      fallback.evidence[0].summaryExcerpt = stored;
+      const { eventId } = fallback.evidence[0];
+      let excerpt;
+      await summarizePeriodicalIssue(fallback, {
+        aiAdapter: async request => {
+          excerpt = request.evidencePackage.events.find(event => event.id === eventId).evidence[0].excerpt;
+          return { content: JSON.stringify(validModelOutput(fallback)) };
+        },
+      });
+      assert.equal(excerpt, sent);
+      assert.equal(fallback.evidence[0].summaryExcerpt, stored);
+    });
+  }
+});
+
 test('an empty selected Event boundary remains deterministic without calling AI', async () => {
   const fallback = selectedIssue({ candidates: [] });
   let calls = 0;
