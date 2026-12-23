@@ -36,6 +36,7 @@
     "cheerio": "^1.2.0",
     "compression": "^1.8.2",
     "dompurify": "^3.5.1",
+    "domutils": "file:vendor/domutils",
     "express": "^4.22.3",
     "iconv-lite": "^0.6.3",
     "rss-parser": "^3.13.0",
@@ -43,6 +44,7 @@
   },
   "overrides": {
     "css-what": "8.1.0",
+    "domutils": "$domutils",
     "parse5": "8.1.1"
   }
 }

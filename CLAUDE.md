@@ -46,7 +46,7 @@ npm audit --omit=dev
 
 Code-only deploys use one directory per release under `racknerd:/opt/rssreader-deployments/<name>-<commit>/`, copied from the previous release:
 1. `backup.sh` checks the live container ID, image ID, `.env`, compose file, previous override hash and free disk space. Only then does it tag the old image as `rssreader-namoo-reader:rollback-<name>-<ts>` and run `VACUUM INTO /opt/rssreader-backups/<name>-<commit>-<ts>`, then verify the copy with `quick_check` and `foreign_key_check`.
-2. `Dockerfile.overlay` builds `FROM` the current production image and replaces only `lib`, `scripts`, `public`, `server.js`, `package.json` and `README.md`. If `package.json`, the lockfile or the `Dockerfile` changed, do a full image build instead.
+2. `Dockerfile.overlay` builds `FROM` the current production image and replaces only `lib`, `scripts`, `public`, `server.js`, `package.json` and `README.md`. If `package.json`, the lockfile, `vendor` or the `Dockerfile` changed, do a full image build instead.
 3. `rsync -a --exclude data --exclude .env source/ /opt/rssreader/`, then `docker compose -f docker-compose.yml -f <dir>/image.override.json up -d --no-build --force-recreate`.
 4. Verify, then write `deployment-receipt.json`.
 

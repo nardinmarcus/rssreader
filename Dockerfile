@@ -5,6 +5,7 @@ ENV NODE_ENV=production
 ENV PORT=8080
 
 COPY package*.json ./
+COPY vendor ./vendor
 RUN npm ci --omit=dev
 
 COPY server.js ./

@@ -103,6 +103,17 @@ function sentences(value) {
     .length;
 }
 
+function assertFirstEventRestored(result, fallback, output) {
+  assert.equal(result.issue.summaryStatus, 'generated');
+  assert.equal(result.issue.overview, output.overview);
+  assert.equal(result.events[0].title, fallback.events[0].title);
+  assert.equal(result.events[0].summary, fallback.events[0].summary);
+  assert.deepEqual(result.events[0].summaryEvidenceIds, fallback.events[0].summaryEvidenceIds);
+  assert.equal(result.events[1].title, output.events[1].title);
+  assert.equal(result.events[1].summary, output.events[1].summary);
+  assert.equal(JSON.stringify(result).includes(output.events[0].summary), false);
+}
+
 test('unknown, duplicate, and missing evidence IDs reject the whole model document', async () => {
   const fallback = selectedIssue();
   const beforeFacts = selectionFacts(fallback);
@@ -241,7 +252,7 @@ test('numbers outside the bounded evidence package are unsupported', async () =>
   });
 
   assert.equal(calls, 2);
-  assert.equal(result, fallback);
+  assertFirstEventRestored(result, fallback, invalid);
 });
 
 test('the sent evidence snapshot alone defines supported numbers', async () => {
@@ -264,7 +275,7 @@ test('the sent evidence snapshot alone defines supported numbers', async () => {
   });
 
   assert.equal(calls, 2);
-  assert.equal(result, fallback);
+  assertFirstEventRestored(result, fallback, invalid);
 });
 
 test('numeric facts stay scoped to the Event and Theme evidence that supports them', async t => {
@@ -297,12 +308,17 @@ test('numeric facts stay scoped to the Event and Theme evidence that supports th
       });
 
       assert.equal(calls, 2, name);
-      assert.equal(result, fallback, name);
+      assert.equal(result.issue.summaryStatus, 'generated', name);
+      assert.equal(JSON.stringify([result.events, result.themes]).includes('888'), false, name);
+      if (name.startsWith('Theme')) {
+        assert.equal(result.themes[0].trendNote, '本期该主题收录 1 个事件。');
+        assert.equal(result.events[0].summary, invalid.events[0].summary);
+      } else assertFirstEventRestored(result, fallback, invalid);
     });
   }
 });
 
-test('strict output violations reject the complete model document', async t => {
+test('strict output violations never publish; only a lone unsupported number spares the other Events', async t => {
   const cases = {
     'unknown top-level field': output => { output.url = 'https://attacker.example/extra'; },
     'unknown Event ID': output => { output.events[0].id = 'unknown-event-id'; },
@@ -450,7 +466,9 @@ test('strict output violations reject the complete model document', async t => {
       });
 
       assert.equal(calls, 2, name);
-      assert.deepEqual(result, fallback, name);
+      if (/unsupported/.test(name) && name !== 'unsupported theme') {
+        assertFirstEventRestored(result, fallback, invalid);
+      } else assert.deepEqual(result, fallback, name);
     });
   }
 });
@@ -498,9 +516,52 @@ test('Chinese compound numeric tokens require complete verbatim evidence support
       });
 
       assert.equal(calls, 2);
-      assert.deepEqual(result, fallback);
+      assertFirstEventRestored(result, fallback, invalid);
     });
   }
+});
+
+test('an unsupported number is not rescued in the overview, in every Event, or beside another violation', async t => {
+  const cases = {
+    overview: output => { output.overview = '本期新增 999 项结果。所有摘要均受证据约束。'; },
+    'every Event': output => {
+      for (const event of output.events) event.summary = '该事件新增 999 项结果。';
+    },
+    'another violation': output => {
+      output.events[0].summary = '该事件新增 999 项结果。';
+      output.events[1].summary = '详情请访问 https://attacker.example/injected。';
+    },
+  };
+  for (const [name, mutate] of Object.entries(cases)) {
+    await t.test(name, async () => {
+      const fallback = selectedIssue();
+      const output = validModelOutput(fallback);
+      mutate(output);
+      const result = await summarizePeriodicalIssue(fallback, {
+        aiAdapter: async () => ({ content: JSON.stringify(output) }),
+      });
+      assert.equal(result, fallback);
+    });
+  }
+});
+
+test('a restored Event is logged as partial without generated text', async () => {
+  const fallback = selectedIssue();
+  const output = validModelOutput(fallback);
+  output.events[0].title = '标题写着 999 项结果';
+  const logs = [];
+  const result = await summarizePeriodicalIssue(fallback, {
+    aiAdapter: async () => ({ content: JSON.stringify(output) }),
+    logger: record => logs.push(record),
+  });
+  assert.equal(result.events[0].title, fallback.events[0].title);
+  assert.deepEqual(logs, [{
+    event: 'periodical_summary_partial',
+    issueId: fallback.issue.id,
+    code: 'unsupported_text_restored',
+    attempt: 2,
+    reasons: ['unsupported_number'],
+  }]);
 });
 
 test('ordinary Chinese words containing ambiguous numeral characters remain valid', async t => {
@@ -561,7 +622,7 @@ async function summarizeWithEvidence({ title, excerpt = 'Verified evidence.', ev
       return { content: JSON.stringify(output), provider: 'site-provider', model: 'site-model' };
     },
   });
-  return { status: result.issue.summaryStatus, errors };
+  return { status: result.issue.summaryStatus, errors, result };
 }
 
 test('ordinary Chinese summaries of English evidence are accepted', async t => {
@@ -591,7 +652,8 @@ test('ordinary Chinese summaries of English evidence are accepted', async t => {
     { title: 'Models -and- 10x drop in cost', summary: '成本实现 10x 下降。' },
   ]) {
     await t.test(scenario.eventTitle || scenario.summary || scenario.overview, async () => {
-      assert.deepEqual(await summarizeWithEvidence(scenario), { status: 'generated', errors: [] });
+      const { status, errors } = await summarizeWithEvidence(scenario);
+      assert.deepEqual({ status, errors }, { status: 'generated', errors: [] });
     });
   }
 });
@@ -613,8 +675,8 @@ test('evidence never licenses links, other domains, or different numbers', async
     [{ title: 'Growth', summary: '占比提高百分之五。' }, /unsupported number/],
   ]) {
     await t.test(scenario.summary, async () => {
-      const { status, errors } = await summarizeWithEvidence(scenario);
-      assert.equal(status, 'fallback');
+      const { errors, result } = await summarizeWithEvidence(scenario);
+      assert.equal(JSON.stringify(result).includes(scenario.summary), false);
       assert.match(errors.join('\n'), pattern);
     });
   }

@@ -103,7 +103,7 @@ const PERIODICAL_WORKER_PATH = TEST_PERIODICAL_WORKER_PATH
   || path.join(__dirname, 'scripts', 'periodical-worker.js');
 const BACKFILL_WORKER_PATH = path.join(__dirname, 'scripts', 'source-backfill-worker.js');
 const PERIODICAL_WORKER_SAFE_LOG = /^\[periodical-build\] issue=(?:periodical:(?:daily|weekly|monthly):[0-9W-]+|-) job=(?:periodical-job:[a-f0-9]{64}|-) source=(?:[a-f0-9]{1,12}|-) input=(?:[a-f0-9]{1,12}|-) revision=\d+ candidates=\d+ events=\d+ state=(?:queued|running|retry_wait|succeeded|failed|superseded|noop|worker_failed|check_failed) durationMs=\d+(?: inputs=(?:periodical:daily:\d{4}-\d{2}-\d{2}|-):[a-z0-9_]{1,40}(?:,(?:periodical:daily:\d{4}-\d{2}-\d{2}|-):[a-z0-9_]{1,40}){0,4}(?:,\+\d+)?)?$/;
-const PERIODICAL_SUMMARY_SAFE_LOG = /^\[periodical-summary\] issue=periodical:(?:daily|weekly|monthly):[0-9W-]+ state=fallback code=[a-z_]{1,40} attempt=[12](?: reasons=[a-z0-9_]{1,40}(?:,[a-z0-9_]{1,40}){0,4})?$/;
+const PERIODICAL_SUMMARY_SAFE_LOG = /^\[periodical-summary\] issue=periodical:(?:daily|weekly|monthly):[0-9W-]+ state=(?:fallback|partial) code=[a-z_]{1,40} attempt=[12](?: reasons=[a-z0-9_]{1,40}(?:,[a-z0-9_]{1,40}){0,4})?$/;
 const DEFAULT_TITLE = 'Namoo Reader · RSS 阅读器';
 const DEFAULT_DESCRIPTION = '围绕 RSS 文章沉淀中文翻译、速览和文章对话的公开阅读站。';
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
