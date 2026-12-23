@@ -585,6 +585,8 @@ test('ordinary Chinese summaries of English evidence are accepted', async t => {
     { title: 'First new land mammal in eight decades', summary: '科学家发现数十年来首个新的陆生哺乳动物。' },
     { title: 'Twenty-five years of Linux in May 2026', summary: '2026 年 5 月，Linux 迎来 25 年。' },
     { title: 'A few days of slowness', summary: '过去几天访问变慢。' },
+    { title: 'Added models claude-opus-5.6 and claude-sonnet-5.6', summary: '新增 claude-opus-5.6 和 claude-sonnet-5.6 两个模型。' },
+    { title: 'Supports Redis, Kafka and SQLite', summary: '支持 Redis、Kafka 和 SQLite 三种后端。' },
     { title: 'Zero allocation router', summary: '路由器实现零内存分配。' },
     { title: 'Models -and- 10x drop in cost', summary: '成本实现 10x 下降。' },
   ]) {
@@ -606,6 +608,8 @@ test('evidence never licenses links, other domains, or different numbers', async
     [{ title: 'Launched in February 2025', summary: '产品于 2025 年 3 月推出。' }, /\(3\): unsupported number/],
     [{ title: 'You may march on', summary: '产品于 3 月推出。' }, /\(3\): unsupported number/],
     [{ title: 'Fifteen months later', summary: '五十个月后完成。' }, /\(五十\): unsupported number/],
+    [{ title: 'Added Alpha and Beta', summary: '新增 Alpha 和 Beta 三个模型。' }, /\(三\): unsupported number/],
+    [{ title: 'Added Alpha', summary: '新增 Alpha 和另外两个模型。' }, /\(两\): unsupported number/],
     [{ title: 'Growth', summary: '占比提高百分之五。' }, /unsupported number/],
   ]) {
     await t.test(scenario.summary, async () => {
