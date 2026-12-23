@@ -221,7 +221,7 @@ NAMOO_READER_DATA_DIR="$(mktemp -d)" \
 
 `docker compose config` requires a local `.env`. Frontend assets: `public/index.html`, `public/app.js`, `public/styles.css` (asset query versions must match file hashes in tests; run `npm run shell:sync` after editing them). `npm run dev` loads `.env` when present.
 
-CI (`.github/workflows/ci.yml`) runs these checks plus `npm run shell:check` on Node 22.16 and 26. `package.json` pins `css-what` 8.1.0 through `overrides` because cheerio 1.2 still depends on a vulnerable parser; remove the override once cheerio ships with `css-select` 7 or later.
+CI (`.github/workflows/ci.yml`) runs these checks plus `npm run shell:check` on Node 22.16 and 26. `package.json` pins `css-what` 8.1.0 through `overrides` because cheerio 1.2 still depends on a vulnerable parser; remove the override once cheerio ships with `css-select` 7 or later. `domutils` points at `vendor/domutils`, a wrapper around the official 4.1.2 that restores the one helper cheerio 1.2 still needs; remove it once cheerio depends on `domutils` 4.1 or later.
 
 ## Security
 
