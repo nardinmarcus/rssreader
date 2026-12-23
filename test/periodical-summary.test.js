@@ -576,6 +576,17 @@ test('ordinary Chinese summaries of English evidence are accepted', async t => {
     { title: 'Chips', summary: '第三方半导体厂商几乎都来自海外，覆盖多端设备。' },
     { title: 'GPT-5.6 costs $20', summary: 'GPT 5.6 的价格为 20 美元。' },
     { title: 'Issue', overview: '两项进展都有明确证据。所有摘要均受证据约束。' },
+    {
+      title: 'Quoting Boris Cherny',
+      excerpt: 'When Claude Code launched in February 2025, Claude wrote a low single-digit percentage of the code. Fifteen months later, it wrote more than 80%.',
+      summary: 'Claude Code 于 2025 年 2 月推出时，占比为低个位数百分比；十五个月后超过 80%。',
+    },
+    { title: 'Within a decade or two, AI becomes the interface', summary: 'AI 可能在一二十年内成为主要界面。' },
+    { title: 'First new land mammal in eight decades', summary: '科学家发现数十年来首个新的陆生哺乳动物。' },
+    { title: 'Twenty-five years of Linux in May 2026', summary: '2026 年 5 月，Linux 迎来 25 年。' },
+    { title: 'A few days of slowness', summary: '过去几天访问变慢。' },
+    { title: 'Zero allocation router', summary: '路由器实现零内存分配。' },
+    { title: 'Models -and- 10x drop in cost', summary: '成本实现 10x 下降。' },
   ]) {
     await t.test(scenario.eventTitle || scenario.summary || scenario.overview, async () => {
       assert.deepEqual(await summarizeWithEvidence(scenario), { status: 'generated', errors: [] });
@@ -592,6 +603,10 @@ test('evidence never licenses links, other domains, or different numbers', async
     [{ title: 'Three bugs', summary: '讨论涉及四个缺陷。' }, /\(四\): unsupported number/],
     [{ title: 'Three bugs', summary: '讨论涉及三百个缺陷。' }, /unsupported number/],
     [{ title: 'Chips', summary: '温度达到三百度。' }, /unsupported number/],
+    [{ title: 'Launched in February 2025', summary: '产品于 2025 年 3 月推出。' }, /\(3\): unsupported number/],
+    [{ title: 'You may march on', summary: '产品于 3 月推出。' }, /\(3\): unsupported number/],
+    [{ title: 'Fifteen months later', summary: '五十个月后完成。' }, /\(五十\): unsupported number/],
+    [{ title: 'Growth', summary: '占比提高百分之五。' }, /unsupported number/],
   ]) {
     await t.test(scenario.summary, async () => {
       const { status, errors } = await summarizeWithEvidence(scenario);
