@@ -143,11 +143,17 @@ test('real server parent bindings preserve periodical log privacy and translatio
     issueId: 'periodical:weekly:2026-W51', code: 'invalid_model_output', attempt: 2,
     reasons: ['unsupported_number', 'expected_2_3_sentences'],
   });
-  children[0].stdout.emit('data', `${summaryFallback}\n${invalidSummary}\n${summaryFallback} private`);
+  const partialSummary = summaryFallbackLogLine({
+    event: 'periodical_summary_partial',
+    issueId: 'periodical:daily:2026-12-23', code: 'unsupported_text_restored', attempt: 2,
+    reasons: ['unsupported_number'],
+  });
+  assert.match(partialSummary, / state=partial /);
+  children[0].stdout.emit('data', `${summaryFallback}\n${invalidSummary}\n${partialSummary}\n${summaryFallback} private`);
   periodicalWork = false;
   children[0].emit('error', new Error('private fake failure'));
   children[0].emit('exit', 1);
-  assert.deepEqual(logs, [allowed, summaryFallback, invalidSummary]);
+  assert.deepEqual(logs, [allowed, summaryFallback, invalidSummary, partialSummary]);
   assert.equal(warnings.length, 1);
   assert.ok(warnings[0].includes('state=worker_failed'));
   assert.equal(warnings[0].includes('private'), false);
