@@ -309,7 +309,10 @@ async function seedSameMillisecondHistory(databaseFile, { freezeBeforeBuild }) {
   }
 }
 
-function seedProtectedFacts(databaseFile, { externalSource = false } = {}) {
+function seedProtectedFacts(databaseFile, {
+  externalSource = false,
+  selectionVersion = 'importance-v2',
+} = {}) {
   const db = new DatabaseSync(databaseFile);
   const sourceId = externalSource ? 'external-source' : 'verified-source';
   const now = Date.parse('2026-08-01T04:00:00.000Z');
@@ -391,7 +394,7 @@ function seedProtectedFacts(databaseFile, { externalSource = false } = {}) {
     sources: sourceSnapshot.map(sourceIdentitySnapshot),
     behaviorSignalEnabled: false,
   });
-  const scoreConfig = scoreConfigFor(false);
+  const scoreConfig = scoreConfigFor(false, selectionVersion);
   const frozenDailyHistory = [];
   const selectionContext = dailySelectionContext({
     scoreConfig,
@@ -404,6 +407,7 @@ function seedProtectedFacts(databaseFile, { externalSource = false } = {}) {
     asOfAt: now,
     scoringHistoryHash: scoringHistoryIdentity(frozenDailyHistory),
     scoreConfig,
+    selectionVersion,
   });
   const summaryVersion = 'constrained-summary-v1';
   db.prepare(`
@@ -414,12 +418,13 @@ function seedProtectedFacts(databaseFile, { externalSource = false } = {}) {
       selection_context_json, input_hash, content_hash, summary_status,
       last_built_at, created_at, updated_at
     ) VALUES (?, 'daily', '2026-08-01', 1, 'Asia/Shanghai', ?, ?, ?, 'open', 1,
-      'importance-v1', ?, ?, ?, ?, '', 'fallback', ?, ?, ?)
+      ?, ?, ?, ?, ?, '', 'fallback', ?, ?, ?)
   `).run(
     VERIFIED_ISSUE_ID,
     periodStartAt,
     periodEndAt,
     now - 1000,
+    selectionVersion,
     summaryVersion,
     sourceInputHash,
     JSON.stringify(selectionContext),
@@ -456,7 +461,7 @@ function seedProtectedFacts(databaseFile, { externalSource = false } = {}) {
       status, attempt_count, candidate_count, source_count,
       created_at, updated_at, completed_at
     ) VALUES (?, ?, ?, ?, ?, ?,
-      'importance-v1', ?, ?, 'test',
+      ?, ?, ?, 'test',
       'succeeded', 1, 1, 1, ?, ?, ?)
   `).run(
     periodicalBuildJobId({
@@ -469,6 +474,7 @@ function seedProtectedFacts(databaseFile, { externalSource = false } = {}) {
     inputHash,
     now,
     now,
+    selectionVersion,
     canonicalSerialize(scoreConfig),
     summaryVersion,
     now - 1000,
@@ -622,6 +628,22 @@ test('daily candidate selection excludes unregistered canonical WeChat sources b
       'the ordinary control remains a periodical candidate while the canonical unregistered WeChat item is excluded');
   } finally {
     if (db) db.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('shadow verifier checks an importance-v1 Daily against the v1 rules it was built with', async () => {
+  const { verifyDatabaseCopy } = require('../lib/periodicals-verification');
+  const dataDir = createTempDataDir('namoo-reader-periodicals-v1-verification-');
+  try {
+    initializeStore(dataDir);
+    const databaseFile = path.join(dataDir, 'qmreader.sqlite');
+    seedProtectedFacts(databaseFile, { selectionVersion: 'importance-v1' });
+
+    const receipt = await verifyDatabaseCopy(databaseFile);
+
+    assert.equal(receipt.passed, true);
+  } finally {
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

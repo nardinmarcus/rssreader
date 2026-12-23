@@ -60,19 +60,22 @@ test('OpenRouter uses its official excerpt feed with built-in product defaults',
 
 test('the six approved high-signal sources use official endpoints and no XiaoHu proxy', () => {
   const expected = {
-    'claude-blog': ['sitemap:https://claude.com/sitemap.xml', '/blog/'],
-    'langchain-blog': ['sitemap:https://www.langchain.com/sitemap.xml', '/blog/'],
-    every: ['https://every.to/feeds/global.xml', undefined],
-    'thinking-machines': ['https://thinkingmachines.ai/index.xml', undefined],
-    'lilian-weng': ['https://lilianweng.github.io/index.xml', undefined],
-    'google-research': ['https://research.google/blog/rss/', undefined],
+    'claude-blog': [['https://claude.com/resources/articles/rss.xml'], undefined],
+    'langchain-blog': [['sitemap:https://www.langchain.com/sitemap.xml'], '/blog/'],
+    every: [['https://every.to/feeds/global.xml'], undefined],
+    'thinking-machines': [[
+      'htmlindex:https://thinkingmachines.ai/news/',
+      'htmlindex:https://thinkingmachines.ai/blog/',
+    ], undefined],
+    'lilian-weng': [['https://lilianweng.github.io/index.xml'], undefined],
+    'google-research': [['https://research.google/blog/rss/'], undefined],
   };
 
-  for (const [id, [feed, sitemapPathPrefix]] of Object.entries(expected)) {
+  for (const [id, [feeds, sitemapPathPrefix]] of Object.entries(expected)) {
     const source = SOURCES.find(item => item.id === id);
     assert.ok(source, `missing ${id}`);
     assert.equal(source.enabled, true);
-    assert.deepEqual(source.feeds, [feed]);
+    assert.deepEqual(source.feeds, feeds);
     assert.equal(source.sitemapPathPrefix, sitemapPathPrefix);
     assert.equal(source.editorialPriority, 'high');
   }

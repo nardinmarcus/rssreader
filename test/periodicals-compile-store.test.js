@@ -613,8 +613,12 @@ test('durable build scores the current topic from the latest frozen daily SQLite
         maxPoints: 14,
         pointsPerDay: 3.5,
       },
+      sourceLimits: {
+        maxEvents: { high: 4, normal: 2, low: 1 },
+        refillThreshold: 40,
+      },
       sourceQuality: { high: 30, low: 8, normal: 20 },
-      threshold: 40,
+      threshold: 32,
       trend: {
         baseline: 'max-daily-independent-source-count',
         lookbackFrozenDailyIssues: 7,

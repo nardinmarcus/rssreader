@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
 const { compileOpenDaily } = require('../lib/periodicals');
 
 const NOW = Date.parse('2026-07-30T04:00:00.000Z');
@@ -47,7 +48,7 @@ test('open daily compiles one eligible SQLite candidate into a complete explaina
   assert.equal(result.issue.status, 'open');
   assert.equal(result.issue.revision, 1);
   assert.equal(result.issue.summaryStatus, 'fallback');
-  assert.match(result.issue.overview, /1 个达到 40 分门槛的事件/);
+  assert.match(result.issue.overview, /1 个达到 32 分门槛的事件/);
   assert.match(result.issue.contentHash, /^[a-f0-9]{64}$/);
 
   assert.deepEqual(result.themes.map(theme => [theme.themeKey, theme.title]), [
@@ -57,7 +58,7 @@ test('open daily compiles one eligible SQLite candidate into a complete explaina
   assert.equal(result.events[0].title, '一次确定性的发布');
   assert.equal(result.events[0].importanceScore, 49.8);
   assert.deepEqual(result.events[0].score, {
-    version: 'importance-v1',
+    version: 'importance-v2',
     sourceQuality: { priority: 'high', points: 30 },
     confirmation: { independentSourceCount: 1, points: 0 },
     persistence: { daysPresent: 0, points: 0 },
@@ -298,4 +299,67 @@ test('stable tie-break caps the issue at 12 and is independent of candidate inpu
     reversed.events.map(event => [event.eventKey, event.importanceScore, event.displayOrder]),
   );
   assert.equal(forward.issue.contentHash, reversed.issue.contentHash);
+});
+
+const DAY_END = Date.parse('2026-07-30T16:00:00.000Z');
+const HOUR = 60 * 60 * 1000;
+
+function compileAtDayEnd(counts) {
+  const sources = Object.entries(counts).map(([id, { priority }]) => highPrioritySource({
+    id, name: id, editorialPriority: priority,
+  }));
+  const candidates = Object.entries(counts).flatMap(([id, { count, ageHours = 1 }]) => (
+    Array.from({ length: count }, (_, index) => candidate({
+      id: `${id}-${index}`,
+      sourceId: id,
+      // Hash-like titles keep these unrelated events from being clustered.
+      title: createHash('sha256').update(`${id}:${index}`).digest('hex'),
+      titleZh: null,
+      summary: '',
+      link: `https://${id}.example/${index}`,
+      publishedTs: DAY_END - ((ageHours + (index / 10)) * HOUR),
+      createdAt: DAY_END - ((ageHours + (index / 10)) * HOUR),
+    }))
+  ));
+  const { events, evidence } = compileOpenDaily({
+    now: DAY_END, periodKey: '2026-07-30', sources, candidates,
+  });
+  const selected = {};
+  for (const event of events) {
+    const { sourceId } = evidence.find(item => item.eventId === event.id && item.isPrimary);
+    selected[sourceId] = (selected[sourceId] || 0) + 1;
+  }
+  return { events, selected };
+}
+
+test('a same-day normal-priority event still qualifies when the Daily is finalized', () => {
+  const { selected } = compileAtDayEnd({
+    normal: { priority: 'normal', count: 1, ageHours: 23.9 },
+    low: { priority: 'low', count: 1, ageHours: 0 },
+  });
+
+  assert.deepEqual(selected, { normal: 1 });
+});
+
+test('one busy source leaves room for the others and keeps the score order', () => {
+  const { events, selected } = compileAtDayEnd({
+    busy: { priority: 'high', count: 20 },
+    second: { priority: 'high', count: 2, ageHours: 20 },
+    launches: { priority: 'normal', count: 9 },
+    essays: { priority: 'normal', count: 1, ageHours: 20 },
+  });
+
+  assert.deepEqual(selected, { busy: 7, second: 2, launches: 2, essays: 1 });
+  const scores = events.map(event => event.importanceScore);
+  assert.deepEqual(scores, [...scores].sort((left, right) => right - left));
+  assert.deepEqual(events.map(event => event.displayOrder), events.map((_, index) => index));
+});
+
+test('empty slots are never padded with extra events below the refill score', () => {
+  const { selected } = compileAtDayEnd({
+    busy: { priority: 'high', count: 5 },
+    launches: { priority: 'normal', count: 9 },
+  });
+
+  assert.deepEqual(selected, { busy: 5, launches: 2 });
 });
