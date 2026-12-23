@@ -60,7 +60,7 @@ test('OpenRouter uses its official excerpt feed with built-in product defaults',
 
 test('the six approved high-signal sources use official endpoints and no XiaoHu proxy', () => {
   const expected = {
-    'claude-blog': [['https://claude.com/resources/articles/rss.xml'], undefined],
+    'claude-blog': [['rssindex:https://claude.com/resources/articles/rss.xml'], undefined],
     'langchain-blog': [['sitemap:https://www.langchain.com/sitemap.xml'], '/blog/'],
     every: [['https://every.to/feeds/global.xml'], undefined],
     'thinking-machines': [[
