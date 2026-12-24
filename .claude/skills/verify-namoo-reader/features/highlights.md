@@ -7,7 +7,7 @@ A signed-in reader selects a passage, saves it with an optional note, finds it a
 - `highlight-create` saves a selection and note.
 - `highlight-reopen` shows the mark and card again after a reload, as current.
 - `highlight-private` hides it from signed-out visitors.
-- `highlight-delete` removes the mark and the row.
+- `highlight-delete` removes the mark and card. The row stays in SQLite, hidden with `is_public = 0`.
 
 ## How to get to it (user POV)
 
