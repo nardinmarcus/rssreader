@@ -216,7 +216,7 @@ test('the model never receives a sentence that the stored excerpt cut in half', 
     ['Chinese text', `${'模型结果可以复核。'.repeat(10)}下一句被截…`, '模型结果可以复核。'.repeat(10)],
     ['abbreviation and version number', `${long} Written by J. Smith about Opus 5.6 today…`, long],
     ['complete text', `${long} It ships today`, `${long} It ships today`],
-    ['too little would remain', 'Hacker News：237 points。I suspect that within a dec…', 'Hacker News：237 points。I suspect that within a dec…'],
+    ['too little would remain', 'It shipped. I suspect that within a dec…', 'It shipped. I suspect that within a dec…'],
   ]) {
     await t.test(name, async () => {
       const fallback = selectedIssue();
@@ -231,6 +231,66 @@ test('the model never receives a sentence that the stored excerpt cut in half', 
       });
       assert.equal(excerpt, sent);
       assert.equal(fallback.evidence[0].summaryExcerpt, stored);
+    });
+  }
+});
+
+test('the model receives Hacker News comments as comments, without points or comment counts', async t => {
+  for (const [name, stored, sent] of [
+    ['counts only', 'Hacker News：471 points / 282 comments', ''],
+    ['points only', 'Hacker News：51 points', ''],
+    ['comments only', 'Hacker News：7 comments', ''],
+    ['submitter', 'Hacker News：796 points / 386 comments。作者回复：I am not sure.', 'Hacker News 提交者评论：I am not sure.'],
+    ['commenter', 'Hacker News：400 points / 394 comments。讨论摘录：So, in summary.', 'Hacker News 网友评论：So, in summary.'],
+    ['submitted text', 'Hacker News：12 points。We built a small tool.', 'We built a small tool.'],
+    ['no counts', 'Hacker News。Comments', ''],
+    ['older feed text', 'Hacker News：451 points / 223 comments。Article URL: https://a.example/b Comments URL: https://news.ycombinator.com/item?id=1 Points: 451 # Comments: 223', ''],
+    ['older submitted text', 'Is it down? Comments URL: https://news.ycombinator.com/item?id=1 Points: 260 # Comments: 9', 'Is it down?'],
+    ['article about the site', 'Hacker News readers earn points and leave comments.', 'Hacker News readers earn points and leave comments.'],
+  ]) {
+    await t.test(name, async () => {
+      const fallback = selectedIssue();
+      fallback.evidence[0].summaryExcerpt = stored;
+      const { eventId } = fallback.evidence[0];
+      let excerpt;
+      const result = await summarizePeriodicalIssue(fallback, {
+        aiAdapter: async request => {
+          excerpt = request.evidencePackage.events.find(event => event.id === eventId).evidence[0].excerpt;
+          return { content: JSON.stringify(validModelOutput(fallback)) };
+        },
+      });
+      assert.equal(excerpt, sent);
+      assert.equal(result.evidence[0].summaryExcerpt, stored);
+    });
+  }
+});
+
+test('an English amount may be written with a Chinese magnitude, but only as the same amount', async t => {
+  for (const [evidence, summary, accepted] of [
+    ['An 18-million person country.', '这是一个 1800 万人口的国家。', true],
+    ['It raised $1.5 billion.', '该公司融资 15 亿美元。', true],
+    ['It raised $300M.', '该公司融资 3 亿美元。', true],
+    ['It has 10k stars.', '该项目获得 1 万颗星。', true],
+    ['It has 250,000 users.', '该产品有 25 万用户。', true],
+    ['A market of 2 trillion dollars.', '市场规模为 2 万亿美元。', true],
+    ['Code ran on dozens of servers.', '代码在数十台服务器上运行。', true],
+    ['An 18-million person country.', '这是一个 180 万人口的国家。', false],
+    ['An 18-million person country.', '该产品有 1800 名用户。', false],
+    ['An 18-million person country.', '人口超过 1800 万亿。', false],
+    ['An 18-million person country.', '人口为 1800 万 5 千。', false],
+    ['An 18-million person country.', '人口在 5-1800 万之间。', false],
+    ['It ran 10m under water.', '该设备有 1000 万用户。', false],
+    ['Version 1.250,000 shipped.', '该产品有 25 万用户。', false],
+  ]) {
+    await t.test(`${evidence} ${summary}`, async () => {
+      const fallback = selectedIssue();
+      fallback.evidence.find(item => item.eventId === fallback.events[0].id).summaryExcerpt = evidence;
+      const output = validModelOutput(fallback);
+      output.events[0].summary = summary;
+      const result = await summarizePeriodicalIssue(fallback, {
+        aiAdapter: async () => ({ content: JSON.stringify(output) }),
+      });
+      assert.equal(result.events[0].summary === summary, accepted);
     });
   }
 });
