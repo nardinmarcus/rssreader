@@ -192,3 +192,45 @@ test('Command+C preserves native copying for an explicit textarea or document se
   assert.deepEqual(documentSelection.writes, []);
   assert.equal(documentSelection.prevented, false);
 });
+
+test('highlights that load before the article are not flagged as an old version', () => {
+  const root = { loading: true, textContent: '加载内容中…', querySelector: () => (root.loading ? {} : null) };
+  const cards = [];
+  const context = {
+    ANNOTATION_SURFACES: ['original'],
+    state: { annotations: [] },
+    $: selector => (selector === '#reader-content' ? root : null),
+    normalizeAnnotationSurface: () => 'original',
+    normalizeAnnotationText: value => String(value).trim(),
+    clearAnnotationMarks() {},
+    markAnnotationAnchor: () => true,
+    renderAnnotationActionList(_container, visible) { cards.push(visible); },
+    renderAnnotationSideMeta() {},
+    renderAnnotationMargins() {},
+    placeAnnotationMarginCards() {},
+    requestAnimationFrame() {},
+    getWorkspaceNavigation: () => ({ current: () => ({ isCurrent: () => true }) }),
+  };
+  vm.createContext(context);
+  vm.runInContext([
+    'annotationSurfaceRoot', 'annotationHashText', 'currentAnnotationVersion', 'isContentLoading',
+    'annotationVersionState', 'applyTextAnnotations', 'visibleAnnotationsForReader', 'renderAnnotationMarksAndCards',
+  ].map(extractFunction).join('\n'), context);
+  const render = () => { context.renderAnnotationMarksAndCards(); return cards.at(-1)[0]; };
+
+  context.state.annotations = [{ id: 'one', surface: 'original', contentHash: context.annotationHashText('Article text') }];
+  assert.equal(render().versionState, 'current');
+  assert.equal(render().anchorMissing, false);
+
+  Object.assign(root, { loading: false, textContent: 'Article text' });
+  assert.equal(render().versionState, 'current');
+  root.textContent = 'Edited article text';
+  assert.equal(render().versionState, 'stale');
+});
+
+test('replacing the article or translation text refreshes highlight cards with the marks', () => {
+  for (const name of ['renderOriginalContent', 'renderTranslation', 'renderVersionedTranslation']) {
+    const start = app.indexOf(`function ${name}(`);
+    assert.match(app.slice(start, app.indexOf('\n}\n', start)), /renderAnnotationMarksAndCards\(\)/, name);
+  }
+});

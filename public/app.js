@@ -6039,7 +6039,7 @@ function renderOriginalContent(entry, content) {
   renderOriginalEmptyState(entry, { hasContent, hasSummary: Boolean(summary) });
   renderReaderToc(readerContent);
   updateReaderLanguageProfile();
-  applyTextAnnotations();
+  renderAnnotationMarksAndCards();
   if (state.pendingAssetJump) settlePendingAssetJump(state.pendingAssetJump, { clear: false });
 }
 
@@ -6480,7 +6480,7 @@ function renderVersionedTranslation(data) {
   setTranslationJobStatus('');
   $$('#translation-list a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
   updateReaderLanguageProfile();
-  applyTextAnnotations();
+  renderAnnotationMarksAndCards();
   renderReaderAssetSummary();
   settlePendingAssetJump('translation');
   return true;
@@ -6586,7 +6586,7 @@ function renderTranslation(translation, { loading = false } = {}) {
       </div>`).join('');
   $$('#translation-list a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
   updateReaderLanguageProfile();
-  applyTextAnnotations();
+  renderAnnotationMarksAndCards();
   renderReaderAssetSummary();
   settlePendingAssetJump('translation');
 }
@@ -7061,11 +7061,17 @@ function currentAnnotationVersion(surface = state.readerTab) {
       contentHash: String(state.translation?.contentHash || '').trim() || annotationHashText(annotationSurfaceRoot(clean)?.textContent || ''),
     };
   }
+  const root = annotationSurfaceRoot(clean);
   return {
     surface: clean,
     assetId: '',
-    contentHash: annotationHashText(annotationSurfaceRoot(clean)?.textContent || ''),
+    // The loading placeholder is not a version of the article.
+    contentHash: isContentLoading(root) ? '' : annotationHashText(root?.textContent || ''),
   };
+}
+
+function isContentLoading(root) {
+  return Boolean(root?.querySelector('[data-content-loading]'));
 }
 
 function annotationVersionState(annotation) {
@@ -7180,7 +7186,7 @@ function applyTextAnnotations() {
         annotation.anchorMissing = true;
         continue;
       }
-      annotation.anchorMissing = !markAnnotationAnchor(annotation, root);
+      annotation.anchorMissing = !isContentLoading(root) && !markAnnotationAnchor(annotation, root);
     }
   }
   const owner = getWorkspaceNavigation().current();
@@ -7428,17 +7434,23 @@ function placeAnnotationMarginCards() {
   }
 }
 
+// Cards show whether each highlight still matches the text, so whoever replaces
+// the text must refresh both.
+function renderAnnotationMarksAndCards() {
+  applyTextAnnotations();
+  const visible = visibleAnnotationsForReader();
+  renderAnnotationActionList($('#annotations-list'), visible);
+  renderAnnotationActionList($('#side-annotations-list'), visible, { side: true });
+  renderAnnotationSideMeta(visible);
+  renderAnnotationMargins(visible);
+}
+
 function renderAnnotations() {
   const list = $('#annotations-list');
   if (!list) return;
   const annotations = state.annotations || [];
   $('#annotations-count').textContent = annotations.length ? `${annotations.length} 条` : '';
-  applyTextAnnotations();
-  const visible = visibleAnnotationsForReader();
-  renderAnnotationActionList(list, visible);
-  renderAnnotationActionList($('#side-annotations-list'), visible, { side: true });
-  renderAnnotationSideMeta(visible);
-  renderAnnotationMargins(visible);
+  renderAnnotationMarksAndCards();
   renderReaderAssetSummary();
   highlightAnnotationFromRoute();
   settlePendingAssetJump('annotations');
@@ -10146,7 +10158,7 @@ async function loadOriginalContent(e, owner, content = e.content || contentCache
   let loaded = true;
   // Reuse the opening request, or read under the returning visit without opening again.
   if (!content) {
-    $('#reader-content').innerHTML = '<p style="color:var(--text-2)">加载内容中…</p>';
+    $('#reader-content').innerHTML = '<p data-content-loading style="color:var(--text-2)">加载内容中…</p>';
     try {
       const data = await (detailPromise || api(`/api/entry/${encodeURIComponent(e.id)}`));
       if (!owner.isCurrent()) return false;
