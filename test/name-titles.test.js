@@ -47,6 +47,7 @@ test('the title translator never sends or stores a name', async () => {
   }
   assert.equal(sent.length, 1);
   assert.equal(/Skylight|hindsight/.test(sent[0]), false);
+  assert.equal(sent[0], 'id=headline\nsource=Hacker News\ntitle=A brand new machine');
   assert.deepEqual(saved.map(item => item.entryId), ['headline']);
 });
 
