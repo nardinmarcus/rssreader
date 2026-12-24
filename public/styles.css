@@ -2311,53 +2311,93 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
 .annotation-discussion-muted .annotation-discussed-block {
   display: revert;
 }
+/* Same tint as a saved mark, so writing a note previews the highlight. */
 ::highlight(annotation-draft) {
-  background-color: color-mix(in srgb, var(--focus-ring) 38%, transparent);
+  background-color: color-mix(in srgb, var(--semantic-amber) 35%, transparent);
 }
 .annotation-popover {
   position: fixed;
   z-index: 80;
-  width: min(360px, calc(100vw - 28px));
+  max-width: calc(100vw - 24px);
+  padding: 4px;
   border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg-1);
-  box-shadow: 0 18px 45px rgba(20, 24, 33, 0.18);
-  padding: 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.16);
+  user-select: none;
 }
-.annotation-popover-quote {
-  max-height: 72px;
-  overflow: auto;
-  color: var(--text-1);
-  font-size: 12.5px;
-  line-height: 1.5;
-  padding: 7px 8px;
-  border-radius: 7px;
-  background: var(--bg-2);
-}
-.annotation-popover textarea {
-  width: 100%;
-  min-height: 82px;
-  margin-top: 8px;
-  resize: vertical;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-1);
-  color: var(--text-0);
-  padding: 8px 9px;
-  font: inherit;
-}
-.annotation-popover-actions {
+/* Shadows vanish on the dark canvas, so lift the surface instead. */
+:root[data-theme="dark"] .annotation-popover { background: var(--fr-field); }
+.annotation-popover.noting { width: 340px; }
+.annotation-popover.noting:has(textarea:focus) { border-color: var(--accent); }
+.annotation-popover.noting .annotation-toolbar,
+.annotation-popover:not(.noting) .annotation-note { display: none; }
+.annotation-toolbar,
+.annotation-note-actions {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 2px;
 }
-.annotation-popover-copy {
-  margin-right: auto;
-  border-color: color-mix(in srgb, var(--accent) 22%, var(--border));
-  background: color-mix(in srgb, var(--accent) 6%, var(--bg-1));
+.annotation-toolbar-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--border);
+}
+.annotation-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--text-0);
+  font: 560 13px/1 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.annotation-tool [data-qm-icon] { display: inline-flex; color: var(--text-1); }
+.annotation-tool .app-icon { --icon-size: 16px; }
+.annotation-tool:hover { background: var(--fr-hover); }
+.annotation-tool:active { background: var(--fr-active); }
+.annotation-tool:disabled { opacity: 0.5; cursor: not-allowed; }
+.annotation-tool-mark,
+.annotation-tool-mark [data-qm-icon] { color: var(--accent); }
+.annotation-popover textarea {
+  display: block;
+  width: 100%;
+  min-height: 78px;
+  max-height: 200px;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-0);
+  font: 14px/1.6 var(--font-ui);
+  resize: none;
+  field-sizing: content;
+  user-select: text;
+}
+#app .annotation-popover textarea:focus { outline: none; box-shadow: none; }
+.annotation-popover textarea::placeholder { color: var(--text-2); opacity: 1; }
+.annotation-note-actions { justify-content: space-between; margin-top: 4px; }
+.annotation-note-actions .ghost-btn {
+  flex: none;
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .annotation-popover:not(.hidden) { animation: annotation-popover-in 140ms cubic-bezier(0.16, 1, 0.3, 1); }
+  @keyframes annotation-popover-in {
+    from { opacity: 0; transform: translateY(4px); }
+  }
+}
+@media (max-width: 860px) {
+  .annotation-tool,
+  .annotation-note-actions .ghost-btn { height: 40px; min-height: 40px; }
+  .annotation-popover textarea { font-size: 16px; }
 }
 
 .comments-list { margin-top: 12px; display: grid; gap: 10px; }
@@ -4544,7 +4584,6 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
 #search,
 .ai-profile-select,
 #agent-input,
-.annotation-popover textarea,
 .profile-fields input,
 .profile-fields textarea,
 .profile-link-row input,
@@ -4565,8 +4604,7 @@ button:disabled { cursor: not-allowed; opacity: 0.62; }
 }
 #search:focus,
 .ai-profile-select:focus,
-#agent-input:focus,
-.annotation-popover textarea:focus {
+#agent-input:focus {
   border-color: var(--border-strong);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 8%, transparent);
 }

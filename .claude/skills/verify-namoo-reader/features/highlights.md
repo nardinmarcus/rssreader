@@ -11,7 +11,7 @@ A signed-in reader selects a passage, saves it with an optional note, finds it a
 
 ## How to get to it (user POV)
 
-- Drag over text in the original or translation tab; the 划线 popover opens.
+- Drag over text in the original or translation tab; a toolbar opens beside it: `划线` saves at once, `批注` opens the note field.
 - Saved items sit under `我的划线` below the article and in `我的空间` → `我的贡献` → `划线`.
 
 ## Driving it with verify.mjs
@@ -20,7 +20,7 @@ Preconditions:
 
 - Baseline instance with no highlight on `verify-agents`.
 
-- **Create.** Sign in, drag over the paragraph, type a note, choose `划线`. The card and an inline mark appear.
+- **Create.** Sign in, drag over the paragraph, choose `批注`, type a note, choose `保存`. The card and an inline mark appear.
   ```js
   await login(run.reader);
   await openEntry("verify-agents");
@@ -36,6 +36,8 @@ Preconditions:
   await page.mouse.move(box.right - 1, box.y);
   await page.mouse.up();
   await page.waitForSelector("#annotation-popover", { state: "visible" });
+  await shot("highlight-toolbar");
+  await page.click("#annotation-popover-note");
   await page.fill("#annotation-popover-input", "verify note");
   await shot("highlight-draft");
   await page.click("#annotation-popover-submit");

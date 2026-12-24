@@ -21,10 +21,10 @@ function extractFunction(name) {
   throw new Error(`could not extract ${name}()`);
 }
 
-function createPopoverContext({ highlightSupported }) {
+function createPopoverContext({ highlightSupported = true, signedIn = true } = {}) {
   const classes = new Set(['hidden']);
   const registry = new Map();
-  const selectedRange = { id: 'selected-range' };
+  const selectedRange = { getBoundingClientRect: () => ({ left: 400, top: 300, right: 600, bottom: 330, width: 200, height: 30 }) };
   let focusCalls = 0;
   class FakeHighlight {
     constructor(...ranges) {
@@ -35,7 +35,10 @@ function createPopoverContext({ highlightSupported }) {
     classList: {
       add: value => classes.add(value),
       remove: value => classes.delete(value),
+      contains: value => classes.has(value),
     },
+    offsetWidth: 300,
+    offsetHeight: 40,
     style: {},
   };
   const input = {
@@ -44,91 +47,102 @@ function createPopoverContext({ highlightSupported }) {
       focusCalls += 1;
     },
   };
-  const quote = { textContent: '' };
   const elements = {
     '#annotation-popover': popover,
     '#annotation-popover-input': input,
-    '#annotation-popover-quote': quote,
+    '#reader-pane': { getBoundingClientRect: () => ({ left: 200, top: 0, right: 1200, bottom: 900 }) },
+    '#reader-pane .reader-topbar': { getBoundingClientRect: () => ({ bottom: 50 }) },
   };
   const context = {
     ANNOTATION_DRAFT_HIGHLIGHT_NAME: 'annotation-draft',
-    ANNOTATION_SURFACE_LABELS: { original: '原文' },
     state: { annotationDraft: null },
     window: {
       CSS: highlightSupported ? { highlights: registry } : {},
       Highlight: highlightSupported ? FakeHighlight : undefined,
       innerWidth: 1280,
       innerHeight: 900,
+      matchMedia: () => ({ matches: false }),
     },
+    requireAuth: () => signedIn,
     $: selector => elements[selector],
-    setTimeout: callback => callback(),
   };
   vm.createContext(context);
   vm.runInContext([
-    extractFunction('clearAnnotationDraftHighlight'),
-    extractFunction('showAnnotationDraftHighlight'),
-    extractFunction('hideAnnotationPopover'),
-    extractFunction('showAnnotationPopover'),
-  ].join('\n'), context);
+    'clearAnnotationDraftHighlight', 'showAnnotationDraftHighlight', 'hideAnnotationPopover', 'showAnnotationPopover',
+    'openAnnotationNote', 'annotationPopoverPosition', 'placeAnnotationPopover',
+  ].map(extractFunction).join('\n'), context);
 
   return {
     classes,
     context,
     get focusCalls() { return focusCalls; },
     input,
-    quote,
+    popover,
     registry,
     selectedRange,
+    open() {
+      context.showAnnotationPopover({
+        surface: 'original', quote: 'selected text', selectedText: 'selected text',
+        prefix: 'before', suffix: 'after', assetId: 'asset-1', contentHash: 'hash-1', range: selectedRange,
+      });
+    },
   };
 }
 
-test('annotation popover keeps a focus-independent highlight until it closes', () => {
-  const fixture = createPopoverContext({ highlightSupported: true });
-  const selection = {
-    surface: 'original',
-    quote: 'selected text',
-    selectedText: 'selected text',
-    prefix: 'before',
-    suffix: 'after',
-    assetId: 'asset-1',
-    contentHash: 'hash-1',
-    rect: { left: 120, bottom: 180 },
-    range: fixture.selectedRange,
-  };
+test('selecting text opens a toolbar above it and leaves focus and the native selection alone', () => {
+  const fixture = createPopoverContext();
+  fixture.open();
 
-  fixture.context.showAnnotationPopover(selection);
-
-  const highlight = fixture.registry.get('annotation-draft');
-  assert.ok(highlight, 'expected the selected range to remain painted');
-  assert.equal(highlight.ranges[0], fixture.selectedRange);
-  assert.equal(fixture.focusCalls, 1, 'supported browsers should keep the existing autofocus');
   assert.equal(fixture.classes.has('hidden'), false);
-  assert.equal(fixture.quote.textContent, '原文：selected text');
+  assert.equal(fixture.classes.has('noting'), false);
+  assert.equal(fixture.focusCalls, 0);
+  assert.equal(fixture.registry.size, 0);
+  assert.equal(fixture.input.value, '');
+  assert.deepEqual({ ...fixture.popover.style }, { left: '350px', top: '252px', visibility: '' });
+});
+
+test('writing a note keeps the passage painted until the popover closes', () => {
+  const fixture = createPopoverContext();
+  fixture.open();
+  fixture.context.openAnnotationNote();
+
+  assert.equal(fixture.classes.has('noting'), true);
+  assert.equal(fixture.focusCalls, 1);
+  assert.equal(fixture.registry.get('annotation-draft').ranges[0], fixture.selectedRange);
 
   fixture.context.hideAnnotationPopover();
-
   assert.equal(fixture.registry.has('annotation-draft'), false);
   assert.equal(fixture.context.state.annotationDraft, null);
   assert.equal(fixture.classes.has('hidden'), true);
+
+  fixture.open();
+  assert.equal(fixture.classes.has('noting'), false, 'the next selection starts at the toolbar');
 });
 
-test('annotation popover preserves the native selection when custom highlights are unavailable', () => {
-  const fixture = createPopoverContext({ highlightSupported: false });
+test('the note opens without custom highlights, and only for signed-in readers', () => {
+  const unsupported = createPopoverContext({ highlightSupported: false });
+  unsupported.open();
+  unsupported.context.openAnnotationNote();
+  assert.equal(unsupported.focusCalls, 1);
 
-  fixture.context.showAnnotationPopover({
-    surface: 'original',
-    quote: 'fallback text',
-    selectedText: 'fallback text',
-    prefix: '',
-    suffix: '',
-    assetId: '',
-    contentHash: '',
-    rect: { left: 20, bottom: 40 },
-    range: fixture.selectedRange,
+  const signedOut = createPopoverContext({ signedIn: false });
+  signedOut.open();
+  signedOut.context.openAnnotationNote();
+  assert.equal(signedOut.classes.has('noting'), false);
+  assert.equal(signedOut.focusCalls, 0);
+});
+
+test('the popover stays inside the reading pane and off the selected text', () => {
+  const { annotationPopoverPosition: place } = createPopoverContext().context;
+  const bounds = { left: 212, right: 1188, top: 58, bottom: 888 };
+  const at = (top, bottom, preferBelow = false) => ({
+    ...place({ left: 220, width: 40, top, bottom }, 300, 40, bounds, preferBelow),
   });
-
-  assert.equal(fixture.focusCalls, 0, 'autofocus would clear the only visible native selection');
-  assert.equal(fixture.classes.has('hidden'), false);
+  assert.deepEqual(at(300, 330), { left: 212, top: 252 });
+  assert.deepEqual(at(70, 100), { left: 212, top: 108 }, 'no room above');
+  assert.deepEqual(at(300, 330, true), { left: 212, top: 338 }, 'touch');
+  assert.deepEqual(at(840, 870, true), { left: 212, top: 792 }, 'touch near the bottom');
+  assert.deepEqual(at(-200, 2000), { left: 212, top: 848 }, 'passage taller than the pane');
 });
 
 test('selection context clones the live range and the draft highlight has visible styling', () => {
