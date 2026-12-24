@@ -657,3 +657,35 @@ test('worker exits cleanly on an empty queue and supports the single-round stop 
     fs.rmSync(workerDataDir, { recursive: true, force: true });
   }
 });
+
+test('a published translation keeps a product name as its title', async () => {
+  const { articleDocumentSegments } = require('../lib/article-documents');
+  const { buildTranslationInputV2 } = require('../lib/translation-contract');
+  const { entryId, document } = seedDocument('product-name');
+  store.upsertEntries([{ id: 'product-launch', sourceId: 'producthunt', title: 'Skylight', link: 'https://example.com/skylight', content: '<p>First source segment.</p>' }]);
+  const publish = async (label, targetEntryId) => {
+    const own = store.insertArticleDocument({
+      ...document, id: `${label}-titled`, entryId: targetEntryId, title: 'Skylight', documentHash: `${label}-titled-hash`, sourceHash: `${label}-titled-source`,
+    });
+    store.setCurrentArticleDocument(targetEntryId, own.id);
+    const { segments } = buildTranslationInputV2({
+      documentId: own.id, sourceHash: own.sourceHash, title: own.title, summary: own.summary,
+      segments: articleDocumentSegments(own.ast),
+    });
+    assert.ok(segments.some(segment => segment.role === 'title'));
+    jobs.enqueue(enqueueInput(label, {
+      entryId: targetEntryId, documentId: own.id, sourceHash: own.sourceHash, priority: 400,
+      chunks: [{ segmentIds: segments.map(segment => segment.id), chunkHash: `${label}-titled-chunk` }],
+    }));
+    let version;
+    const done = await jobs.runNext({
+      now: 20_000, leaseMs: 1_000,
+      translateChunk: async chunk => translatedResponse(chunk),
+      publishTranslationVersion: (value, options) => { version = value; return store.publishTranslationVersion(value, options); },
+    });
+    assert.equal(done.status, 'succeeded');
+    return version.titleZh;
+  };
+  assert.equal(await publish('launch-job', 'product-launch'), '');
+  assert.equal(await publish('article-job', entryId), '译文:Skylight');
+});
