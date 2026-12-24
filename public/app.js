@@ -7248,9 +7248,16 @@ function hideAnnotationPopover() {
   $('#annotation-popover')?.classList.add('hidden');
 }
 
+function dismissAnnotationPopover() {
+  hideAnnotationPopover();
+  window.getSelection()?.removeAllRanges();
+}
+
+// Opens as a toolbar and leaves focus alone, so the native selection and Command+C keep working.
 function showAnnotationPopover(context) {
   const popover = $('#annotation-popover');
   if (!popover || !context) return;
+  clearAnnotationDraftHighlight();
   state.annotationDraft = {
     surface: context.surface,
     quote: context.quote,
@@ -7259,18 +7266,58 @@ function showAnnotationPopover(context) {
     suffix: context.suffix,
     assetId: context.assetId || '',
     contentHash: context.contentHash || '',
+    range: context.range,
   };
-  const highlightVisible = showAnnotationDraftHighlight(context.range);
-  $('#annotation-popover-quote').textContent = `${ANNOTATION_SURFACE_LABELS[context.surface]}：${context.quote}`;
-  const input = $('#annotation-popover-input');
-  input.value = '';
-  const width = Math.min(360, window.innerWidth - 28);
-  const left = Math.min(Math.max(14, context.rect.left), window.innerWidth - width - 14);
-  const top = Math.min(Math.max(14, context.rect.bottom + 10), window.innerHeight - 220);
+  $('#annotation-popover-input').value = '';
+  popover.classList.remove('noting');
+  popover.classList.remove('hidden');
+  placeAnnotationPopover();
+}
+
+function openAnnotationNote() {
+  const draft = state.annotationDraft;
+  if (!draft || !requireAuth('login')) return;
+  // Focusing the note drops the native selection, so paint the passage before moving focus.
+  showAnnotationDraftHighlight(draft.range);
+  $('#annotation-popover').classList.add('noting');
+  placeAnnotationPopover();
+  $('#annotation-popover-input').focus({ preventScroll: true });
+}
+
+function annotationPopoverPosition(rect, width, height, bounds, preferBelow) {
+  const gap = 8;
+  const above = rect.top - gap - height;
+  const below = rect.bottom + gap;
+  const fitsAbove = above >= bounds.top;
+  const fitsBelow = below + height <= bounds.bottom;
+  const top = fitsAbove && !(preferBelow && fitsBelow) ? above : below;
+  const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
+  return {
+    left: Math.round(clamp(rect.left + (rect.width - width) / 2, bounds.left, bounds.right - width)),
+    top: Math.round(clamp(top, bounds.top, bounds.bottom - height)),
+  };
+}
+
+function placeAnnotationPopover() {
+  const popover = $('#annotation-popover');
+  const rect = state.annotationDraft?.range?.getBoundingClientRect();
+  // A re-rendered article detaches the range; stay where the passage last was.
+  if (!popover || !rect || (!rect.width && !rect.height)) return;
+  const pane = $('#reader-pane').getBoundingClientRect();
+  const topbar = $('#reader-pane .reader-topbar')?.getBoundingClientRect();
+  const bounds = {
+    left: Math.max(0, pane.left) + 12,
+    right: Math.min(window.innerWidth, pane.right) - 12,
+    top: Math.max(0, pane.top, topbar?.bottom || 0) + 8,
+    bottom: Math.min(window.innerHeight, pane.bottom) - 12,
+  };
+  // Touch systems put their own selection menu above the text.
+  const preferBelow = window.matchMedia('(pointer: coarse)').matches;
+  const { left, top } = annotationPopoverPosition(rect, popover.offsetWidth, popover.offsetHeight, bounds, preferBelow);
   popover.style.left = `${left}px`;
   popover.style.top = `${top}px`;
-  popover.classList.remove('hidden');
-  if (highlightVisible) setTimeout(() => input.focus(), 0);
+  const passageVisible = rect.bottom > bounds.top && rect.top < bounds.bottom;
+  popover.style.visibility = passageVisible || popover.classList.contains('noting') ? '' : 'hidden';
 }
 
 async function copyAnnotationSelection() {
@@ -7563,10 +7610,10 @@ async function submitAnnotationDraft() {
   const entry = state.activeEntry;
   const draft = state.annotationDraft;
   const body = $('#annotation-popover-input').value.trim();
-  if (!entry || !draft) return;
+  if (!entry || !draft || state.annotationBusy) return;
   if (!requireAuth('login')) return;
-  const btn = $('#annotation-popover-submit');
-  btn.disabled = true;
+  const buttons = [$('#annotation-popover-mark'), $('#annotation-popover-submit')];
+  buttons.forEach(btn => { btn.disabled = true; });
   state.annotationBusy = true;
   try {
     const data = await api(`/api/entry/${entry.id}/annotations`, {
@@ -7593,7 +7640,7 @@ async function submitAnnotationDraft() {
     toast('划线失败: ' + err.message, 5000);
   } finally {
     state.annotationBusy = false;
-    btn.disabled = false;
+    buttons.forEach(btn => { btn.disabled = false; });
   }
 }
 
@@ -12139,15 +12186,21 @@ document.addEventListener('selectionchange', () => {
   if ($('#annotation-popover')?.contains(document.activeElement)) return;
   hideAnnotationPopover();
 });
+// Pressing a tool must not collapse the selection it acts on.
+$('#annotation-popover').onmousedown = (e) => {
+  if (!e.target.closest('textarea')) e.preventDefault();
+};
+document.addEventListener('scroll', placeAnnotationPopover, { capture: true, passive: true });
+window.addEventListener('resize', placeAnnotationPopover);
+$('#annotation-popover-mark').onclick = submitAnnotationDraft;
+$('#annotation-popover-note').onclick = openAnnotationNote;
+$('#annotation-popover-ask').onclick = sendAnnotationDraftToAgent;
 $('#annotation-popover-copy').onclick = copyAnnotationSelection;
 $('#annotation-popover-send-ai').onclick = sendAnnotationDraftToAgent;
 $('#annotation-popover-submit').onclick = submitAnnotationDraft;
 $('#annotation-popover-input').oncopy = handleAnnotationDraftCopy;
+$('#annotation-popover-input').oninput = placeAnnotationPopover;
 $('#annotation-popover-input').onkeydown = (e) => {
-  if (e.key === 'Escape') {
-    e.preventDefault();
-    hideAnnotationPopover();
-  }
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
     e.preventDefault();
     submitAnnotationDraft();
@@ -12856,6 +12909,12 @@ document.addEventListener('keydown', (e) => {
     if (!$('#ai-config-modal').classList.contains('hidden')) {
       e.preventDefault();
       closeAiConfigModal();
+      return;
+    }
+    if (state.annotationDraft) {
+      if (e.isComposing) return;
+      e.preventDefault();
+      dismissAnnotationPopover();
       return;
     }
     if (state.readerImmersive) setReaderImmersive(false);

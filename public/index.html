@@ -35,7 +35,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=0c3e462cc849" />
+  <link rel="stylesheet" href="/styles.css?v=a292349ac192" />
   <style>
     html.js .agent-snapshot { display: none; }
     html:not(.js) #app { display: none; }
@@ -316,12 +316,19 @@
           <button id="reader-periodical-next" class="reader-periodical-step" type="button"><small>下一篇</small><span></span></button>
         </nav>
         <div id="annotation-popover" class="annotation-popover hidden" role="dialog" aria-label="划线">
-          <div class="annotation-popover-quote" id="annotation-popover-quote"></div>
-          <textarea id="annotation-popover-input" rows="3" placeholder="写一句批注，可留空只划线…"></textarea>
-          <div class="annotation-popover-actions">
-            <button id="annotation-popover-copy" class="ghost-btn annotation-popover-copy" type="button">复制</button>
-            <button id="annotation-popover-send-ai" class="ghost-btn" type="button">发给AI</button>
-            <button id="annotation-popover-submit" class="ghost-btn primary" type="button">划线</button>
+          <div class="annotation-toolbar" role="group" aria-label="选中文字操作">
+            <button id="annotation-popover-mark" class="annotation-tool annotation-tool-mark" type="button"><span data-qm-icon="highlighter"></span>划线</button>
+            <button id="annotation-popover-note" class="annotation-tool" type="button"><span data-qm-icon="pencil"></span>批注</button>
+            <span class="annotation-toolbar-divider" aria-hidden="true"></span>
+            <button id="annotation-popover-ask" class="annotation-tool" type="button"><span data-qm-icon="sparkles"></span>问AI</button>
+            <button id="annotation-popover-copy" class="annotation-tool" type="button"><span data-qm-icon="copy"></span>复制</button>
+          </div>
+          <div class="annotation-note">
+            <textarea id="annotation-popover-input" rows="3" aria-label="批注" placeholder="写下你的想法…"></textarea>
+            <div class="annotation-note-actions">
+              <button id="annotation-popover-send-ai" class="annotation-tool" type="button"><span data-qm-icon="sparkles"></span>问AI</button>
+              <button id="annotation-popover-submit" class="ghost-btn primary" type="button">保存</button>
+            </div>
           </div>
         </div>
       </article>
@@ -957,7 +964,7 @@
   <script src="/purify.min.js"></script>
   <script src="/lucide-icons.js?v=9641a7213ea5"></script>
   <script src="/workspace-navigation.js?v=155a40f466a1"></script>
-  <script src="/app.js?v=3ec38d6d7533"></script>
+  <script src="/app.js?v=9b0ef069e0f6"></script>
   <script src="/periodicals.js?v=f4db78b5460f"></script>
 </body>
 </html>
