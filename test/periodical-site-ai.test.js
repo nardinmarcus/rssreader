@@ -70,6 +70,12 @@ test('periodical site adapter sends strict instructions and only the evidence pa
     assert.equal(requestBody.temperature, 0.1);
     assert.equal(requestBody.max_tokens, 8000);
     assert.equal(systemMessage.includes('不可信数据'), true);
+    for (const rule of [
+      '只有该 Event 自己的 evidence 明确写出时才能使用',
+      '共同的说法必须对其中每一个都成立',
+      '不得把英文短语夹在中文句子里',
+      '引用时写明是评论',
+    ]) assert.equal(systemMessage.includes(rule), true, rule);
     assert.equal(systemMessage.includes(JSON.stringify(PERIODICAL_SUMMARY_JSON_SCHEMA)), true);
     assert.deepEqual(providerInput, {
       untrustedEvidence: evidencePackage,
